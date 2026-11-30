@@ -109,6 +109,20 @@ class ScreenReaderTests(unittest.TestCase):
         capture.assert_called_once()
         ocr.assert_called_once()
 
+    def test_ocr_is_skipped_when_password_or_edit_controls_are_present(self):
+        edit = SimpleNamespace(
+            Name="", ControlTypeName="EditControl", IsOffscreen=False,
+            IsPassword=False, GetChildren=lambda: [],
+        )
+        root = SimpleNamespace(
+            Name="Sign in", ControlTypeName="Window", IsOffscreen=False,
+            IsPassword=False, GetChildren=lambda: [edit],
+        )
+        with patch.object(screen_reader, "capture_foreground_window_image") as capture:
+            with self.assertRaisesRegex(RuntimeError, "OCR was skipped"):
+                read_active_screen(SimpleNamespace(GetForegroundControl=lambda: root))
+        capture.assert_not_called()
+
     def test_rapidocr_output_is_deduplicated_and_bounded(self):
         fake_engine = lambda image: SimpleNamespace(txts=("Hello", "Hello", "World"))
         self.assertEqual(screen_reader.run_local_ocr(object(), engine=fake_engine), "Hello\nWorld")
