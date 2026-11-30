@@ -875,9 +875,6 @@ def parse_hud_voice_command(prompt: str) -> tuple[str, str] | None:
     """Resolve direct voice phrases to the existing HUD bridge actions."""
     command = normalize_local_command(prompt)
     actions = {
-        "open settings": ("settings", ""),
-        "settings kholo": ("settings", ""),
-        "सेटिंग्स खोलो": ("settings", ""),
         "open documents": ("folder", "Documents"),
         "documents kholo": ("folder", "Documents"),
         "दस्तावेज़ खोलो": ("folder", "Documents"),
@@ -3483,8 +3480,6 @@ class JarvisDesktop:
                     bridge = getattr(self, "web_bridge", None)
                     if bridge is None:
                         local_response = "HUD controls are unavailable right now."
-                    elif hud_action[0] == "settings":
-                        local_response = "Opening JARVIS settings." if bridge.open_settings() else "Could not open settings."
                     elif hud_action[0] == "folder":
                         local_response = (
                             f"Opening {hud_action[1]}." if bridge.open_folder(hud_action[1])
