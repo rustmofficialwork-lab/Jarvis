@@ -13,7 +13,7 @@ import time
 
 MAX_CONTROLS = 350
 MAX_DEPTH = 12
-MAX_TEXT_CHARS = 14000
+MAX_TEXT_CHARS = 5000
 MAX_CONTROL_TEXT = 1600
 SCREEN_CONTEXT_TTL_SECONDS = 600
 
@@ -225,10 +225,16 @@ def screen_context_is_fresh(captured_at: float | None, now: float | None = None)
 
 def build_screen_explanation_prompt(screen: ScreenContent, question: str) -> str:
     """Explain the latest screen context in the language explicitly requested."""
-    normalized = str(question or "").casefold()
-    if any(term in normalized for term in ("english", "in english", "english mein", "english me")):
+    normalized = " ".join(str(question or "").casefold().strip().split())
+    asks_english = normalized in {"english", "in english", "english mein", "english me"} or normalized.startswith(
+        ("english mein ", "english me ", "in english ", "explain in english ", "translate in english ")
+    )
+    asks_hindi = normalized in {"hindi", "in hindi", "hindi mein", "hindi me"} or normalized.startswith(
+        ("hindi mein ", "hindi me ", "in hindi ", "simple hindi ")
+    )
+    if asks_english:
         language = "English"
-    elif any(term in normalized for term in ("hindi", "हिंदी", "हिन्दी")):
+    elif asks_hindi:
         language = "simple Hindi"
     else:
         language = "the same language as the user's question (Hindi/Hinglish if they use it)"
