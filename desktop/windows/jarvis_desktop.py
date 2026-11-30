@@ -3883,6 +3883,7 @@ class JarvisDesktop:
                 self.root.after(0, lambda: self.open_model_manager(
                     on_close=self._begin_first_launch_voice_setup
                 ))
+        threading.Thread(target=worker, name="JARVIS-first-model-check", daemon=True).start()
 
     def open_model_manager(self, parent=None, on_close=None):
         """Select, download, and verify an optional local Ollama model."""
