@@ -26,6 +26,7 @@ class ScreenContent:
 def is_screen_read_command(prompt: str) -> bool:
     """Recognize explicit requests to read the currently visible screen."""
     normalized = " ".join(str(prompt or "").casefold().strip().rstrip(" .!?।॥").split())
+    normalized = re.sub(r"^jarvis[\\s,:-]+", "", normalized)
     phrases = {
         "read screen", "read the screen", "read my screen", "screen read",
         "screen par kya hai", "screen par kya hai", "screen par kya likha hai",
