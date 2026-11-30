@@ -3089,13 +3089,21 @@ class JarvisDesktop:
                 )
 
         # Both online and offline general chat always use exactly the same local model.
-        if brain_engine is not None:
+        # Older test adapters and lightweight integrations may expose memory/planning
+        # only. Route inference through BrainEngine only when its full model adapter exists.
+        model_brain = (
+            brain_engine
+            if callable(getattr(brain_engine, "connect_model", None))
+            and callable(getattr(brain_engine, "generate_model_reply", None))
+            else None
+        )
+        if model_brain is not None:
             # Rebind on every request so a changed model selection is never stale.
-            brain_engine.connect_model(selected_model(self.settings), _ollama_chat)
+            model_brain.connect_model(selected_model(self.settings), _ollama_chat)
         answer = local_chat_completion(
             prompt, self.history, memories,
             brain_plan=self._plan_local_brain(prompt, memories),
-            brain_engine=brain_engine,
+            brain_engine=model_brain,
         )
         self._post_ai_status(
             f"LOCAL AI — {selected_model(self.settings)} is responding. The same model works online and offline; "
