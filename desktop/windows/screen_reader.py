@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import re
+import ctypes
+import threading
 from typing import Any
 import time
 
@@ -16,6 +18,9 @@ MAX_DEPTH = 12
 MAX_TEXT_CHARS = 5000
 MAX_CONTROL_TEXT = 1600
 SCREEN_CONTEXT_TTL_SECONDS = 600
+MAX_OCR_IMAGE_PIXELS = 24_000_000
+_OCR_ENGINE = None
+_OCR_LOCK = threading.Lock()
 
 
 @dataclass(frozen=True)
@@ -165,11 +170,96 @@ def read_active_screen(uia_module=None) -> ScreenContent:
     walk(foreground, 0)
     text = "\n".join(collected)[:MAX_TEXT_CHARS].strip()
     if not text:
-        raise RuntimeError(
-            "The active window did not expose readable text. Some apps, games, images, "
-            "and protected content do not provide Windows accessibility text."
-        )
-    return ScreenContent(title, text, visited)
+        # UI Automation cannot see text baked into images, canvas surfaces, or
+        # apps with no accessibility tree. Fall back to a local OCR pass over
+        # only the foreground window, and only because the user explicitly asked.
+        try:
+            image = capture_foreground_window_image(uia_module, foreground)
+            text = run_local_ocr(image)
+        except RuntimeError:
+            raise
+        except Exception as exc:
+            raise RuntimeError(f"Screen OCR fallback failed: {exc}") from exc
+        if not text:
+            raise RuntimeError(
+                "The active window exposed no accessible text and local OCR found no readable text. "
+                "Some protected, minimized, blank, or highly stylized content cannot be read."
+            )
+    return ScreenContent(title, text[:MAX_TEXT_CHARS], visited)
+
+
+def capture_foreground_window_image(uia_module=None, foreground=None):
+    """Capture only the active foreground window for an explicit, one-shot OCR request."""
+    if __import__("os").name != "nt":
+        raise RuntimeError("Screen OCR is available only on Windows.")
+    if foreground is None and uia_module is not None:
+        foreground = uia_module.GetForegroundControl()
+    hwnd = 0
+    if foreground is not None:
+        try:
+            hwnd = int(getattr(foreground, "NativeWindowHandle", 0) or 0)
+        except Exception:
+            hwnd = 0
+    user32 = ctypes.windll.user32
+    if not hwnd:
+        hwnd = int(user32.GetForegroundWindow() or 0)
+    if not hwnd or user32.IsIconic(hwnd):
+        raise RuntimeError("The active application window is minimized or unavailable.")
+    rect = ctypes.wintypes.RECT()
+    if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+        raise RuntimeError("Windows could not determine the active window bounds.")
+    left, top, right, bottom = rect.left, rect.top, rect.right, rect.bottom
+    width, height = right - left, bottom - top
+    if width < 80 or height < 60 or width * height > MAX_OCR_IMAGE_PIXELS:
+        raise RuntimeError("The active window size is outside the safe OCR capture limits.")
+    try:
+        from PIL import ImageGrab
+        image = ImageGrab.grab(bbox=(left, top, right, bottom), all_screens=True)
+    except Exception as exc:
+        raise RuntimeError(f"Windows could not capture the active window for local OCR: {exc}") from exc
+    if image is None or image.width * image.height > MAX_OCR_IMAGE_PIXELS:
+        raise RuntimeError("The active window image is empty or too large for OCR.")
+    return image
+
+
+def run_local_ocr(image, engine=None) -> str:
+    """Extract bounded text locally with RapidOCR; never writes the screenshot to disk."""
+    global _OCR_ENGINE
+    if image is None:
+        return ""
+    if engine is None:
+        with _OCR_LOCK:
+            if _OCR_ENGINE is None:
+                try:
+                    from rapidocr import RapidOCR
+                except ImportError as exc:
+                    raise RuntimeError(
+                        "Local OCR is not installed. Repair JARVIS desktop dependencies "
+                        "to enable the screen-reading fallback."
+                    ) from exc
+                _OCR_ENGINE = RapidOCR()
+            engine = _OCR_ENGINE
+    try:
+        result = engine(image)
+    except Exception as exc:
+        raise RuntimeError(f"Local OCR could not process the active window: {exc}") from exc
+    lines = getattr(result, "txts", None)
+    if lines is None:
+        # Keep compatibility with the tuple-style output used by older RapidOCR releases.
+        try:
+            lines = result[0]
+        except (TypeError, IndexError, KeyError):
+            lines = ()
+    cleaned = []
+    seen = set()
+    for line in lines or ():
+        value = " ".join(str(line or "").split()).strip()
+        if value and value.casefold() not in seen:
+            seen.add(value.casefold())
+            cleaned.append(value)
+        if sum(len(item) + 1 for item in cleaned) >= MAX_TEXT_CHARS:
+            break
+    return "\n".join(cleaned)[:MAX_TEXT_CHARS].strip()
 
 
 def build_screen_history_entries(prompt: str, screen: ScreenContent | None, action: str) -> list[dict]:
