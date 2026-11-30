@@ -107,6 +107,30 @@ def diagnose_failure(error: object) -> Diagnostic:
             "The local AI runtime or required model is unavailable.",
             "Install the supported local model while online, then verify that the Ollama service is running.",
         )
+    if any(token in lowered for token in ("out of memory", "not enough memory", "model runner has unexpectedly stopped", "failed to load model")):
+        return Diagnostic(
+            "model_runtime",
+            "The local model could not load or keep running, usually because system memory is insufficient.",
+            "Close memory-heavy apps, keep the normal (non-deep-think) mode, and retry. If it repeats, verify the selected model with JARVIS Brain Check.",
+        )
+    if any(token in lowered for token in ("http 401", "http 403", "unauthorized", "forbidden")):
+        return Diagnostic(
+            "authentication",
+            "The requested service rejected its credentials or access permissions.",
+            "Check the service's sign-in or permission state. Do not paste passwords or API keys into JARVIS chat.",
+        )
+    if any(token in lowered for token in ("http 429", "rate limit", "too many requests")):
+        return Diagnostic(
+            "service_busy",
+            "The requested service is temporarily rate-limiting requests.",
+            "Wait briefly and retry once; local general AI chat remains available through Ollama.",
+        )
+    if any(token in lowered for token in ("http 500", "http 502", "http 503", "http 504", "internal server error", "bad gateway", "service unavailable")):
+        return Diagnostic(
+            "service_unavailable",
+            "The requested service is currently failing on its server side.",
+            "Retry later and check the service status. This does not mean the local Ollama model has failed.",
+        )
     if any(token in lowered for token in ("permission", "access denied", "confirmation_required")):
         return Diagnostic(
             "permission",
