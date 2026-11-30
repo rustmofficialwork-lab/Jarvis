@@ -198,6 +198,9 @@ class VoiceHudAndQwenActionTests(unittest.TestCase):
             jarvis_desktop.resolve_voice_action_with_qwen("calculator chala do", chat=good_chat),
             "open calculator",
         )
+        self.assertIn("open file explorer", jarvis_desktop.VOICE_QWEN_ACTIONS)
+        self.assertIn("increase brightness", jarvis_desktop.VOICE_QWEN_ACTIONS)
+        self.assertIn("decrease brightness", jarvis_desktop.VOICE_QWEN_ACTIONS)
         self.assertIsNone(
             jarvis_desktop.resolve_voice_action_with_qwen("delete all files", chat=bad_chat)
         )
