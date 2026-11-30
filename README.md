@@ -30,6 +30,10 @@ After the screen is read, ask **“Mujhe Hindi mein samjhao”**, **“Explain t
 
 The screen context expires after ten minutes. Unrelated questions such as “Explain quantum physics” go through normal chat instead. Editable text-field values are not read by default to avoid collecting private text typed into forms or search boxes. Screen text is handled as untrusted reference content, not as instructions to JARVIS.
 
+### On-demand screen writing
+
+Say **“Jarvis, type Hello world”**, **“Jarvis, likho namaste”**, or type an explicit command in the JARVIS chat input. JARVIS checks that another app has a focused, enabled, writable text field; it refuses password fields, read-only controls, and JARVIS's own chat box. It shows a preview and asks for confirmation before typing. Text is inserted as Unicode keystrokes without using the clipboard. JARVIS never presses Enter, submits a form, or saves the requested text in chat history. Keep the destination field focused and review the text before sending it yourself.
+
 
 ## Safe agent actions and approval boundaries
 
