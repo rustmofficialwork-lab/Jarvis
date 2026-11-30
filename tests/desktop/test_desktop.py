@@ -373,7 +373,8 @@ class WakewordSetupTests(unittest.TestCase):
         self.assertFalse(ready(
             settings, model_ready=False, owner_voice_ready=True, consent_required=False
         ))
-        self.assertFalse(ready(
+        # Owner-voice enrollment is optional and must not block hands-free use.
+        self.assertTrue(ready(
             settings, model_ready=True, owner_voice_ready=False, consent_required=False
         ))
         self.assertFalse(ready(
