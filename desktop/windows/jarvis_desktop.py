@@ -1904,9 +1904,6 @@ class JarvisDesktop:
                    command=self._import_first_party_wakeword).pack(fill="x", pady=5)
         ttk.Button(actions, text="Set up publisher fallback",
                    command=self._start_voice_setup_model).pack(fill="x", pady=5)
-        # Legacy model download is an explicit fallback, not the first-party model.
-        #
-                   command=self._start_voice_setup_model).pack(fill="x", pady=5)
         self.voice_setup_test_button = ttk.Button(
             actions, text="Test wake word — say Jarvis",
             command=self._test_voice_setup_wakeword, state="disabled"
