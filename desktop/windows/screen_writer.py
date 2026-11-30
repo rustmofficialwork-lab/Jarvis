@@ -22,7 +22,8 @@ def parse_screen_write_command(prompt: str) -> str | None:
     value = str(prompt or "").strip()
     value = re.sub(r"^jarvis[\s,:-]+", "", value, flags=re.IGNORECASE).strip()
     patterns = (
-        r"^(?:type|write|enter)\s+(?:this\s*[:,-]?\s*)?(.+)$",
+        r"^(?:type|enter)\s+(?:this\s*[:,-]\s*)?(.+)$",
+        r"^write\s+this\s*[:,-]\s*(.+)$",
         r"^(?:likho|likh do|ye likho|yeh likho|isko likho)\s*[:,-]?\s*(.+)$",
         r"^(?:text type karo|isko type karo|ye type karo)\s*[:,-]?\s*(.+)$",
     )
