@@ -2706,7 +2706,7 @@ class JarvisDesktop:
         """Answer an explicit "brain check" with a read-only Ollama/RAM health report."""
         if not is_brain_check_command(prompt):
             return False
-        reply = format_brain_report(check_local_brain())
+        reply = format_brain_report(check_local_brain(model=selected_model(self.settings)))
         self._append("YOU", prompt)
         self._append("JARVIS", reply)
         self.history.extend([{"role": "user", "content": prompt}, {"role": "assistant", "content": reply}])
