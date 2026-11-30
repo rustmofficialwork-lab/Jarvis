@@ -265,9 +265,9 @@ class MemoryStore:
         if terms:
             ranked = []
             for item in memories:
-                content_terms = set(_TOKEN_PATTERN.findall(
-                    (item["content"] + " " + item["category"]).casefold()
-                ))
+                # Normalize saved text with the same aliases/stop-word rules as the query.
+                # This makes Hindi technical terms match English memories in both directions.
+                content_terms = set(_query_terms(item["content"] + " " + item["category"]))
                 matched = content_terms.intersection(terms)
                 if not matched:
                     continue
