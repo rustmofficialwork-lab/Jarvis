@@ -1,0 +1,83 @@
+import unittest
+from types import SimpleNamespace
+
+from screen_reader import (
+    ScreenContent, build_screen_read_prompt, is_screen_read_command,
+    read_active_screen,
+)
+
+
+class ScreenReadCommandTests(unittest.TestCase):
+    def test_explicit_hinglish_and_english_phrases_are_recognized(self):
+        for phrase in (
+            "Jarvis, screen par kya likha hai?",
+            "read my screen",
+            "screen padho",
+            "what is on my screen",
+            "current screen read karo",
+        ):
+            self.assertTrue(is_screen_read_command(phrase), phrase)
+
+    def test_unrelated_requests_are_not_captured(self):
+        self.assertFalse(is_screen_read_command("screen brightness badhao"))
+        self.assertFalse(is_screen_read_command("read my documents"))
+
+
+class ScreenReaderTests(unittest.TestCase):
+    def test_reads_foreground_window_and_visible_control_text(self):
+        child = SimpleNamespace(
+            Name="Save changes", ControlTypeName="Button",
+            IsOffscreen=False, IsPassword=False, GetChildren=lambda: [],
+        )
+        root = SimpleNamespace(
+            Name="Notepad", ControlTypeName="Window",
+            IsOffscreen=False, IsPassword=False, GetChildren=lambda: [child],
+        )
+        result = read_active_screen(SimpleNamespace(GetForegroundControl=lambda: root))
+        self.assertEqual(result.window_title, "Notepad")
+        self.assertIn("Notepad", result.text)
+        self.assertIn("Save changes", result.text)
+        self.assertEqual(result.controls_read, 2)
+
+    def test_password_controls_are_never_included(self):
+        secret = SimpleNamespace(
+            Name="my-secret-value", ControlTypeName="Edit",
+            IsOffscreen=False, IsPassword=True, GetChildren=lambda: [],
+        )
+        root = SimpleNamespace(
+            Name="Sign in", ControlTypeName="Window",
+            IsOffscreen=False, IsPassword=False, GetChildren=lambda: [secret],
+        )
+        result = read_active_screen(SimpleNamespace(GetForegroundControl=lambda: root))
+        self.assertIn("Sign in", result.text)
+        self.assertNotIn("my-secret-value", result.text)
+
+    def test_offscreen_controls_are_skipped(self):
+        hidden = SimpleNamespace(
+            Name="Hidden text", ControlTypeName="Text",
+            IsOffscreen=True, IsPassword=False, GetChildren=lambda: [],
+        )
+        root = SimpleNamespace(
+            Name="Editor", ControlTypeName="Window",
+            IsOffscreen=False, IsPassword=False, GetChildren=lambda: [hidden],
+        )
+        result = read_active_screen(SimpleNamespace(GetForegroundControl=lambda: root))
+        self.assertNotIn("Hidden text", result.text)
+
+    def test_empty_accessibility_tree_reports_limitation(self):
+        root = SimpleNamespace(
+            Name="", ControlTypeName="Window",
+            IsOffscreen=False, IsPassword=False, GetChildren=lambda: [],
+        )
+        with self.assertRaisesRegex(RuntimeError, "did not expose readable text"):
+            read_active_screen(SimpleNamespace(GetForegroundControl=lambda: root))
+
+    def test_prompt_marks_screen_text_as_untrusted(self):
+        prompt = build_screen_read_prompt(ScreenContent("Browser", "page content", 3))
+        self.assertIn("untrusted data", prompt)
+        self.assertIn("page content", prompt)
+        self.assertIn("Browser", prompt)
+
+
+if __name__ == "__main__":
+    unittest.main()
