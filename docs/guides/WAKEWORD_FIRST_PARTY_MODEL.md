@@ -84,9 +84,9 @@ py wakeword_dataset_audit.py --dataset-dir wakeword_dataset
 
 Record only your own voice or voices for which you have permission. These tools save locally and do not upload recordings. The format audit is not an accuracy test.
 
-## Owner-only activation is a separate gate
+## Optional owner-voice verification
 
-Wake-word detection and speaker verification are independent. A positive wake-word score is not proof of who spoke. JARVIS now checks a local ECAPA speaker profile before opening the command-capture pipeline. See `OWNER_VOICE_SETUP.md` for enrollment, privacy, and verification limitations.
+Wake-word detection and speaker verification are independent. A positive wake-word score is not proof of who spoke. Local ECAPA speaker verification is an optional extra check: if the user enrolls a profile, JARVIS checks a separate short phrase before command capture; without a profile, wake-word activation proceeds directly to command capture. See `OWNER_VOICE_SETUP.md` for enrollment, privacy, and verification limitations.
 
 ## License and model provenance
 
