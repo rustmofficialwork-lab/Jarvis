@@ -3172,9 +3172,9 @@ class HybridAiTests(unittest.TestCase):
         self.assertIn("ONLINE TASK BLOCKED", app.events.get_nowait()[1])
 
 
-    def test_general_chat_source_has_one_fixed_local_model_and_no_cloud_gateway(self):
+    def test_general_chat_uses_user_selected_local_model_without_cloud_gateway(self):
         source = Path(jarvis_desktop.__file__).read_text(encoding="utf-8")
-        self.assertIn("LOCAL_AI_MODEL = DEFAULT_MODEL", source)
+        self.assertIn("active_model = selected_model(load_settings())", source)
         self.assertIn("LOCAL_AI_ENDPOINT = \"http://127.0.0.1:11435/api/chat\"", source)
         self.assertIn("local_chat_completion(", source)
         for legacy in ("OPENROUTER_API_KEY", "GROQ_API_KEY", "DEVICE_REGISTER_ENDPOINT", "register_device(", "DEFAULT_ENDPOINT", "ai_api_key", "device_token"):
