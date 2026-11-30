@@ -1343,6 +1343,10 @@ def listen_for_voice_command(recognizer, source, stop_event, language: str,
             text = str(offline_text or "").strip()
             if text:
                 offline_candidates.append((offline_locale, text))
+                # When Hindi is explicitly selected, it is already the preferred
+                # recognizer; avoid loading a second large language model per turn.
+                if language == "hi-IN":
+                    return text
 
         if stop_event.is_set():
             return None
