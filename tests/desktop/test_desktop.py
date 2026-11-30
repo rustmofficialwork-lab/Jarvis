@@ -3018,7 +3018,7 @@ class HybridAiTests(unittest.TestCase):
 
         self.assertEqual(result, "Offline reply")
         self.assertEqual(captured["url"], "http://127.0.0.1:11435/api/chat")
-        self.assertEqual(captured["payload"]["model"], "qwen3.5:2b")
+        self.assertEqual(captured["payload"]["model"], "qwen3.5:4b")
         self.assertEqual(captured["payload"]["options"]["num_ctx"], 2048)
         self.assertFalse(captured["payload"]["stream"])
         self.assertIs(captured["payload"]["think"], False)
@@ -3082,7 +3082,7 @@ class HybridAiTests(unittest.TestCase):
                 jarvis_desktop.local_chat_completion("hello", [])
 
 
-    def test_general_chat_stays_on_local_qwen_across_requests(self):
+    def test_general_chat_stays_on_selected_local_model_across_requests(self):
         from types import SimpleNamespace
         import queue
 
