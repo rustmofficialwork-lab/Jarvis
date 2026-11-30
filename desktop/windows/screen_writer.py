@@ -41,7 +41,7 @@ def _is_safe_edit_control(control) -> bool:
     """Allow only enabled, writable, non-password text controls."""
     try:
         control_type = str(getattr(control, "ControlTypeName", "") or "").casefold()
-        if control_type not in _ALLOWED_CONTROL_TYPES:
+        if not any(kind in control_type for kind in _ALLOWED_CONTROL_TYPES):
             return False
         if bool(getattr(control, "IsPassword")):
             return False
@@ -128,7 +128,8 @@ def type_text_into_target(target: FocusedTextTarget, text: str) -> int:
     if not _is_safe_edit_control(control):
         raise RuntimeError("The target is no longer a safe writable text field.")
     try:
-        ctypes.windll.user32.SetForegroundWindow(target.foreground_hwnd)
+        if not ctypes.windll.user32.SetForegroundWindow(target.foreground_hwnd):
+            raise RuntimeError("Windows did not restore the target application to the foreground.")
         if control.SetFocus() is False:
             raise RuntimeError("Windows did not restore focus to the selected text field.")
     except RuntimeError:
