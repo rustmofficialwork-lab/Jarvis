@@ -1693,7 +1693,7 @@ def build_document_consent_message(document: dict) -> str:
     purpose = "answer your question about it" if document.get("question") else "create a summary"
     return (
         f"JARVIS will process '{name}' ({characters:,} characters) locally on this PC "
-        f"with Qwen3.5 4B to {purpose}. The document text is not uploaded to a cloud AI service "
+        f"with the selected local AI model to {purpose}. The document text is not uploaded to a cloud AI service "
         "and will not be added to chat history. Continue with local processing?"
     )
 
@@ -1709,7 +1709,7 @@ def build_document_history_entries(
         characters = 0
     detail = f"Document processed: {name} ({characters:,} characters). "
     detail += (
-        "Text was processed locally with Qwen3.5 4B and was not uploaded; "
+        "Text was processed locally with the selected AI model and was not uploaded; "
         if processed_with_ai else
         "Text was displayed locally and was not uploaded; "
     )
@@ -2372,11 +2372,11 @@ class JarvisDesktop:
         # General AI chat is always powered by the installed local Qwen model.
         # No cloud API key, device registration, or remote AI backend is required.
         try:
-            local_health = check_local_brain()
+            local_health = check_local_brain(model=selected_model(self.settings))
             ai_ready = local_health.ready
         except Exception:
             ai_ready = False
-        ai_detail = "LOCAL QWEN3.5 4B" if ai_ready else "START OLLAMA / INSTALL MODEL"
+        ai_detail = "LOCAL AI READY" if ai_ready else "CHOOSE / DOWNLOAD LOCAL MODEL"
 
         voice_packages = all(
             importlib.util.find_spec(module) is not None
@@ -4544,7 +4544,7 @@ class JarvisWebBridge:
             return {"ready": False}
         return {
             "ready": True,
-            "ai_model": LOCAL_AI_MODEL,
+            "ai_model": selected_model(app.settings),
             "ai_runtime": "Ollama (local)",
             "language": app.settings.get("language", "en-IN"),
             "start_with_windows": bool(app.settings.get("start_with_windows", False)),
