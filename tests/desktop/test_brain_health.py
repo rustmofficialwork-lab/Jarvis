@@ -52,6 +52,13 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(opener.urls[0][0], "http://127.0.0.1:11435/api/tags")
         self.assertIn("deep think", bh.format_brain_report(health))
 
+    def test_selected_non_default_model_is_checked_exactly(self):
+        opener = opener_returning(["ministral-3:3b", "qwen3.5:4b"])
+        health = bh.check_local_brain(model="ministral-3:3b", opener=opener, psutil_module=ram(8, 4))
+        self.assertEqual(health.model, "ministral-3:3b")
+        self.assertTrue(health.model_installed)
+        self.assertIn("ministral-3:3b", bh.format_brain_report(health))
+
     def test_ollama_down_gives_start_hint_without_raising(self):
         health = bh.check_local_brain(opener=opener_returning(exc=urllib.error.URLError("refused")),
                                       psutil_module=ram(8, 3))
