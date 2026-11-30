@@ -3078,16 +3078,21 @@ class JarvisDesktop:
                 self._screen_context = screen_content
                 self._screen_context_at = time.monotonic()
                 self.events.put(("status", "Active screen read locally. You can ask for a Hindi or English explanation."))
+                history_entries = build_screen_history_entries(prompt, screen_content, "read")
             elif screen_context is not None and screen_context_is_fresh(screen_context_at) and is_screen_explanation_followup(prompt):
                 answer = self._get_online_reply(build_screen_explanation_prompt(screen_context, prompt))
                 self.events.put(("status", "Explained the last screen reading."))
+                history_entries = build_screen_history_entries(prompt, screen_context, "explanation")
             else:
                 if screen_context is not None and not screen_context_is_fresh(screen_context_at):
                     self._screen_context = None
                     self._screen_context_at = None
                 answer = self._get_online_reply(prompt)
-            self.history.extend([{"role": "user", "content": prompt},
-                                 {"role": "assistant", "content": answer}])
+                history_entries = [
+                    {"role": "user", "content": prompt},
+                    {"role": "assistant", "content": answer},
+                ]
+            self.history.extend(history_entries)
             try:
                 save_chat_history(self.history)
             except OSError as exc:
