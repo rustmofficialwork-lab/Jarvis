@@ -1298,12 +1298,11 @@ def listen_for_voice_command(recognizer, source, stop_event, language: str,
             )
         except wait_timeout_error:
             continue
-        # Do not start an online recognition request after the user has stopped listening.
         if stop_event.is_set():
             return None
-        # Prefer the bundled local Hindi/Indian-English models. Microphone audio
-        # stays on this PC during normal operation; cloud recognition is only a
-        # fallback when local models are missing or cannot decode the utterance.
+
+        # Keep normal voice recognition local. Cloud ASR is only a fallback
+        # when the bundled Vosk models are unavailable or cannot decode audio.
         locales = [language]
         for candidate in ("en-IN", "hi-IN"):
             if candidate not in locales:
@@ -1323,14 +1322,12 @@ def listen_for_voice_command(recognizer, source, stop_event, language: str,
                 continue
             if stop_event.is_set():
                 return None
-            if offline_text:
-                return offline_text.strip()
+            if offline_text and str(offline_text).strip():
+                return str(offline_text).strip()
 
         if stop_event.is_set():
             return None
 
-        # Cloud ASR is a compatibility fallback, not the default path. Try
-        # Indian English and Hindi so code-switched Hinglish has two chances.
         network_error = None
         recognition_error = None
         if request_error is not None and unknown_value_error is not None:
@@ -1371,58 +1368,6 @@ def listen_for_voice_command(recognizer, source, stop_event, language: str,
                 + str(offline_errors[-1])
             ) from offline_errors[-1]
     return None
-            try:
-                result = recognizer.recognize_google(audio, language=locale)
-                return None if stop_event.is_set() else result
-            except Exception as online_error:
-                if stop_event.is_set():
-                    return None
-                is_network_error = (
-                    request_error is not None and isinstance(online_error, request_error)
-                )
-                is_unclear_audio = (
-                    unknown_value_error is not None
-                    and isinstance(online_error, unknown_value_error)
-                )
-                if not is_network_error and not is_unclear_audio:
-                    raise
-                recognition_error = online_error
-                if is_network_error:
-                    network_failure = True
-                    break
-        offline_locales = [language]
-        for candidate in ("en-IN", "hi-IN"):
-            if candidate not in offline_locales:
-                offline_locales.append(candidate)
-        offline_error = None
-        for offline_locale in offline_locales:
-            if stop_event.is_set():
-                return None
-            try:
-                offline_text = transcribe_offline_vosk(audio, offline_locale)
-                if stop_event.is_set():
-                    return None
-            except OfflineModelUnavailable as exc:
-                offline_error = exc
-                continue
-            except Exception as exc:
-                offline_error = exc
-                break
-            offline_error = None
-            if offline_text:
-                return offline_text
-        if network_failure:
-            if isinstance(offline_error, OfflineModelUnavailable):
-                raise request_error(
-                    f"Online speech recognition is unavailable. {offline_error}"
-                ) from offline_error
-            raise request_error(
-                "Online speech recognition is unavailable and offline speech did not detect words."
-            ) from (offline_error or recognition_error)
-        # Preserve the unclear-audio error so the UI can ask the user to try again.
-        raise recognition_error
-    return None
-
 
 MEMORY_RECALL_COMMANDS = frozenset({
     "what do you remember", "what do you remember about me",
