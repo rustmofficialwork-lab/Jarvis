@@ -136,21 +136,6 @@ jobs:
           ) | Set-Content -Path (Join-Path $bundle "README.txt") -Encoding utf8
           Write-Host "Bundled all three offline speech models."
 
-      - name: Bundle offline owner-voice encoder
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          $revision = "4467ef1f92829ca0ff4bbdaa70d31f7d7d25c12c"
-          $bundle = Join-Path $PWD "desktop/windows/offline-voice-bundle/speaker_model"
-          New-Item -ItemType Directory -Force -Path $bundle | Out-Null
-          $base = "https://huggingface.co/kenrunio/transcriber-speaker-onnx/resolve/$revision"
-          $model = Join-Path $bundle "ecapa-any-length.onnx"
-          Invoke-WebRequest -Uri "$base/ecapa-any-length.onnx" -OutFile $model
-          $hash = (Get-FileHash -LiteralPath $model -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($hash -ne "700b63064ee98981186f59f247d28e56f7f6ab265d8b50ebb450db5a8ce21dc7") { throw "The bundled owner-voice encoder failed SHA-256 verification." }
-          Invoke-WebRequest -Uri "$base/LICENSE" -OutFile (Join-Path $bundle "LICENSE")
-          if ((Get-Item -LiteralPath (Join-Path $bundle "LICENSE")).Length -lt 100) { throw "The owner-voice model license file is missing or incomplete." }
-          Write-Host "Bundled the pinned Apache-2.0 ECAPA model; the user's voice profile is still created locally during explicit enrollment."
 
       - name: Verify offline voice bundle contents
         shell: pwsh
@@ -161,12 +146,7 @@ jobs:
             if (-not (Test-Path (Join-Path $model "conf/model.conf")) -or -not (Test-Path (Join-Path $model "am/final.mdl"))) { throw "Offline speech model is missing or incomplete: $name." }
           }
           if (-not (Test-Path (Join-Path $speech "VOSK-MODELS-APACHE-2.0.txt"))) { throw "Vosk model license notice is missing." }
-          $speaker = Join-Path $PWD "desktop/windows/offline-voice-bundle/speaker_model/ecapa-any-length.onnx"
-          if (-not (Test-Path $speaker)) { throw "Offline owner-voice encoder is missing." }
-          $hash = (Get-FileHash -LiteralPath $speaker -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($hash -ne "700b63064ee98981186f59f247d28e56f7f6ab265d8b50ebb450db5a8ce21dc7") { throw "Offline owner-voice encoder checksum mismatch." }
-          if (-not (Test-Path (Join-Path (Split-Path $speaker) "LICENSE"))) { throw "Offline owner-voice model license is missing." }
-          Write-Host "All offline voice assets and license notices verified."
+          Write-Host "All required offline speech assets and license notices verified. Owner voice verification remains optional and downloads its model only after explicit enrollment."
 
       - name: Bundle pinned HUD runtime libraries
         shell: pwsh
@@ -314,16 +294,10 @@ jobs:
             (Join-Path $installRoot "offline-speech-bundle/vosk-model-small-en-in-0.4/conf/model.conf"),
             (Join-Path $installRoot "offline-speech-bundle/vosk-model-small-en-in-0.4/am/final.mdl"),
             (Join-Path $installRoot "offline-speech-bundle/vosk-model-small-en-us-0.15/conf/model.conf"),
-            (Join-Path $installRoot "offline-speech-bundle/vosk-model-small-en-us-0.15/am/final.mdl"),
-            (Join-Path $installRoot "offline-voice-bundle/speaker_model/ecapa-any-length.onnx"),
-            (Join-Path $installRoot "offline-voice-bundle/speaker_model/LICENSE")
+            (Join-Path $installRoot "offline-speech-bundle/vosk-model-small-en-us-0.15/am/final.mdl")
           )
           foreach ($asset in $installedVoiceAssets) {
             if (-not (Test-Path -LiteralPath $asset)) { throw "Installed offline voice asset is missing: $asset" }
-          }
-          $installedSpeakerHash = (Get-FileHash -LiteralPath $installedVoiceAssets[6] -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($installedSpeakerHash -ne "700b63064ee98981186f59f247d28e56f7f6ab265d8b50ebb450db5a8ce21dc7") {
-            throw "Installed owner-voice encoder checksum mismatch."
           }
           $stdout = Join-Path $env:RUNNER_TEMP "jarvis-installed-version.stdout.txt"
           $stderr = Join-Path $env:RUNNER_TEMP "jarvis-installed-version.stderr.txt"
