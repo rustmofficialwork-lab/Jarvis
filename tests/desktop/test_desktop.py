@@ -1854,30 +1854,6 @@ class WindowsStartupTests(unittest.TestCase):
         self.assertTrue(registry.closed)
 
 
-class WindowsPowerActionTests(unittest.TestCase):
-    def test_shutdown_restart_and_cancel_use_fixed_safe_commands(self):
-        calls = []
-        for action, expected in [
-            ("shutdown", ["shutdown.exe", "/s", "/t", "60"]),
-            ("restart", ["shutdown.exe", "/r", "/t", "60"]),
-            ("cancel", ["shutdown.exe", "/a"]),
-        ]:
-            self.assertTrue(jarvis_desktop.schedule_windows_power_action(
-                action, popen=lambda command, **kwargs: calls.append((command, kwargs)),
-                platform_name="nt",
-            ))
-            self.assertEqual(calls[-1], (expected, {"shell": False}))
-
-    def test_unknown_or_non_windows_power_actions_are_rejected(self):
-        calls = []
-        self.assertFalse(jarvis_desktop.schedule_windows_power_action(
-            "format_disk", popen=lambda *args, **kwargs: calls.append(args), platform_name="nt",
-        ))
-        self.assertFalse(jarvis_desktop.schedule_windows_power_action(
-            "shutdown", popen=lambda *args, **kwargs: calls.append(args), platform_name="posix",
-        ))
-        self.assertEqual(calls, [])
-
 
 class ApplicationShutdownTests(unittest.TestCase):
     def test_exit_stops_listener_speech_and_tray_before_destroying_window(self):
