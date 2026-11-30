@@ -65,7 +65,6 @@ SETTINGS_DIR = Path(os.environ.get("APPDATA", str(Path.home()))) / "JARVISDeskto
 SETTINGS_FILE = SETTINGS_DIR / "settings.json"
 JARVIS_WAKEWORD_MODEL = SETTINGS_DIR / "wakewords" / "Jarvis_20260313_215039.onnx"
 
-JARVIS_WAKEWORD_MODEL_PAGE = "https://openwakeword.com/library/422"
 JARVIS_FIRST_PARTY_WAKEWORD_MODEL = SETTINGS_DIR / "wakewords" / "jarvis_first_party.onnx"
 # Provisional candidate from the initial held-out feature sweep; must be revalidated
 # on real Windows microphone recordings before production release.
@@ -2194,61 +2193,6 @@ class JarvisDesktop:
         self._set_status("Exact action approved once by voice.")
         return True
 
-    def _run_sensitive_external_action(self, tool_name: str, arguments: dict) -> str:
-        """Send a message only after exact preview and one-time native voice approval."""
-        from provider_integrations import (
-            IntegrationUnavailable, integration_status, run_approved_action,
-            send_gmail_email, send_outlook_email, send_telegram_message,
-            send_whatsapp_message,
-        )
-
-        if not isinstance(arguments, dict):
-            raise ValueError("External action arguments must be an object.")
-        if tool_name == "send_email":
-            if set(arguments) != {"provider", "recipient", "subject", "content"}:
-                raise ValueError("Email requires provider, recipient, subject, and final content.")
-            provider = arguments["provider"]
-            sender = {"gmail": send_gmail_email, "outlook": send_outlook_email}.get(provider)
-            if sender is None:
-                raise ValueError("Choose Gmail or Outlook.")
-            status_key = "microsoft_graph" if provider == "outlook" else "gmail"
-            if integration_status().get(status_key) != "configured":
-                raise IntegrationUnavailable(f"{provider} is not configured locally; no email was sent.")
-            details = {
-                "recipient": arguments["recipient"],
-                "subject": arguments["subject"],
-                "content": arguments["content"],
-            }
-            return run_approved_action(
-                self, "email", details,
-                f"Send email to {details['recipient']} with subject {details['subject']}",
-                lambda consume: sender(
-                    details["recipient"], details["subject"], details["content"],
-                    consume_approval=consume,
-                ),
-            )
-        if tool_name == "send_message":
-            if set(arguments) != {"provider", "recipient", "content"}:
-                raise ValueError("Message requires provider, recipient, and final content.")
-            provider = arguments["provider"]
-            sender = {
-                "telegram": send_telegram_message,
-                "whatsapp": send_whatsapp_message,
-            }.get(provider)
-            if sender is None:
-                raise ValueError("Choose Telegram or WhatsApp.")
-            if integration_status().get(provider) != "configured":
-                raise IntegrationUnavailable(f"{provider} is not configured locally; no message was sent.")
-            details = {"recipient": arguments["recipient"], "content": arguments["content"]}
-            return run_approved_action(
-                self, "message", details,
-                f"Send message to {details['recipient']} using {provider}",
-                lambda consume: sender(
-                    details["recipient"], details["content"], consume_approval=consume,
-                ),
-            )
-        raise ValueError("Unsupported external action.")
-
     def _run_browser_automation(self, arguments: dict) -> str:
         """Run a bounded visible-browser action; only sensitive controls prompt for voice approval."""
         from browser_automation import BrowserAutomation
@@ -2376,27 +2320,6 @@ class JarvisDesktop:
                 results.append("Page state verified after step " + str(index) + ": " + snapshot[:1800])
         return "\n".join(results)
 
-    def _authorize_browser_open(self, url: str) -> bool:
-        """Require a one-time, exact-host approval before opening a public website."""
-        if not isinstance(url, str) or not 8 <= len(url) <= 2048:
-            return False
-        try:
-            parsed = urllib.parse.urlsplit(url.strip())
-            domain = (parsed.hostname or "").casefold()
-            if parsed.scheme not in {"http", "https"} or not domain:
-                return False
-            # The URL executor performs the full public-host and port validation.
-            details = {"domain": domain, "action": "open_page"}
-            approved = self.request_sensitive_action_approval(
-                "browser", details, f"Open public website {domain}"
-            )
-            if not approved:
-                return False
-            result = self.brain_engine.consume_sensitive_approval("browser", details)
-            return bool(result.approved)
-        except (TypeError, ValueError, PermissionError):
-            return False
-
     def move_selected_files_to_recycle_bin(self, paths) -> tuple[str, ...]:
         """Move explicitly selected files to the OS recycle bin after exact approval.
 
@@ -2452,10 +2375,6 @@ class JarvisDesktop:
             return False
         (popen or subprocess.Popen)(["explorer.exe", target], shell=False)
         return True
-
-    def _send_hud_command(self, command):
-        self.prompt_var.set(command)
-        self.send_text()
 
     def _get_service_statuses(self):
         """Report readiness from actual configuration and installed capabilities."""
@@ -2566,98 +2485,6 @@ class JarvisDesktop:
                 pass
             self._set_status("Local memory updated.")
         return True
-
-    def open_memory_manager(self):
-        """Show, add, edit, and delete memories stored only on this PC."""
-        window = tk.Toplevel(self.root)
-        window.title("JARVIS | Local Memory")
-        window.geometry("650x520")
-        window.configure(bg="#07111b")
-        window.minsize(520, 400)
-        tk.Label(
-            window, text="LOCAL MEMORY  /  STORED ON THIS PC",
-            bg="#07111b", fg="#8af4ff", font=("Consolas", 12, "bold"),
-        ).pack(anchor="w", padx=16, pady=(14, 4))
-        tk.Label(
-            window,
-            text="Only save useful preferences and facts. Passwords, API keys, tokens and OTPs are blocked.",
-            bg="#07111b", fg="#8aaabd", font=("Segoe UI", 9), wraplength=600,
-        ).pack(anchor="w", padx=16, pady=(0, 10))
-        listing = tk.Listbox(
-            window, bg="#041522", fg="#d9faff", selectbackground="#075477",
-            relief="flat", font=("Segoe UI", 10), height=12,
-        )
-        listing.pack(fill="both", expand=True, padx=16, pady=6)
-        entry = ttk.Entry(window)
-        entry.pack(fill="x", padx=16, pady=8)
-        ids = []
-
-        def refresh(select_id=None):
-            listing.delete(0, "end")
-            ids.clear()
-            for item in self.memory_store.list():
-                ids.append(item["id"])
-                listing.insert("end", f"[{item['category']}] {item['content']}")
-            if select_id in ids:
-                index = ids.index(select_id)
-                listing.selection_set(index)
-                listing.see(index)
-
-        def selected_id():
-            selected = listing.curselection()
-            return ids[selected[0]] if selected and selected[0] < len(ids) else None
-
-        def load_selected(_event=None):
-            memory_id = selected_id()
-            if memory_id is None:
-                return
-            item = next((row for row in self.memory_store.list() if row["id"] == memory_id), None)
-            if item:
-                entry.delete(0, "end")
-                entry.insert(0, item["content"])
-
-        def add_memory():
-            try:
-                item = self.memory_store.add(entry.get(), "general")
-            except (ValueError, OSError) as exc:
-                messagebox.showerror("Memory not saved", str(exc), parent=window)
-                return
-            entry.delete(0, "end")
-            refresh(item["id"])
-            self._set_status("Memory saved locally.")
-
-        def edit_memory():
-            memory_id = selected_id()
-            if memory_id is None:
-                messagebox.showinfo("Select a memory", "Choose a memory to edit first.", parent=window)
-                return
-            try:
-                self.memory_store.update(memory_id, entry.get(), "general")
-            except (ValueError, KeyError, OSError) as exc:
-                messagebox.showerror("Memory not updated", str(exc), parent=window)
-                return
-            refresh(memory_id)
-            self._set_status("Memory updated locally.")
-
-        def delete_memory():
-            memory_id = selected_id()
-            if memory_id is None:
-                messagebox.showinfo("Select a memory", "Choose a memory to delete first.", parent=window)
-                return
-            if messagebox.askyesno("Delete memory", "Delete the selected saved memory?", parent=window):
-                self.memory_store.delete(memory_id)
-                entry.delete(0, "end")
-                refresh()
-                self._set_status("Memory deleted locally.")
-
-        listing.bind("<<ListboxSelect>>", load_selected)
-        controls = tk.Frame(window, bg="#07111b")
-        controls.pack(fill="x", padx=16, pady=(2, 14))
-        ttk.Button(controls, text="Add", command=add_memory).pack(side="left")
-        ttk.Button(controls, text="Update selected", command=edit_memory).pack(side="left", padx=6)
-        ttk.Button(controls, text="Delete selected", command=delete_memory).pack(side="left")
-        ttk.Button(controls, text="Close", command=window.destroy).pack(side="right")
-        refresh()
 
     def _append(self, who: str, text: str, tag: str | None = None):
         self.transcript.append((who, text, tag))
@@ -3712,42 +3539,6 @@ class JarvisDesktop:
         finally:
             self.request_lock.release()
 
-    def open_power_controls(self):
-        """Show explicit confirmation before scheduling a Windows power action."""
-        window = tk.Toplevel(self.root)
-        window.title("JARVIS | Power controls")
-        window.configure(bg="#07111b")
-        window.resizable(False, False)
-        tk.Label(window, text="SYSTEM POWER CONTROLS", bg="#07111b", fg="#8af4ff",
-                 font=("Consolas", 13, "bold")).pack(padx=20, pady=(18, 8))
-        tk.Label(window, text="Shutdown and restart start a 60-second timer.\nYou can cancel it using the button below.",
-                 bg="#07111b", fg="#d7f4ff", justify="center").pack(padx=20, pady=8)
-
-        def request(action, title):
-            if not messagebox.askyesno(
-                title, f"Are you sure you want to {action} this PC?\n\n"
-                       "The action will be scheduled for 60 seconds from now.",
-                parent=window,
-            ):
-                return
-            try:
-                if not schedule_windows_power_action(action):
-                    raise RuntimeError("Power controls are available only on Windows.")
-                self._set_status(f"{title} scheduled. You have 60 seconds to cancel.")
-                messagebox.showinfo("JARVIS", f"{title} scheduled. Use Cancel pending action within 60 seconds.",
-                                    parent=window)
-            except Exception as exc:
-                messagebox.showerror("Power action failed", str(exc), parent=window)
-
-        ttk.Button(window, text="Shut down (60 sec)", style="HUD.TButton",
-                   command=lambda: request("shut down", "Shutdown")).pack(fill="x", padx=24, pady=5)
-        ttk.Button(window, text="Restart (60 sec)", style="HUD.TButton",
-                   command=lambda: request("restart", "Restart")).pack(fill="x", padx=24, pady=5)
-        ttk.Button(window, text="Cancel pending shutdown/restart", style="HUD.TButton",
-                   command=lambda: self._cancel_power_action(window)).pack(fill="x", padx=24, pady=5)
-        ttk.Button(window, text="Close", style="HUD.TButton",
-                   command=window.destroy).pack(padx=24, pady=(8, 18))
-
     def _cancel_power_action(self, parent):
         try:
             if not schedule_windows_power_action("cancel"):
@@ -4672,13 +4463,6 @@ class JarvisWebBridge:
         if app is None:
             return False
         return self._dispatch(app.toggle_listening)
-
-    def stop_speech(self):
-        app = self.app_state.get("app")
-        if app is not None:
-            app.speech_stop_event.set()
-            return True
-        return False
 
     def open_settings(self):
         """Open the native settings dialog on the Tk thread."""
