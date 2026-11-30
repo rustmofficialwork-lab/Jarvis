@@ -1299,6 +1299,7 @@ class SettingsPersistenceTests(unittest.TestCase):
         path = Path(tempfile.mkdtemp()) / "settings.json"
         settings = {
             "language": "hi-IN",
+            "ai_model": jarvis_desktop.DEFAULT_MODEL,
             "start_with_windows": True,
             "share_memory_with_ai": False,
             "microphone_consent_version": 1,
@@ -2968,19 +2969,19 @@ class OllamaRuntimeIntegrationTests(unittest.TestCase):
             executable = app_dir / "JARVIS.exe"
             bundled = app_dir / "offline-ai-bundle"
             ollama = bundled / "ollama" / "ollama.exe"
-            models = bundled / "models"
             ollama.parent.mkdir(parents=True)
-            models.mkdir(parents=True)
             ollama.write_bytes(b"test executable")
+            model_store = app_dir / "user-data" / "JARVISDesktop" / "models"
             with (
                 patch.object(sys, "frozen", True, create=True),
                 patch.object(sys, "executable", str(executable)),
+                patch.object(jarvis_desktop, "SETTINGS_DIR", model_store.parent),
                 patch.dict(os.environ, {"OLLAMA_HOST": "127.0.0.1:11434"}, clear=False),
             ):
                 found = jarvis_desktop._find_ollama_executable()
                 self.assertEqual(os.environ["OLLAMA_HOST"], "127.0.0.1:11435")
                 self.assertTrue(
-                    os.path.samefile(os.environ["OLLAMA_MODELS"], models)
+                    os.path.samefile(os.environ["OLLAMA_MODELS"], model_store)
                 )
             self.assertTrue(os.path.samefile(found, ollama))
 
