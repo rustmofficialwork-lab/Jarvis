@@ -152,6 +152,48 @@ class BrainEngine:
         # Ephemeral approvals are intentionally lost when JARVIS restarts.
         self.approvals = ApprovalLedger()
         self.browser_session: BrowserSessionPolicy | None = None
+        self._model_name: str | None = None
+        self._model_client = None
+        self._model_status = "disconnected"
+        self._model_error: str | None = None
+
+    @property
+    def model_connection(self) -> dict:
+        """Expose truthful model-to-brain connection state without leaking prompts."""
+        return {
+            "model": self._model_name,
+            "status": self._model_status,
+            "error": self._model_error,
+        }
+
+    def connect_model(self, model_name: str, client) -> None:
+        """Bind the selected local model adapter to the brain; inference verifies readiness."""
+        name = str(model_name or "").strip()
+        if not name or not callable(client):
+            raise ValueError("A selected model and callable local model client are required.")
+        if self._model_name != name or self._model_client is not client:
+            self._model_status = "configured"
+            self._model_error = None
+        self._model_name = name
+        self._model_client = client
+
+    def generate_model_reply(self, messages: list[dict], options: dict) -> str:
+        """Route a model request through the currently bound adapter and track real health."""
+        if not callable(self._model_client) or not self._model_name:
+            self._model_status = "disconnected"
+            raise RuntimeError("The JARVIS Brain is not connected to a selected local model.")
+        self._model_status = "connecting"
+        self._model_error = None
+        try:
+            reply = self._model_client(messages, options)
+            if not isinstance(reply, str) or not reply.strip():
+                raise RuntimeError("The selected model returned an empty response.")
+        except Exception as exc:
+            self._model_status = "disconnected"
+            self._model_error = str(exc)[:300]
+            raise
+        self._model_status = "connected"
+        return reply.strip()
 
     def request_sensitive_approval(
         self, action_type: str, details: dict, summary: str
