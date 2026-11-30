@@ -152,13 +152,9 @@ def read_active_screen(uia_module=None) -> ScreenContent:
         except Exception:
             return
 
+        control_type = ""
         try:
             control_type = str(getattr(control, "ControlTypeName", "") or "").casefold()
-            if any(kind in control_type for kind in (
-                "text", "document", "listitem", "tableitem", "tablecell",
-                "hyperlink", "dataitem", "treeitem", "tabitem",
-            )):
-                has_text_content_control = True
             is_password = bool(getattr(control, "IsPassword", False))
             if is_password or "password" in control_type or "edit" in control_type or "combobox" in control_type:
                 try:
@@ -178,6 +174,11 @@ def read_active_screen(uia_module=None) -> ScreenContent:
             redaction_failed = True
 
         value = _safe_control_text(control)
+        if value and any(kind in control_type for kind in (
+            "text", "document", "listitem", "tableitem", "tablecell",
+            "hyperlink", "dataitem", "treeitem", "tabitem",
+        )):
+            has_text_content_control = True
         if value and value.casefold() not in seen:
             seen.add(value.casefold())
             collected.append(value)
