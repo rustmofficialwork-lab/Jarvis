@@ -137,9 +137,10 @@ def read_active_screen(uia_module=None) -> ScreenContent:
     seen: set[str] = set()
     visited = 0
     collected_chars = 0
+    sensitive_controls = False
 
     def walk(control: Any, depth: int) -> None:
-        nonlocal visited, collected_chars
+        nonlocal visited, collected_chars, sensitive_controls
         if control is None or depth > MAX_DEPTH or visited >= MAX_CONTROLS:
             return
         visited += 1
@@ -148,6 +149,15 @@ def read_active_screen(uia_module=None) -> ScreenContent:
                 return
         except Exception:
             return
+
+        try:
+            control_type = str(getattr(control, "ControlTypeName", "") or "").casefold()
+            is_password = bool(getattr(control, "IsPassword", False))
+            if is_password or "password" in control_type or "edit" in control_type or "combobox" in control_type:
+                sensitive_controls = True
+        except Exception:
+            # If a control's sensitivity cannot be determined, do not OCR the window.
+            sensitive_controls = True
 
         value = _safe_control_text(control)
         if value and value.casefold() not in seen:
@@ -176,6 +186,11 @@ def read_active_screen(uia_module=None) -> ScreenContent:
     )
     text = accessible_text
     if not has_accessible_content:
+        if sensitive_controls:
+            raise RuntimeError(
+                "OCR was skipped because the active window contains editable or password controls. "
+                "This protects text entered into forms and sign-in fields."
+            )
         # UI Automation cannot see text baked into images, canvas surfaces, or
         # apps with no accessibility tree. Fall back to a local OCR pass over
         # only the foreground window, and only because the user explicitly asked.
