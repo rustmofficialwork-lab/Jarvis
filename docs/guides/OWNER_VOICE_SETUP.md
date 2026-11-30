@@ -2,19 +2,19 @@
 
 ## What JARVIS does
 
-The voice setup wizard has an explicit **Enroll owner voice (local)** action. It records eight prompted 3-second clips after microphone consent and explicit confirmation. The raw WAV clips are temporary and are deleted after the profile is created.
+Owner-voice verification is **optional**, not a prerequisite for wake-word listening. The voice setup wizard offers an explicit **Enroll owner voice (local)** action. Only when the user chooses it, the wizard records eight prompted 3-second clips after microphone consent and explicit confirmation. The raw WAV clips are temporary and are deleted after the profile is created.
 
 The Windows installer bundles the pinned ECAPA-TDNN ONNX speaker-embedding model and its Apache-2.0 license. Enrollment uses this local model through ONNX Runtime and does not need a model download. In a source/developer setup without the bundle, the explicit enrollment flow can still download the pinned model. The derived voice embedding is stored in Windows Credential Manager through the existing keyring integration; raw recordings are not uploaded and are not retained by the enrollment flow.
 
-At runtime, the wake listener first detects “Jarvis”, then asks the speaker to say a separate short phrase. It captures 3.2 seconds in memory and compares that sample with the locally enrolled profile before opening command capture. A non-match, short sample, or missing profile is rejected. The verification phrase is not saved.
+At runtime, the wake listener first detects “Jarvis”. If an owner profile has been enrolled, JARVIS asks for a separate short phrase and compares a 3.2-second in-memory sample with that profile before opening command capture. If no profile exists, JARVIS skips this extra check and proceeds directly to command capture after the wake word. When verification is enabled, a non-match or short sample is rejected. The verification phrase is not saved.
 
 ## Setup
 
 1. Open JARVIS Voice Setup and grant microphone permission.
 2. Complete **Check microphone**.
-3. Select **Enroll owner voice (local)** and confirm that you are enrolling your own voice.
-4. Read the prompts naturally while JARVIS records the eight samples.
-5. Complete the wake-word test and finish setup.
+3. (Optional) Select **Enroll owner voice (local)** only if you want an additional speaker check, and confirm that you are enrolling your own voice.
+4. If you chose enrollment, read the prompts naturally while JARVIS records the eight samples.
+5. Complete the wake-word test and finish setup. Enrollment is not required.
 
 The normal desktop installation already installs NumPy and ONNX Runtime from `../../desktop/windows/requirements.txt`. If you are repairing an older installation, run from `desktop/windows`:
 
