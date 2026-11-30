@@ -623,8 +623,9 @@ def run_local_command(command: str, popen=None, open_url=None) -> str | None:
 VOICE_QWEN_ACTIONS = (
     "open notepad", "open calculator", "open file explorer", "open task manager",
     "open downloads", "open browser", "open google", "open youtube", "open chrome",
-    "increase volume", "decrease volume", "mute", "play", "stop", "play pause",
-    "next track", "previous track", "system status", "top processes",
+    "increase volume", "decrease volume", "increase brightness", "decrease brightness",
+    "mute", "play", "stop", "play pause", "next track", "previous track",
+    "system status", "top processes",
 )
 
 
