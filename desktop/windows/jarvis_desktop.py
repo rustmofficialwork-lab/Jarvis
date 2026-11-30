@@ -461,7 +461,6 @@ def wakeword_auto_start_ready(
         and settings.get("microphone_consent_granted") is True
         and not consent_required
         and model_ready
-        and owner_voice_ready
     )
 
 def record_microphone_consent(settings: dict, accepted: bool) -> None:
@@ -1847,8 +1846,8 @@ class JarvisDesktop:
                      anchor="w", justify="left", wraplength=510, padx=14, pady=12,
                      font=("Segoe UI", 10)).pack(fill="x", padx=28, pady=5)
         self.voice_setup_owner_var = tk.StringVar(
-            value=("4. Owner voice profile is enrolled." if self._owner_voice_profile_ready()
-                   else "4. Enroll your voice locally to enable owner-only wake activation.")
+            value=("4. Optional owner voice verification is enabled." if self._owner_voice_profile_ready()
+                   else "4. Optional: enroll your voice locally for an additional wake-activation check.")
         )
         tk.Label(window, textvariable=self.voice_setup_owner_var, bg="#0b1d2b", fg="#d7f4ff",
                  anchor="w", justify="left", wraplength=510, padx=14, pady=12,
@@ -2057,9 +2056,8 @@ class JarvisDesktop:
         if not self.voice_setup_test_passed:
             self.voice_setup_status_var.set("Complete the live “Jarvis” microphone test before finishing.")
             return
-        if not self._owner_voice_profile_ready():
-            self.voice_setup_status_var.set("Enroll your owner voice before finishing owner-only voice setup.")
-            return
+        # Owner-voice verification is optional; microphone consent and the live
+        # wake-word test are the required gates for hands-free activation.
         self.settings["voice_setup_completed"] = True
         try:
             save_settings(self.settings)
@@ -2078,7 +2076,7 @@ class JarvisDesktop:
             self._set_status("Wake-word auto-start is paused until microphone permission is confirmed.")
             return
         model_ready = wakeword_model_files_ready(active_wakeword_model_path())
-        owner_voice_ready = self._owner_voice_profile_ready()
+        owner_voice_ready = self._owner_voice_profile_ready()  # Optional extra verification gate.
         if not wakeword_auto_start_ready(
             self.settings,
             model_ready=model_ready,
@@ -2087,8 +2085,7 @@ class JarvisDesktop:
         ):
             if not model_ready:
                 self._set_status("Wake-word auto-start unavailable: install the Jarvis ONNX model.")
-            elif not owner_voice_ready:
-                self._set_status("Wake-word auto-start unavailable: enroll the local owner voice.")
+            
             return
         thread = getattr(self, "wake_thread", None)
         if thread is not None and thread.is_alive():
@@ -3209,12 +3206,15 @@ class JarvisDesktop:
                 return
 
             owner_profile = load_owner_profile()
-            if owner_profile is None:
-                self.events.put(("owner_voice_setup_required", None))
-                self.events.put(("status", "Owner voice is not enrolled. Complete local voice setup to enable wake activation."))
-                return
-            self.events.put(("status", "Loading local owner voice verification…"))
-            speaker_encoder = load_encoder(OWNER_VOICE_MODEL_DIR, allow_download=False)
+            speaker_encoder = None
+            if owner_profile is not None:
+                self.events.put(("status", "Loading optional local owner voice verification…"))
+                speaker_encoder = load_encoder(OWNER_VOICE_MODEL_DIR, allow_download=False)
+            else:
+                self.events.put((
+                    "status",
+                    "Owner voice verification is not enrolled; wake-word activation will use microphone consent only."
+                ))
 
             self.events.put(("status", "Preparing the Jarvis wake-word model…"))
             # Keep downloaded runtime assets in user-writable AppData rather
@@ -3271,47 +3271,48 @@ class JarvisDesktop:
                     activation_frames = 0
                     last_activation = now
 
-                    # The wake word itself is too brief for a useful speaker embedding.
-                    # Capture a separate 3.2-second utterance before command capture.
-                    try:
-                        stream.stop_stream()
-                    finally:
-                        stream.close()
-                        stream = None
-                    self.events.put(("status", "Jarvis detected — say a short phrase to verify your voice."))
-                    verification_stream = None
-                    verification_chunks = []
-                    try:
-                        verification_stream = audio.open(
-                            format=pyaudio.paInt16, channels=1, rate=16000,
-                            input=True, frames_per_buffer=chunk_size,
-                        )
-                        for _ in range(40):
-                            if self.stop_event.is_set():
-                                break
-                            verification_chunk = verification_stream.read(
-                                chunk_size, exception_on_overflow=False
+                    if owner_profile is not None:
+                        # Optional additional owner check; never block basic wake use
+                        # when the user has not enrolled a local voice profile.
+                        try:
+                            stream.stop_stream()
+                        finally:
+                            stream.close()
+                            stream = None
+                        self.events.put(("status", "Jarvis detected — say a short phrase to verify your voice."))
+                        verification_stream = None
+                        verification_chunks = []
+                        try:
+                            verification_stream = audio.open(
+                                format=pyaudio.paInt16, channels=1, rate=16000,
+                                input=True, frames_per_buffer=chunk_size,
                             )
-                            if len(verification_chunk) != chunk_size * 2:
-                                raise RuntimeError("Incomplete owner voice verification audio frame.")
-                            verification_chunks.append(verification_chunk)
-                    finally:
-                        if verification_stream is not None:
-                            try:
-                                verification_stream.stop_stream()
-                            finally:
-                                verification_stream.close()
-                    if self.stop_event.is_set():
-                        break
-                    verified_owner, _score = verify_pcm_bytes(
-                        b"".join(verification_chunks), speaker_encoder, owner_profile
-                    )
-                    if not verified_owner:
-                        self.events.put(("status", "Voice not verified — wake request ignored. Say Jarvis again to retry."))
-                        continue
-                    # Confirm activation audibly only after the owner voice is verified.
-                    # Speaking before verification would announce an untrusted wake trigger.
-                    self.events.put(("status", "Owner voice verified — JARVIS is active."))
+                            for _ in range(40):
+                                if self.stop_event.is_set():
+                                    break
+                                verification_chunk = verification_stream.read(
+                                    chunk_size, exception_on_overflow=False
+                                )
+                                if len(verification_chunk) != chunk_size * 2:
+                                    raise RuntimeError("Incomplete owner voice verification audio frame.")
+                                verification_chunks.append(verification_chunk)
+                        finally:
+                            if verification_stream is not None:
+                                try:
+                                    verification_stream.stop_stream()
+                                finally:
+                                    verification_stream.close()
+                        if self.stop_event.is_set():
+                            break
+                        verified_owner, _score = verify_pcm_bytes(
+                            b"".join(verification_chunks), speaker_encoder, owner_profile
+                        )
+                        if not verified_owner:
+                            self.events.put(("status", "Voice not verified — wake request ignored. Say Jarvis again to retry."))
+                            continue
+                        self.events.put(("status", "Owner voice verified — JARVIS is active."))
+                    else:
+                        self.events.put(("status", "Jarvis wake word detected — JARVIS is active."))
                     try:
                         if not self._interrupt_active_voice_response():
                             continue
@@ -4362,13 +4363,8 @@ class JarvisDesktop:
                                     f"3. Wake word detected {activations}/{WAKEWORD_SETUP_REQUIRED_ACTIVATIONS} times."
                                 )
                                 self.voice_setup_status_var.set(
-                                    "VOICE TEST PASSED — " + (
-                                        "SETUP READY" if self._owner_voice_profile_ready()
-                                        else "ENROLL OWNER VOICE"
-                                    )
-                                )
-                                if self._owner_voice_profile_ready():
-                                    self.voice_setup_finish_button.configure(state="normal")
+                                    self.voice_setup_status_var.set("VOICE TEST PASSED — SETUP READY")
+                                self.voice_setup_finish_button.configure(state="normal")
                             else:
                                 self.voice_setup_test_passed = False
                                 detail = value.get("error")
