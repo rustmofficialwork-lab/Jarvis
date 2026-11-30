@@ -169,8 +169,13 @@ def read_active_screen(uia_module=None) -> ScreenContent:
             walk(child, depth + 1)
 
     walk(foreground, 0)
-    text = "\n".join(collected)[:MAX_TEXT_CHARS].strip()
-    if not text:
+    accessible_text = "\n".join(collected)[:MAX_TEXT_CHARS].strip()
+    # The foreground window title alone is metadata, not useful page content.
+    has_accessible_content = any(
+        value.casefold() != title.casefold() for value in collected
+    )
+    text = accessible_text
+    if not has_accessible_content:
         # UI Automation cannot see text baked into images, canvas surfaces, or
         # apps with no accessibility tree. Fall back to a local OCR pass over
         # only the foreground window, and only because the user explicitly asked.
