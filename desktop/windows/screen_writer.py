@@ -8,7 +8,7 @@ from ctypes import wintypes
 
 
 MAX_WRITE_CHARS = 1200
-_ALLOWED_CONTROL_TYPES = {"edit", "document"}
+_ALLOWED_CONTROL_TYPES = {"edit"}
 
 
 @dataclass(frozen=True)
@@ -47,7 +47,9 @@ def _is_safe_edit_control(control) -> bool:
             return False
         if not bool(getattr(control, "IsEnabled")):
             return False
-        if bool(getattr(control, "IsReadOnly")):
+        get_value_pattern = getattr(control, "GetValuePattern", None)
+        pattern = get_value_pattern() if callable(get_value_pattern) else None
+        if pattern is None or bool(getattr(pattern, "IsReadOnly", True)):
             return False
         if not bool(getattr(control, "IsKeyboardFocusable")):
             return False
