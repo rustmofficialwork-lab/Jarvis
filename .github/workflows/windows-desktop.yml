@@ -186,123 +186,20 @@ jobs:
 
           Copy-Item "docs/legal/THIRD_PARTY_NOTICES.md" (Join-Path $vendor "THIRD_PARTY_NOTICES.md") -Force
 
-      - name: Bundle Qwen3.5 4B and offline Ollama runtime
+      - name: Bundle Ollama runtime (no model weights)
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $bundle = Join-Path $PWD "desktop/windows/offline-ai-bundle"
-          $modelRoot = Join-Path $bundle "models"
-          $blobRoot = Join-Path $modelRoot "blobs"
-          $manifestRoot = Join-Path $modelRoot "manifests/registry.ollama.ai/library/qwen3.5"
-          New-Item -ItemType Directory -Force -Path $blobRoot, $manifestRoot | Out-Null
-          $release = Invoke-RestMethod -Uri "https://api.github.com/repos/rustmofficialwork-lab/Jarvis/releases/tags/offline-ai-qwen3.5-4b" -Headers @{ "User-Agent" = "JARVIS-Windows-Build"; "Accept" = "application/vnd.github+json" }
-          $assets = @{}
-          foreach ($asset in $release.assets) { $assets[$asset.name] = $asset }
-          foreach ($required in @("qwen35-index.json", "qwen35-manifest.json")) {
-            if (-not $assets.ContainsKey($required)) { throw "Offline model release is missing $required." }
-          }
-          $temp = Join-Path $env:RUNNER_TEMP "jarvis-qwen-bundle"
-          New-Item -ItemType Directory -Force -Path $temp | Out-Null
-          $indexPath = Join-Path $temp "qwen35-index.json"
-          $manifestPath = Join-Path $temp "qwen35-manifest.json"
-          Invoke-WebRequest -Uri $assets["qwen35-index.json"].browser_download_url -OutFile $indexPath
-          Invoke-WebRequest -Uri $assets["qwen35-manifest.json"].browser_download_url -OutFile $manifestPath
-          $index = Get-Content -LiteralPath $indexPath -Raw | ConvertFrom-Json
-          if ($index.model -ne "qwen3.5:4b" -or -not $index.blobs) { throw "Offline model index is invalid or names the wrong model." }
-          foreach ($blob in $index.blobs) {
-            if (-not ([string]$blob.digest).StartsWith("sha256:") -or ([string]$blob.digest).Length -ne 71 -or [long]$blob.size -le 0) {
-              throw "Offline model index contains an invalid blob entry."
-            }
-            $blobName = ([string]$blob.digest).Replace(":", "-")
-            # Older index exports may list only part001. Discover all chunks from
-            # release assets and sort by their numeric suffix before concatenating.
-            $partPrefix = "qwen35-$blobName-part"
-            $partNames = @($assets.Keys | Where-Object { $_.StartsWith($partPrefix) -and $_.EndsWith(".bin") } | Sort-Object { [int]($_.Substring($partPrefix.Length, $_.Length - $partPrefix.Length - 4)) })
-            if ($partNames.Count -eq 0) { throw "Offline model release has no chunks for $blobName." }
-            $partBytes = [long](($partNames | ForEach-Object { [long]$assets[$_].size } | Measure-Object -Sum).Sum)
-            if ($partBytes -ne [long]$blob.size) { throw "Model chunk sizes do not match $blobName (expected $($blob.size), got $partBytes across $($partNames.Count) chunks)." }
-            $assembled = Join-Path $temp ($blobName + ".assembled")
-            $stream = [IO.File]::Create($assembled)
-            try {
-              foreach ($part in $partNames) {
-                if (-not $assets.ContainsKey([string]$part)) { throw "Offline model release is missing part $part." }
-                $partPath = Join-Path $temp ([string]$part)
-                $partAsset = $assets[[string]$part]
-                Invoke-WebRequest -Uri $partAsset.browser_download_url -OutFile $partPath
-                $actualPartBytes = (Get-Item -LiteralPath $partPath).Length
-                if ($actualPartBytes -ne [long]$partAsset.size) {
-                  throw "Downloaded model part has an incorrect size: $part (expected $($partAsset.size), got $actualPartBytes)."
-                }
-                $partStream = [IO.File]::OpenRead($partPath)
-                try { $partStream.CopyTo($stream) } finally { $partStream.Dispose(); Remove-Item -LiteralPath $partPath -Force }
-              }
-            } finally { $stream.Dispose() }
-            $assembledBytes = (Get-Item -LiteralPath $assembled).Length
-            if ($assembledBytes -ne [long]$blob.size) {
-              throw "Assembled model blob has an incorrect size: $blobName (expected $($blob.size), got $assembledBytes)."
-            }
-            $hash = (Get-FileHash -LiteralPath $assembled -Algorithm SHA256).Hash.ToLowerInvariant()
-            if ($hash -ne ([string]$blob.digest).Substring(7)) { throw "Assembled model blob failed SHA-256 verification: $blobName." }
-            Move-Item -LiteralPath $assembled -Destination (Join-Path $blobRoot $blobName) -Force
-          }
-          Copy-Item -LiteralPath $manifestPath -Destination (Join-Path $manifestRoot "4b") -Force
-          $ollamaZip = Join-Path $temp "ollama-windows-amd64.zip"
-          Invoke-WebRequest -Uri "https://ollama.com/download/ollama-windows-amd64.zip" -OutFile $ollamaZip
-          $ollamaDir = Join-Path $bundle "ollama"
-          New-Item -ItemType Directory -Force -Path $ollamaDir | Out-Null
-          Expand-Archive -LiteralPath $ollamaZip -DestinationPath $ollamaDir -Force
-          if (-not (Get-ChildItem -Path $ollamaDir -Filter "ollama.exe" -Recurse | Select-Object -First 1)) {
-            throw "Bundled Ollama runtime archive did not contain ollama.exe."
-          }
-          Write-Host "Bundled Qwen3.5 4B and Ollama runtime into the offline installer."
-          $modelBytes = (Get-ChildItem -Path $modelRoot -Recurse -File | Measure-Object -Property Length -Sum).Sum
-          Write-Host "Bundled model bytes: $modelBytes"
-      - name: Verify bundled Qwen model with offline Ollama inference
-        shell: pwsh
-        timeout-minutes: 20
-        run: |
-          $ErrorActionPreference = "Stop"
-          $bundle = Join-Path $PWD "desktop/windows/offline-ai-bundle"
-          $modelRoot = Join-Path $bundle "models"
-          $ollamaExe = Get-ChildItem -Path (Join-Path $bundle "ollama") -Filter "ollama.exe" -Recurse | Select-Object -First 1 -ExpandProperty FullName
-          if (-not $ollamaExe) { throw "Bundled Ollama executable is missing." }
-          $env:OLLAMA_MODELS = $modelRoot
-          $env:OLLAMA_HOST = "127.0.0.1:11435"
-          $env:OLLAMA_NO_CLOUD = "1"
-          $server = Start-Process -FilePath $ollamaExe -ArgumentList "serve" -PassThru -WindowStyle Hidden
-          try {
-            $ready = $false
-            for ($attempt = 0; $attempt -lt 90; $attempt++) {
-              if ($server.HasExited) { throw "Bundled Ollama exited before its local API became ready." }
-              try {
-                Invoke-RestMethod -Uri "http://127.0.0.1:11435/api/tags" -TimeoutSec 2 | Out-Null
-                $ready = $true
-                break
-              } catch { Start-Sleep -Seconds 2 }
-            }
-            if (-not $ready) { throw "Bundled Ollama did not start on its isolated test port." }
-            $tags = Invoke-RestMethod -Uri "http://127.0.0.1:11435/api/tags" -TimeoutSec 10
-            if (@($tags.models | Where-Object { $_.name -eq "qwen3.5:4b" -or $_.name -eq "qwen3.5:4b:latest" }).Count -eq 0) {
-              throw "The bundled model manifest and blobs were not registered by Ollama."
-            }
-            $payload = @{
-              model = "qwen3.5:4b"
-              stream = $false
-              think = $false
-              messages = @(@{ role = "user"; content = "Reply with one short word." })
-              options = @{ num_ctx = 1024; num_predict = 24; temperature = 0 }
-            } | ConvertTo-Json -Depth 6
-            $reply = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:11435/api/chat" -ContentType "application/json" -Body $payload -TimeoutSec 900
-            if (-not $reply.message.content -or -not $reply.message.content.Trim()) {
-              throw "Qwen3.5 4B returned an empty response from the bundled local model."
-            }
-            Write-Host "Offline bundled Qwen3.5 4B inference passed: $($reply.message.content.Trim())"
-          } finally {
-            if ($server -and -not $server.HasExited) {
-              $server.Kill($true)
-              $server.WaitForExit()
-            }
-          }
+          $bundle = Join-Path $PWD "desktop/windows/offline-ai-bundle/ollama"
+          New-Item -ItemType Directory -Force -Path $bundle | Out-Null
+          $archive = Join-Path $env:RUNNER_TEMP "ollama-windows-amd64.zip"
+          Invoke-WebRequest -Uri "https://ollama.com/download/ollama-windows-amd64.zip" -OutFile $archive
+          if ((Get-Item -LiteralPath $archive).Length -lt 10000000) { throw "Ollama runtime archive is unexpectedly small." }
+          Expand-Archive -LiteralPath $archive -DestinationPath $bundle -Force
+          $exe = Get-ChildItem -Path $bundle -Filter "ollama.exe" -Recurse | Select-Object -First 1
+          if (-not $exe) { throw "Ollama runtime archive did not contain ollama.exe." }
+          Write-Host "Bundled Ollama runtime only. AI model weights remain optional and user-selected."
+
       - name: Set application build version
         shell: pwsh
         run: |
@@ -374,10 +271,9 @@ jobs:
           }
           $app = Join-Path $installRoot "JARVIS.exe"
           $setupScript = Join-Path $installRoot "setup_offline_ai.ps1"
-          $modelManifest = Join-Path $installRoot "offline-ai-bundle/models/manifests/registry.ollama.ai/library/qwen3.5/4b"
-          $ollama = Join-Path $installRoot "offline-ai-bundle/ollama/ollama.exe"
-          foreach ($required in @($app, $setupScript, $modelManifest, $ollama)) {
-            if (-not (Test-Path -LiteralPath $required)) { throw "Installed offline package is missing: $required" }
+          $ollama = Get-ChildItem -Path (Join-Path $installRoot "offline-ai-bundle/ollama") -Filter "ollama.exe" -Recurse | Select-Object -First 1
+          foreach ($required in @($app, $setupScript, $ollama.FullName)) {
+            if (-not (Test-Path -LiteralPath $required)) { throw "Installed optional-model package is missing: $required" }
           }
           $stdout = Join-Path $env:RUNNER_TEMP "jarvis-installed-version.stdout.txt"
           $stderr = Join-Path $env:RUNNER_TEMP "jarvis-installed-version.stderr.txt"
@@ -393,40 +289,34 @@ jobs:
             throw "Installed JARVIS executable smoke test failed. Version='$reportedVersion'; stderr=$errorOutput"
           }
           $tags = Invoke-RestMethod -Uri "http://127.0.0.1:11435/api/tags" -TimeoutSec 10
-          if (@($tags.models | Where-Object { $_.name -eq "qwen3.5:4b" }).Count -eq 0) {
-            throw "Installed Ollama service does not expose the bundled Qwen3.5 4B model."
-          }
-          Write-Host "Full offline installer passed: files installed, setup/inference succeeded, and packaged JARVIS launched."
+          if ($null -eq $tags.models) { throw "Installed Ollama service returned an invalid model list." }
+          Write-Host "Optional-model installer passed: runtime is ready, no model weights were bundled, and packaged JARVIS launched."
 
       - name: Package complete offline JARVIS installer
         shell: pwsh
         run: |
           $setup = Join-Path $PWD "dist-installer/JARVIS-Setup-x64.exe"
           if (-not (Test-Path -LiteralPath $setup)) { throw "The JARVIS Setup.exe was not created." }
-          $slices = @(Get-ChildItem -LiteralPath (Join-Path $PWD "dist-installer") -Filter "JARVIS-Setup-x64-*.bin" -File)
-          if ($slices.Count -lt 1) { throw "Inno Setup disk spanning was enabled but no installer data slices were generated." }
-
-          $packageRoot = Join-Path $env:RUNNER_TEMP "JARVIS-Full-Offline-Installer"
+          $packageRoot = Join-Path $env:RUNNER_TEMP "JARVIS-Optional-AI-Installer"
           if (Test-Path -LiteralPath $packageRoot) { Remove-Item -LiteralPath $packageRoot -Recurse -Force }
           New-Item -ItemType Directory -Force -Path $packageRoot | Out-Null
           Copy-Item -LiteralPath $setup -Destination $packageRoot
-          foreach ($slice in $slices) { Copy-Item -LiteralPath $slice.FullName -Destination $packageRoot }
 
-          $archive = Join-Path $PWD "dist-installer/JARVIS-Full-Offline-Installer.zip"
+          $archive = Join-Path $PWD "dist-installer/JARVIS-Setup.zip"
           if (Test-Path -LiteralPath $archive) { Remove-Item -LiteralPath $archive -Force }
           Compress-Archive -Path (Join-Path $packageRoot "*") -DestinationPath $archive -CompressionLevel Optimal
           if (-not (Test-Path -LiteralPath $archive)) { throw "The complete offline installer ZIP was not created." }
           $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
-          Set-Content -Path ($archive + ".sha256") -Value ($hash + "  JARVIS-Full-Offline-Installer.zip") -Encoding ascii
-          Write-Host "Complete offline JARVIS installer SHA-256: $hash"
-          Write-Host "Installer package includes Setup.exe and $($slices.Count) required data slice(s)."
+          Set-Content -Path ($archive + ".sha256") -Value ($hash + "  JARVIS-Setup.zip") -Encoding ascii
+          Write-Host "JARVIS installer SHA-256: $hash"
+          Write-Host "Installer package contains Setup.exe and Ollama runtime; AI model downloads remain optional."
 
       - name: Upload complete offline JARVIS installer
         uses: actions/upload-artifact@v6
         with:
-          name: JARVIS-Full-Offline-Setup
+          name: JARVIS-Setup
           path: |
-            dist-installer/JARVIS-Full-Offline-Installer.zip
-            dist-installer/JARVIS-Full-Offline-Installer.zip.sha256
+            dist-installer/JARVIS-Setup.zip
+            dist-installer/JARVIS-Setup.zip.sha256
           if-no-files-found: error
           retention-days: 90
