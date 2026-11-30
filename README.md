@@ -26,6 +26,8 @@ Voice examples include “Jarvis Chrome kholo”, “Google Chrome kholo”, “
 
 Say **“Jarvis, screen par kya likha hai?”**, **“screen padho”**, or **“read my screen”**. JARVIS reads accessible text from the active Windows application through Windows UI Automation and asks the selected local Ollama model to explain it aloud. Capture is command-triggered only; no screenshot, webcam, or background screen recording is used. Password controls and off-screen controls are skipped. Some apps, games, image-only content, and protected surfaces do not expose accessible text and therefore cannot be read by this first version.
 
+After the screen is read, ask **“Mujhe Hindi mein samjhao”**, **“Explain this in English”**, or **“Iska matlab kya hai?”**. JARVIS keeps the most recently read screen text in memory only for the current app session, so follow-up questions can explain it in simple language with examples. The extracted screen text is not added to saved chat history.
+
 
 ## Safe agent actions and approval boundaries
 
