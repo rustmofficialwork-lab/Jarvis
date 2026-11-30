@@ -1238,6 +1238,11 @@ def announce_wake_activation(stop_event, choice=None) -> bool:
     return speak_text_interruptibly(phrase, stop_event)
 
 
+def voice_followup_ready(pending: bool, answer_thread) -> bool:
+    """Allow a short no-wake follow-up only after the prior spoken answer has finished."""
+    return bool(pending and (answer_thread is None or not answer_thread.is_alive()))
+
+
 def release_wake_audio_stream(stream) -> None:
     """Stop and close a PyAudio stream before another recognizer opens the microphone."""
     if stream is None:
@@ -3246,8 +3251,48 @@ class JarvisDesktop:
             self.events.put(("status", "Listening locally for “Jarvis”."))
             last_activation = 0.0
             activation_frames = 0
+            followup_pending = False
             while not self.stop_event.is_set():
                 try:
+                    # After a spoken answer, briefly accept a natural follow-up without
+                    # requiring the wake word again. The wake detector stays active
+                    # during TTS, so a fresh "Jarvis" can still interrupt the answer.
+                    answer_worker = getattr(self, "voice_answer_thread", None)
+                    if voice_followup_ready(followup_pending, answer_worker):
+                        release_wake_audio_stream(stream)
+                        stream = None
+                        followup_command = None
+                        try:
+                            recognizer = configure_voice_recognizer(sr.Recognizer())
+                            with sr.Microphone() as source:
+                                recognizer.adjust_for_ambient_noise(source, duration=0.25)
+                                followup_command = listen_for_voice_command(
+                                    recognizer, source, self.stop_event,
+                                    self.settings.get("language", "en-IN"),
+                                    sr.WaitTimeoutError, sr.RequestError,
+                                    sr.UnknownValueError, capture_timeout=6.0,
+                                )
+                        except (sr.WaitTimeoutError, sr.UnknownValueError):
+                            followup_command = None
+                        except sr.RequestError as exc:
+                            self.events.put(("status", f"Follow-up recognition unavailable: {exc}"))
+                        except (OSError, RuntimeError) as exc:
+                            self.events.put(("status", f"Follow-up microphone unavailable ({exc})."))
+                        if self.stop_event.is_set():
+                            break
+                        if followup_command:
+                            self.events.put(("status", f"Heard follow-up: {followup_command}"))
+                            self.voice_answer_thread = threading.Thread(
+                                target=self._answer_voice,
+                                args=(followup_command,),
+                                name="JARVIS-voice-followup",
+                                daemon=True,
+                            )
+                            self.voice_answer_thread.start()
+                            continue
+                        followup_pending = False
+                        self.events.put(("status", "Follow-up window ended. Listening locally for “Jarvis”."))
+                        continue
                     if stream is None:
                         stream = audio.open(
                             format=pyaudio.paInt16,
@@ -3366,6 +3411,7 @@ class JarvisDesktop:
                             daemon=True,
                         )
                         self.voice_answer_thread.start()
+                        followup_pending = True
                         if not self.stop_event.is_set():
                             self.events.put(("status", "Listening locally for “Jarvis”."))
                     except sr.WaitTimeoutError:
