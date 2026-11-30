@@ -1315,10 +1315,9 @@ def listen_for_voice_command(recognizer, source, stop_event, language: str,
                 return None
             try:
                 offline_text = transcribe_offline_vosk(audio, offline_locale)
-            except OfflineModelUnavailable as exc:
-                offline_errors.append(exc)
-                continue
             except Exception as exc:
+                # Missing language packs and decoder errors must not disable the
+                # optional online fallback. Keep the failure for a useful final error.
                 offline_errors.append(exc)
                 continue
             if stop_event.is_set():
@@ -1331,23 +1330,22 @@ def listen_for_voice_command(recognizer, source, stop_event, language: str,
 
         network_error = None
         recognition_error = None
-        if request_error is not None and unknown_value_error is not None:
-            for locale in locales:
+        for locale in locales:
+            if stop_event.is_set():
+                return None
+            try:
+                result = recognizer.recognize_google(audio, language=locale)
+                return result.strip() if result and not stop_event.is_set() else None
+            except Exception as online_error:
                 if stop_event.is_set():
                     return None
-                try:
-                    result = recognizer.recognize_google(audio, language=locale)
-                    return result.strip() if result and not stop_event.is_set() else None
-                except Exception as online_error:
-                    if stop_event.is_set():
-                        return None
-                    if isinstance(online_error, request_error):
-                        network_error = online_error
-                        break
-                    if isinstance(online_error, unknown_value_error):
-                        recognition_error = online_error
-                        continue
-                    raise
+                if request_error is not None and isinstance(online_error, request_error):
+                    network_error = online_error
+                    break
+                if unknown_value_error is not None and isinstance(online_error, unknown_value_error):
+                    recognition_error = online_error
+                    continue
+                raise
 
         if network_error is not None:
             missing_model = next(
