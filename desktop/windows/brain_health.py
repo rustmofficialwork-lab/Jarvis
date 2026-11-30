@@ -124,7 +124,7 @@ def format_brain_report(health: BrainHealth) -> str:
             "kar leta hai, par pehli baar 10-20 second lag sakte hain."
         )
     elif not health.model_installed:
-        lines.append("Agla kadam: JARVIS Settings → Local AI model kholo aur apna model download karo. Download ke baad wahi model offline chalega.")
+        lines.append("Agla kadam: JARVIS Local AI Model Manager kholo, apna approved model select karo aur download complete hone do. Download ke baad wahi model offline chalega.")
     elif health.low_ram:
         lines.append(
             "RAM kam bachi hai. Browser tabs aur baaki apps band karo, warna offline jawab bahut dheere aayenge. "
