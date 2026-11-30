@@ -33,16 +33,16 @@ class ScreenWriteCommandTests(unittest.TestCase):
 
     def test_only_writable_non_password_text_controls_are_allowed(self):
         safe = SimpleNamespace(
-            ControlTypeName="Edit", IsPassword=False, IsEnabled=True,
+            ControlTypeName="EditControl", IsPassword=False, IsEnabled=True,
             IsReadOnly=False, IsKeyboardFocusable=True, SetFocus=lambda: True,
         )
         self.assertTrue(screen_writer._is_safe_edit_control(safe))
         password = SimpleNamespace(
-            ControlTypeName="Edit", IsPassword=True, IsEnabled=True,
+            ControlTypeName="EditControl", IsPassword=True, IsEnabled=True,
             IsReadOnly=False, IsKeyboardFocusable=True, SetFocus=lambda: True,
         )
         readonly = SimpleNamespace(
-            ControlTypeName="Document", IsPassword=False, IsEnabled=True,
+            ControlTypeName="DocumentControl", IsPassword=False, IsEnabled=True,
             IsReadOnly=True, IsKeyboardFocusable=True, SetFocus=lambda: True,
         )
         self.assertFalse(screen_writer._is_safe_edit_control(password))
