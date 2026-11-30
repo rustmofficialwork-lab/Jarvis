@@ -96,6 +96,19 @@ class MemoryStoreTests(unittest.TestCase):
             ["User works on Windows desktop projects"],
         )
 
+    def test_memory_retrieval_normalizes_saved_hindi_terms_too(self):
+        self.store.add("User ka प्रोजेक्ट विंडोज़ डेस्कटॉप पर hai", "project")
+        self.assertEqual(
+            self.store.context(query="Help with my Windows desktop project"),
+            ["User ka प्रोजेक्ट विंडोज़ डेस्कटॉप पर hai"],
+        )
+        self.store.clear()
+        self.store.add("User works on Windows desktop projects", "project")
+        self.assertEqual(
+            self.store.context(query="मेरे विंडोज़ डेस्कटॉप प्रोजेक्ट में मदद करो"),
+            ["User works on Windows desktop projects"],
+        )
+
     def test_context_with_no_matching_terms_does_not_leak_unrelated_memories(self):
         self.store.add("User prefers Hindi replies")
         self.store.add("User works on Windows")
