@@ -105,7 +105,6 @@ class DesktopBriefingTests(unittest.TestCase):
         app = self.app([reminder("pani peena", soon)])
         with (
             patch.object(jarvis_desktop, "save_chat_history"),
-            patch.object(jarvis_desktop, "parse_advanced_command", return_value=None),
             patch.object(jarvis_desktop.JarvisDesktop, "_try_delete_files_command", return_value=False),
             patch("system_monitor.get_system_status", return_value="CPU usage: 10%\nBattery: 90%"),
         ):
