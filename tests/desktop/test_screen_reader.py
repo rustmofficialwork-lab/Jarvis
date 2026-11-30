@@ -1,5 +1,7 @@
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
+import screen_reader
 
 from screen_reader import (
     ScreenContent, build_screen_history_entries, build_screen_read_prompt, build_screen_explanation_prompt,
@@ -91,6 +93,25 @@ class ScreenReaderTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(RuntimeError, "did not expose readable text"):
             read_active_screen(SimpleNamespace(GetForegroundControl=lambda: root))
+
+
+    def test_ocr_fallback_reads_image_text_when_accessibility_tree_is_empty(self):
+        root = SimpleNamespace(
+            Name="Image Viewer", ControlTypeName="Window",
+            NativeWindowHandle=123, IsOffscreen=False, IsPassword=False,
+            GetChildren=lambda: [],
+        )
+        with patch.object(screen_reader, "capture_foreground_window_image", return_value=object()) as capture:
+            with patch.object(screen_reader, "run_local_ocr", return_value="Text inside image") as ocr:
+                result = read_active_screen(SimpleNamespace(GetForegroundControl=lambda: root))
+        self.assertEqual(result.window_title, "Image Viewer")
+        self.assertEqual(result.text, "Text inside image")
+        capture.assert_called_once()
+        ocr.assert_called_once()
+
+    def test_rapidocr_output_is_deduplicated_and_bounded(self):
+        fake_engine = lambda image: SimpleNamespace(txts=("Hello", "Hello", "World"))
+        self.assertEqual(screen_reader.run_local_ocr(object(), engine=fake_engine), "Hello\\nWorld")
 
     def test_screen_history_saves_metadata_not_extracted_text_or_explanation(self):
         screen = ScreenContent("Private Browser Tab", "private page text", 4)
