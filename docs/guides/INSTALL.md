@@ -13,7 +13,7 @@ Windows installer GitHub Actions automatically banata hai. App install karne ke 
 ## Install
 
 1. Downloaded `JARVIS-Setup.zip` extract karo. `JARVIS-Setup-x64.exe` run karo.
-2. Installer mein Ollama runtime hota hai, AI model weights nahi. First launch par JARVIS Local AI Model Manager automatically kholta hai. Wahan Qwen3.5 2B, Qwen3 4B, Llama 3.2 3B, ya Gemma 3 1B select karo. JARVIS download, install, verification aur selection automatically karega. Pehle download ke liye internet chahiye; baad mein selected model offline chalega.
+2. Installer mein Ollama runtime hota hai, AI model weights nahi. First launch par JARVIS Local AI Model Manager automatically kholta hai. Wahan Qwen 3.5 4B (recommended default), Gemma 4 E2B, ya Ministral 3 3B select karo. JARVIS selected model ko download karega, local inference se verify karega, aur selection save karega. Approximate downloads: Qwen 3.5 4B 3.3–4.0 GB, Gemma 4 E2B 4.6–7.5 GB, Ministral 3 3B 3.0 GB. Pehle download ke liye internet chahiye; baad mein selected model offline chalega.
 3. App abhi code-signed nahi hai, isliye Windows SmartScreen warning dikha sakta hai. Publisher verify kiye bina kisi unexpected installer ko run mat karo.
 4. Model download aur inference verification complete hone ke baad JARVIS chat use kar sakte ho. Try: `good morning jarvis`, `notepad kholo aur phir calculator kholo`, `brain check`.
 
