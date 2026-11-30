@@ -42,4 +42,4 @@ if (-not $ready) {
 }
 
 Write-Host "Ollama runtime is ready. No model has been downloaded." -ForegroundColor Green
-Write-Host "Open JARVIS Settings > Local AI model to choose and automatically install a model."
+Write-Host "Open JARVIS and use the Local AI Model Manager to choose and automatically install a model."
