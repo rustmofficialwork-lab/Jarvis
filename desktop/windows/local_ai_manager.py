@@ -38,7 +38,7 @@ MAX_RESPONSE_BYTES = 2_000_000
 
 def selected_model(settings: dict | None) -> str:
     value = settings.get("ai_model") if isinstance(settings, dict) else None
-    return value if value in MODEL_CATALOG else DEFAULT_MODEL
+    return value if isinstance(value, str) and value in MODEL_CATALOG else DEFAULT_MODEL
 
 
 def _opener():
