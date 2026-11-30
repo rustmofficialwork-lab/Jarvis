@@ -40,8 +40,10 @@ class BrainEngineTests(unittest.TestCase):
 
     def test_diagnostics_classify_common_failures(self):
         self.assertEqual(diagnose_failure("connection timed out").category, "connectivity")
-        self.assertEqual(diagnose_failure("unexpected HTTP 401 response").category, "unknown")
-        self.assertEqual(diagnose_failure("unexpected HTTP 429 response").category, "unknown")
+        self.assertEqual(diagnose_failure("unexpected HTTP 401 response").category, "authentication")
+        self.assertEqual(diagnose_failure("unexpected HTTP 429 response").category, "service_busy")
+        self.assertEqual(diagnose_failure("Ollama model runner has unexpectedly stopped: out of memory").category, "model_runtime")
+        self.assertEqual(diagnose_failure("HTTP 503 service unavailable").category, "service_unavailable")
         self.assertEqual(diagnose_failure("Ollama model not found").category, "offline_model")
         self.assertEqual(diagnose_failure("permission denied").category, "permission")
         self.assertEqual(diagnose_failure("unexpected exception").category, "unknown")
