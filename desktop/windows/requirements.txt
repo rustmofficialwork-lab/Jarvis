@@ -21,3 +21,6 @@ Send2Trash>=1.8,<2
 
 # Visible browser automation (install Chromium with: py -m playwright install chromium)
 playwright>=1.48,<2
+
+# Read visible foreground-window text through Windows UI Automation (no screenshot upload).
+uiautomation>=2.0,<3
