@@ -1,6 +1,6 @@
 """Native Windows companion app for JARVIS.
 
-General AI chat is local-only: Ollama runs the single supported Qwen3.5 4B model.
+General AI chat uses one user-selected local Ollama model. Model weights are optional.
 """
 from __future__ import annotations
 
@@ -150,7 +150,7 @@ def load_settings(path: Path = SETTINGS_FILE) -> dict:
         language = data.get("language")
         settings = {
             "language": language if isinstance(language, str) and language in {"en-IN", "hi-IN", "en-US"} else "en-IN",
-            "ai_model": data.get("ai_model") if data.get("ai_model") in MODEL_CATALOG else DEFAULT_MODEL,
+            "ai_model": data.get("ai_model") if isinstance(data.get("ai_model"), str) and data.get("ai_model") in MODEL_CATALOG else DEFAULT_MODEL,
             "start_with_windows": data.get("start_with_windows") is True,
             "share_memory_with_ai": data.get("share_memory_with_ai") is True,
             "microphone_consent_version": (
@@ -1537,7 +1537,7 @@ def _ollama_chat(messages: list[dict], options: dict) -> str:
     def raise_for_http(exc: urllib.error.HTTPError):
         if exc.code == 404:
             raise RuntimeError(
-                "Qwen3.5 4B is missing from JARVIS local model storage. Rerun setup_offline_ai.ps1 from the JARVIS installation folder; if the bundled model is missing, reinstall the complete Full Offline Setup."
+                "The selected local model is not installed. Open Settings → Local AI model and download one first."
             ) from exc
         detail = exc.read(1024).decode("utf-8", errors="replace")
         raise RuntimeError(f"Local Ollama returned HTTP {exc.code}: {detail}") from exc
