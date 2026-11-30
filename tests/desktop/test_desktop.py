@@ -853,7 +853,7 @@ class DocumentSummaryConsentTests(unittest.TestCase):
         )
         self.assertIn("private.pdf", message)
         self.assertIn("1,234 characters", message)
-        self.assertIn("Qwen3.5 4B", message)
+        self.assertIn("selected local AI model", message)
         self.assertIn("locally on this PC", message)
         self.assertIn("not uploaded", message)
         self.assertNotIn("ai.example.test", message)
@@ -889,7 +889,7 @@ class DocumentSummaryConsentTests(unittest.TestCase):
         entries = jarvis_desktop.build_document_history_entries(
             "summarize document", document, processed_with_ai=True
         )
-        self.assertIn("processed locally with Qwen3.5 4B", entries[1]["content"])
+        self.assertIn("processed locally with selected local AI model", entries[1]["content"])
         self.assertNotIn(document["text"], json.dumps(entries))
 
 
@@ -1560,7 +1560,7 @@ class ServiceStatusTests(unittest.TestCase):
             statuses = app._get_service_statuses()
         ai_status = next(item for item in statuses if item[0] == "AI CHAT")
         self.assertTrue(ai_status[1])
-        self.assertEqual(ai_status[2], "LOCAL QWEN3.5 4B")
+        self.assertEqual(ai_status[2], "LOCAL AI READY")
 
     def test_ai_status_reports_ollama_model_missing_without_cloud_fallback(self):
         from types import SimpleNamespace
@@ -1597,7 +1597,7 @@ class ServiceStatusTests(unittest.TestCase):
                 self.assertTrue(voice[1])
                 self.assertEqual(voice[2], "LOCAL WAKE WORD READY")
         details = {name: detail for name, _ready, detail in statuses}
-        self.assertEqual(details["AI CHAT"], "LOCAL QWEN3.5 4B")
+        self.assertEqual(details["AI CHAT"], "LOCAL AI READY")
 
 class SystemMetricsTests(unittest.TestCase):
     def test_battery_status_includes_charging_and_on_battery_state(self):
@@ -3014,7 +3014,7 @@ class HybridAiTests(unittest.TestCase):
 
         self.assertEqual(result, "Offline reply")
         self.assertEqual(captured["url"], "http://127.0.0.1:11435/api/chat")
-        self.assertEqual(captured["payload"]["model"], "qwen3.5:4b")
+        self.assertEqual(captured["payload"]["model"], "qwen3.5:2b")
         self.assertEqual(captured["payload"]["options"]["num_ctx"], 2048)
         self.assertFalse(captured["payload"]["stream"])
         self.assertIs(captured["payload"]["think"], False)
@@ -3170,7 +3170,7 @@ class HybridAiTests(unittest.TestCase):
 
     def test_general_chat_source_has_one_fixed_local_model_and_no_cloud_gateway(self):
         source = Path(jarvis_desktop.__file__).read_text(encoding="utf-8")
-        self.assertIn("LOCAL_AI_MODEL = \"qwen3.5:4b\"", source)
+        self.assertIn("LOCAL_AI_MODEL = DEFAULT_MODEL", source)
         self.assertIn("LOCAL_AI_ENDPOINT = \"http://127.0.0.1:11435/api/chat\"", source)
         self.assertIn("local_chat_completion(", source)
         for legacy in ("OPENROUTER_API_KEY", "GROQ_API_KEY", "DEVICE_REGISTER_ENDPOINT", "register_device(", "DEFAULT_ENDPOINT", "DEFAULT_MODEL", "ai_api_key", "device_token"):
