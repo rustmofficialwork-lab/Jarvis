@@ -84,7 +84,7 @@ def _safe_control_text(control: Any) -> str:
 
     cleaned: list[str] = []
     for value in values:
-        value = re.sub(r"[\\t\\r\\n]+", " ", value)
+        value = re.sub(r"[\t\r\n]+", " ", value)
         value = " ".join(value.split())[:MAX_CONTROL_TEXT]
         if value and value not in cleaned:
             cleaned.append(value)
@@ -148,7 +148,7 @@ def read_active_screen(uia_module=None) -> ScreenContent:
             walk(child, depth + 1)
 
     walk(foreground, 0)
-    text = "\\n".join(collected)[:MAX_TEXT_CHARS].strip()
+    text = "\n".join(collected)[:MAX_TEXT_CHARS].strip()
     if not text:
         raise RuntimeError(
             "The active window did not expose readable text. Some apps, games, images, "
