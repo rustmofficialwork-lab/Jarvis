@@ -1358,7 +1358,7 @@ def listen_for_voice_command(recognizer, source, stop_event, language: str,
             # is available, otherwise retain the user's selected locale.
             hindi_script = [
                 text for locale, text in offline_candidates
-                if locale == "hi-IN" and any("\\u0900" <= char <= "\\u097F" for char in text)
+                if locale == "hi-IN" and any("\u0900" <= char <= "\u097F" for char in text)
             ]
             if hindi_script:
                 return hindi_script[0]
