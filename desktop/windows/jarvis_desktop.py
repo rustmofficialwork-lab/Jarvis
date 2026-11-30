@@ -1571,7 +1571,7 @@ def local_chat_completion(prompt: str, history: list[dict],
                           memories: list[str] | None = None,
                           model: str | None = None, *, brain_plan=None,
                           online_mode: bool = False) -> str:
-    """Generate every general AI reply with JARVIS's one local Qwen model.
+    """Generate every general AI reply with the single user-selected local model.
 
     Online mode changes only the context given to the same local model; live web
     commands are handled separately by online_services before this function is called.
@@ -3054,7 +3054,7 @@ class JarvisDesktop:
             return None
 
     def _get_online_reply(self, prompt: str) -> str:
-        """Use one local Qwen model for general chat in both modes; internet is for live services."""
+        """Use the selected local model for general chat in both modes; internet is for live services."""
         brain_engine = getattr(self, "brain_engine", None)
         if brain_engine is None:
             memory_store = getattr(self, "memory_store", None)
@@ -3091,7 +3091,7 @@ class JarvisDesktop:
             brain_plan=self._plan_local_brain(prompt, memories),
         )
         self._post_ai_status(
-            "LOCAL AI — Qwen3.5 4B is responding. The same model works online and offline; "
+            f"LOCAL AI — {selected_model(self.settings)} is responding. The same model works online and offline; "
             "internet is used only for live internet features."
         )
         return answer
@@ -3573,7 +3573,7 @@ class JarvisDesktop:
             self.settings["start_with_windows"] = startup_enabled
             self.settings["share_memory_with_ai"] = payload.get("share_memory_with_ai") is True
             save_settings(self.settings)
-            self._set_status("Settings saved. AI: local Qwen3.5 4B.")
+            self._set_status(f"Settings saved. AI: {selected_model(self.settings)}.")
             self._ensure_offline_model(language)
             return True
         except Exception as exc:
@@ -4195,7 +4195,7 @@ class JarvisDesktop:
                     )
                     if approved:
                         purpose = "answer" if value.get("question") else "summarize"
-                        self._set_status(f"Processing document locally with Qwen3.5 4B to {purpose}…")
+                        self._set_status(f"Processing document locally with {selected_model(self.settings)} to {purpose}…")
                         try:
                             threading.Thread(
                                 target=self._document_ai_worker, args=(value,), daemon=True
