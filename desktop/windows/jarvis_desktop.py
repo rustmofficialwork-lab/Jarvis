@@ -1709,7 +1709,7 @@ def build_document_history_entries(
         characters = 0
     detail = f"Document processed: {name} ({characters:,} characters). "
     detail += (
-        "Text was processed locally with the selected AI model and was not uploaded; "
+        "Text was processed locally with selected local AI model and was not uploaded; "
         if processed_with_ai else
         "Text was displayed locally and was not uploaded; "
     )
