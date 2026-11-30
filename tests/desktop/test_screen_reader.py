@@ -31,7 +31,7 @@ class ScreenReadCommandTests(unittest.TestCase):
 class ScreenReaderTests(unittest.TestCase):
     def test_reads_foreground_window_and_visible_control_text(self):
         child = SimpleNamespace(
-            Name="Save changes", ControlTypeName="Button",
+            Name="Save changes", ControlTypeName="TextControl",
             IsOffscreen=False, IsPassword=False, GetChildren=lambda: [],
         )
         root = SimpleNamespace(
@@ -66,7 +66,8 @@ class ScreenReaderTests(unittest.TestCase):
     def test_edit_field_values_are_not_read_even_when_not_password_marked(self):
         secret = SimpleNamespace(Value="typed private search",)
         edit = SimpleNamespace(
-            Name="Search", ControlTypeName="Edit",
+            Name="Search", ControlTypeName="EditControl",
+            BoundingRectangle=(10, 10, 250, 40),
             IsOffscreen=False, IsPassword=False,
             GetValuePattern=lambda: secret,
             GetTextPattern=lambda: secret,
@@ -76,8 +77,11 @@ class ScreenReaderTests(unittest.TestCase):
             Name="Browser", ControlTypeName="Window",
             IsOffscreen=False, IsPassword=False, GetChildren=lambda: [edit],
         )
-        result = read_active_screen(SimpleNamespace(GetForegroundControl=lambda: root))
+        with patch.object(screen_reader, "capture_foreground_window_image", return_value=object()):
+            with patch.object(screen_reader, "run_local_ocr", return_value="page image words"):
+                result = read_active_screen(SimpleNamespace(GetForegroundControl=lambda: root))
         self.assertIn("Search", result.text)
+        self.assertIn("page image words", result.text)
         self.assertNotIn("typed private search", result.text)
 
     def test_offscreen_controls_are_skipped(self):
