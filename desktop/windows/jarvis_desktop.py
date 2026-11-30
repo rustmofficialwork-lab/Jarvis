@@ -1789,7 +1789,6 @@ class JarvisDesktop:
         self.transcript = [("YOU" if item["role"] == "user" else "JARVIS", item["content"], None) for item in self.history]
         self.root.after(350, self._poll_events)
         self.root.after(1000, self._check_reminders)
-        self.root.after(10000, self._check_automations)
         self.root.after(15000, self._sync_reminder_tasks)
         self.root.after(30000, lambda: self._check_for_updates(silent=True))
         self.root.protocol("WM_DELETE_WINDOW", self.hide_to_tray)
