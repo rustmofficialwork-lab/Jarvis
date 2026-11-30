@@ -34,7 +34,7 @@ from tkinter import messagebox, ttk
 from offline_speech import (OfflineModelUnavailable, install_offline_model,
                             model_path_for_language, transcribe_offline_vosk)
 from local_ai_manager import (DEFAULT_MODEL, MODEL_CATALOG, installed_models,
-                              pull_model, selected_model, verify_model)
+                              pull_model, remove_retired_models, selected_model, verify_model)
 from memory_store import MemoryStore
 from reminders import ReminderStore, parse_reminder_command
 from reminder_scheduler import (notify_due_reminders, register_reminder_task,
@@ -3969,6 +3969,29 @@ class JarvisDesktop:
         footer.pack(fill="x", padx=24, pady=(0, 20))
         download_button = ttk.Button(footer, text="Download / select model", command=install_selected)
         download_button.pack(side="left")
+        def cleanup_retired():
+            confirmed = messagebox.askyesno(
+                "Remove old JARVIS models?",
+                "This removes only retired JARVIS downloads if present: Qwen3.5 2B, "
+                "Qwen3 4B, Llama 3.2 3B, and Gemma 3 1B. Your current approved "
+                "models and unrelated Ollama models will be kept. Continue?",
+                parent=window,
+            )
+            if not confirmed:
+                return
+            cleanup_button.configure(state="disabled")
+            def worker():
+                try:
+                    removed = remove_retired_models()
+                    detail = ", ".join(removed) if removed else "No retired JARVIS models were found."
+                    show_status("Old-model cleanup complete: " + detail)
+                except Exception as exc:
+                    show_status("Old-model cleanup failed: {}".format(exc))
+                finally:
+                    self.root.after(0, lambda: cleanup_button.configure(state="normal"))
+            threading.Thread(target=worker, name="JARVIS-retired-model-cleanup", daemon=True).start()
+        cleanup_button = ttk.Button(footer, text="Remove old JARVIS models", command=cleanup_retired)
+        cleanup_button.pack(side="left", padx=(10, 0))
         ttk.Button(footer, text="Close", command=close_window).pack(side="right")
         threading.Thread(target=refresh, name="JARVIS-model-status", daemon=True).start()
 
