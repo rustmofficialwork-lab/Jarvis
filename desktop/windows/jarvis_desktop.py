@@ -4362,8 +4362,7 @@ class JarvisDesktop:
                                 self.voice_setup_test_var.set(
                                     f"3. Wake word detected {activations}/{WAKEWORD_SETUP_REQUIRED_ACTIVATIONS} times."
                                 )
-                                self.voice_setup_status_var.set(
-                                    self.voice_setup_status_var.set("VOICE TEST PASSED — SETUP READY")
+                                self.voice_setup_status_var.set("VOICE TEST PASSED — SETUP READY")
                                 self.voice_setup_finish_button.configure(state="normal")
                             else:
                                 self.voice_setup_test_passed = False
