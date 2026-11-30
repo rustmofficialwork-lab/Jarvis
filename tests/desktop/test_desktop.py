@@ -2070,7 +2070,7 @@ class CancellableVoiceCaptureTests(unittest.TestCase):
         self.assertEqual(recognizer.asserted_phrase_limit, 12)
         self.assertEqual(recognizer.recognized_language, "hi-IN")
 
-    def test_unclear_audio_retries_alternate_indian_language_before_offline(self):
+    def test_unclear_offline_audio_uses_online_fallback_after_both_locales(self):
         import threading
 
         class WaitTimeoutError(Exception):
@@ -2098,7 +2098,7 @@ class CancellableVoiceCaptureTests(unittest.TestCase):
             )
         self.assertEqual(result, "calculator kholo")
         self.assertEqual(recognizer.languages, ["en-IN", "hi-IN"])
-        offline.assert_not_called()
+        self.assertEqual([call.args[1] for call in offline.call_args_list], ["en-IN", "hi-IN"])
 
     def test_silence_timeout_returns_to_wake_word_detection(self):
         import threading
@@ -2169,7 +2169,7 @@ class CancellableVoiceCaptureTests(unittest.TestCase):
         self.assertIsNone(command)
 
 
-    def test_stop_during_online_recognition_skips_alternate_locale_and_offline_fallback(self):
+    def test_stop_during_online_fallback_skips_alternate_locale(self):
         import threading
 
         class WaitTimeoutError(Exception):
@@ -2193,7 +2193,7 @@ class CancellableVoiceCaptureTests(unittest.TestCase):
                 WaitTimeoutError, RequestError, UnknownValueError,
             )
         self.assertIsNone(result)
-        offline.assert_not_called()
+        self.assertEqual(offline.call_count, 2)
 
     def test_preexisting_stop_does_not_open_or_read_microphone(self):
         import threading
