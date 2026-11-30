@@ -308,6 +308,23 @@ jobs:
           foreach ($required in @($app, $setupScript, $ollama.FullName)) {
             if (-not (Test-Path -LiteralPath $required)) { throw "Installed optional-model package is missing: $required" }
           }
+          $installedVoiceAssets = @(
+            (Join-Path $installRoot "offline-speech-bundle/vosk-model-small-hi-0.22/conf/model.conf"),
+            (Join-Path $installRoot "offline-speech-bundle/vosk-model-small-hi-0.22/am/final.mdl"),
+            (Join-Path $installRoot "offline-speech-bundle/vosk-model-small-en-in-0.4/conf/model.conf"),
+            (Join-Path $installRoot "offline-speech-bundle/vosk-model-small-en-in-0.4/am/final.mdl"),
+            (Join-Path $installRoot "offline-speech-bundle/vosk-model-small-en-us-0.15/conf/model.conf"),
+            (Join-Path $installRoot "offline-speech-bundle/vosk-model-small-en-us-0.15/am/final.mdl"),
+            (Join-Path $installRoot "offline-voice-bundle/speaker_model/ecapa-any-length.onnx"),
+            (Join-Path $installRoot "offline-voice-bundle/speaker_model/LICENSE")
+          )
+          foreach ($asset in $installedVoiceAssets) {
+            if (-not (Test-Path -LiteralPath $asset)) { throw "Installed offline voice asset is missing: $asset" }
+          }
+          $installedSpeakerHash = (Get-FileHash -LiteralPath $installedVoiceAssets[6] -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($installedSpeakerHash -ne "700b63064ee98981186f59f247d28e56f7f6ab265d8b50ebb450db5a8ce21dc7") {
+            throw "Installed owner-voice encoder checksum mismatch."
+          }
           $stdout = Join-Path $env:RUNNER_TEMP "jarvis-installed-version.stdout.txt"
           $stderr = Join-Path $env:RUNNER_TEMP "jarvis-installed-version.stderr.txt"
           $versionProcess = Start-Process -FilePath $app -ArgumentList "--version" -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
