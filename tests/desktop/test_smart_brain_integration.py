@@ -177,7 +177,6 @@ class BrainCheckCommandTests(unittest.TestCase):
         with (
             patch.object(jarvis_desktop, "check_local_brain", return_value=health) as check_brain,
             patch.object(jarvis_desktop, "save_chat_history"),
-            patch.object(jarvis_desktop, "parse_advanced_command", return_value=None),
             patch.object(jarvis_desktop.JarvisDesktop, "_try_delete_files_command", return_value=False),
         ):
             self.assertTrue(app._try_local_command("brain check karo"))
