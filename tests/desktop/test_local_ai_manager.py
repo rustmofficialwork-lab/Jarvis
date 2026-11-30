@@ -31,20 +31,24 @@ class FakeOpener:
 
 
 class ModelCatalogueTests(unittest.TestCase):
-    def test_catalog_has_four_approved_models_and_small_default(self):
-        self.assertEqual(len(manager.MODEL_CATALOG), 4)
-        self.assertEqual(manager.DEFAULT_MODEL, "qwen3.5:2b")
-        self.assertTrue(all(tag for tag in manager.MODEL_CATALOG))
+    def test_catalog_contains_only_the_three_approved_models(self):
+        self.assertEqual(
+            set(manager.MODEL_CATALOG),
+            {"qwen3.5:4b", "gemma4:e2b", "ministral-3:3b"},
+        )
+        self.assertEqual(manager.DEFAULT_MODEL, "qwen3.5:4b")
+        self.assertTrue(manager.MODEL_CATALOG[manager.DEFAULT_MODEL]["recommended"])
 
-    def test_selected_model_rejects_untrusted_or_unknown_setting(self):
-        self.assertEqual(manager.selected_model({"ai_model": "llama3.2:3b"}), "llama3.2:3b")
+    def test_selected_model_rejects_untrusted_or_retired_setting(self):
+        self.assertEqual(manager.selected_model({"ai_model": "gemma4:e2b"}), "gemma4:e2b")
+        self.assertEqual(manager.selected_model({"ai_model": "llama3.2:3b"}), manager.DEFAULT_MODEL)
         self.assertEqual(manager.selected_model({"ai_model": "arbitrary:latest"}), manager.DEFAULT_MODEL)
         self.assertEqual(manager.selected_model(None), manager.DEFAULT_MODEL)
 
     def test_installed_models_reads_only_local_ollama_tags(self):
-        body = json.dumps({"models": [{"name": "qwen3.5:2b:latest"}, {"name": "gemma3:1b"}]}).encode()
+        body = json.dumps({"models": [{"name": "qwen3.5:4b"}, {"name": "gemma4:e2b"}]}).encode()
         opener = FakeOpener([FakeResponse(body)])
-        self.assertEqual(manager.installed_models(opener=opener), {"qwen3.5:2b", "gemma3:1b"})
+        self.assertEqual(manager.installed_models(opener=opener), {"qwen3.5:4b", "gemma4:e2b"})
         request, _timeout = opener.requests[0]
         self.assertEqual(request.full_url, manager.OLLAMA_BASE + "/api/tags")
 
@@ -54,26 +58,26 @@ class ModelCatalogueTests(unittest.TestCase):
 
     def test_pull_verifies_model_is_registered_after_download(self):
         progress = b'{"status":"pulling","completed":100,"total":100}\n{"status":"success"}\n'
-        tags = json.dumps({"models": [{"name": "qwen3:4b"}]}).encode()
+        tags = json.dumps({"models": [{"name": "ministral-3:3b"}]}).encode()
         opener = FakeOpener([FakeResponse(progress), FakeResponse(tags)])
         seen = []
-        manager.pull_model("qwen3:4b", progress=seen.append, opener=opener)
+        manager.pull_model("ministral-3:3b", progress=seen.append, opener=opener)
         self.assertEqual(len(seen), 2)
         self.assertEqual(len(opener.requests), 2)
 
     def test_verify_model_requires_nonempty_local_inference(self):
         body = json.dumps({"message": {"content": "JARVIS READY"}}).encode()
         opener = FakeOpener([FakeResponse(body)])
-        self.assertEqual(manager.verify_model("gemma3:1b", opener=opener), "JARVIS READY")
+        self.assertEqual(manager.verify_model("gemma4:e2b", opener=opener), "JARVIS READY")
         request, _timeout = opener.requests[0]
         payload = json.loads(request.data.decode())
-        self.assertEqual(payload["model"], "gemma3:1b")
+        self.assertEqual(payload["model"], "gemma4:e2b")
         self.assertEqual(request.full_url, manager.OLLAMA_BASE + "/api/chat")
 
     def test_verify_model_rejects_empty_output(self):
         body = json.dumps({"message": {"content": "  "}}).encode()
         with self.assertRaises(RuntimeError):
-            manager.verify_model("gemma3:1b", opener=FakeOpener([FakeResponse(body)]))
+            manager.verify_model("gemma4:e2b", opener=FakeOpener([FakeResponse(body)]))
 
 
 if __name__ == "__main__":
