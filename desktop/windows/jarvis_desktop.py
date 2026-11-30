@@ -1301,18 +1301,76 @@ def listen_for_voice_command(recognizer, source, stop_event, language: str,
         # Do not start an online recognition request after the user has stopped listening.
         if stop_event.is_set():
             return None
-        # Try the selected locale first, then the other Indian English/Hindi
-        # locale. This lets one microphone session understand English, Hindi,
-        # and common Hinglish without asking the user to switch settings.
+        # Prefer the bundled local Hindi/Indian-English models. Microphone audio
+        # stays on this PC during normal operation; cloud recognition is only a
+        # fallback when local models are missing or cannot decode the utterance.
         locales = [language]
         for candidate in ("en-IN", "hi-IN"):
             if candidate not in locales:
                 locales.append(candidate)
-        network_failure = False
-        recognition_error = None
-        for locale in locales:
+
+        offline_errors = []
+        for offline_locale in locales:
             if stop_event.is_set():
                 return None
+            try:
+                offline_text = transcribe_offline_vosk(audio, offline_locale)
+            except OfflineModelUnavailable as exc:
+                offline_errors.append(exc)
+                continue
+            except Exception as exc:
+                offline_errors.append(exc)
+                continue
+            if stop_event.is_set():
+                return None
+            if offline_text:
+                return offline_text.strip()
+
+        if stop_event.is_set():
+            return None
+
+        # Cloud ASR is a compatibility fallback, not the default path. Try
+        # Indian English and Hindi so code-switched Hinglish has two chances.
+        network_error = None
+        recognition_error = None
+        if request_error is not None and unknown_value_error is not None:
+            for locale in locales:
+                if stop_event.is_set():
+                    return None
+                try:
+                    result = recognizer.recognize_google(audio, language=locale)
+                    return result.strip() if result and not stop_event.is_set() else None
+                except Exception as online_error:
+                    if stop_event.is_set():
+                        return None
+                    if isinstance(online_error, request_error):
+                        network_error = online_error
+                        break
+                    if isinstance(online_error, unknown_value_error):
+                        recognition_error = online_error
+                        continue
+                    raise
+
+        if network_error is not None:
+            missing_model = next(
+                (error for error in offline_errors if isinstance(error, OfflineModelUnavailable)),
+                None,
+            )
+            if missing_model is not None:
+                raise request_error(
+                    f"Online speech recognition is unavailable. {missing_model}"
+                ) from network_error
+            raise request_error(
+                "Online speech recognition is unavailable and offline speech did not detect words."
+            ) from network_error
+        if recognition_error is not None:
+            raise recognition_error
+        if offline_errors:
+            raise RuntimeError(
+                "Offline speech recognition could not process this audio: "
+                + str(offline_errors[-1])
+            ) from offline_errors[-1]
+    return None
             try:
                 result = recognizer.recognize_google(audio, language=locale)
                 return None if stop_event.is_set() else result
