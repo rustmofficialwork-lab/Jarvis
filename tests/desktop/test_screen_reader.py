@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 from screen_reader import (
     ScreenContent, build_screen_read_prompt, is_screen_read_command,
-    read_active_screen,
+    read_active_screen, screen_context_is_fresh,
 )
 
 
@@ -15,6 +15,8 @@ class ScreenReadCommandTests(unittest.TestCase):
             "screen padho",
             "what is on my screen",
             "current screen read karo",
+            "Jarvis screen pe kya hai",
+            "Jarvis screen ko padh ke samjhao",
         ):
             self.assertTrue(is_screen_read_command(phrase), phrase)
 
@@ -86,6 +88,24 @@ class ScreenExplanationTests(unittest.TestCase):
 
     def test_unrelated_prompt_is_not_a_screen_followup(self):
         self.assertFalse(is_screen_explanation_followup("Chrome kholo"))
+        self.assertFalse(is_screen_explanation_followup("Explain quantum physics"))
+        self.assertFalse(is_screen_explanation_followup("Physics samjhao"))
+
+    def test_screen_referential_followups_are_recognized(self):
+        for phrase in (
+            "Jarvis, ye samjhao",
+            "iska matlab kya hai",
+            "Explain this in English",
+            "Hindi mein samjhao",
+            "mujhe samajh nahi aaya",
+        ):
+            self.assertTrue(is_screen_explanation_followup(phrase), phrase)
+
+    def test_screen_context_expires_after_ten_minutes(self):
+        self.assertTrue(screen_context_is_fresh(100.0, now=200.0))
+        self.assertFalse(screen_context_is_fresh(100.0, now=701.0))
+        self.assertFalse(screen_context_is_fresh(None, now=101.0))
+        self.assertFalse(screen_context_is_fresh(200.0, now=100.0))
 
     def test_explanation_prompt_uses_requested_language_and_teaching_style(self):
         screen = ScreenContent("Browser", "A CPU executes instructions.", 2)
