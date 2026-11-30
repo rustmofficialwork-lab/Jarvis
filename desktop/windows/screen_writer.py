@@ -142,6 +142,8 @@ def type_text_into_target(target: FocusedTextTarget, text: str) -> int:
             raise RuntimeError("Windows did not restore the target application to the foreground.")
         if control.SetFocus() is False:
             raise RuntimeError("Windows did not restore focus to the selected text field.")
+        if int(user32.GetForegroundWindow() or 0) != target.foreground_hwnd:
+            raise RuntimeError("The target application lost foreground focus; no text was entered.")
     except RuntimeError:
         raise
     except Exception as exc:
