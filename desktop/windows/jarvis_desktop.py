@@ -1751,7 +1751,7 @@ class JarvisDesktop:
         self.root.after(30000, lambda: self._check_for_updates(silent=True))
         self.root.protocol("WM_DELETE_WINDOW", self.hide_to_tray)
         self.voice_setup_window = None
-        self.root.after(1400, self._begin_first_launch_voice_setup)
+        self.root.after(1400, self._open_initial_model_setup)
         # A completed, explicitly consented voice setup enables hands-free wake listening
         # on subsequent launches. The callback checks every prerequisite before opening audio.
         self.root.after(5000, self._auto_start_wakeword_if_ready)
@@ -3868,7 +3868,23 @@ class JarvisDesktop:
         content.grid_columnconfigure(0, weight=1)
 
 
-    def open_model_manager(self, parent=None):
+
+    def _open_initial_model_setup(self):
+        """Offer model selection before voice setup when no selected model is installed."""
+        def worker():
+            try:
+                _start_ollama_service()
+                ready = selected_model(self.settings) in installed_models()
+            except Exception:
+                ready = False
+            if ready:
+                self.root.after(0, self._begin_first_launch_voice_setup)
+            else:
+                self.root.after(0, lambda: self.open_model_manager(
+                    on_close=self._begin_first_launch_voice_setup
+                ))
+
+    def open_model_manager(self, parent=None, on_close=None):
         """Select, download, and verify an optional local Ollama model."""
         if getattr(self, "_model_manager_window", None) is not None:
             try:
@@ -3942,11 +3958,18 @@ class JarvisDesktop:
                 finally:
                     self.root.after(0, lambda: download_button.configure(state="normal"))
             threading.Thread(target=worker, name="JARVIS-model-download", daemon=True).start()
+        def close_window():
+            try:
+                window.destroy()
+            finally:
+                if callable(on_close):
+                    self.root.after(200, on_close)
+        window.protocol("WM_DELETE_WINDOW", close_window)
         footer = tk.Frame(window, bg="#06121d")
         footer.pack(fill="x", padx=24, pady=(0, 20))
         download_button = ttk.Button(footer, text="Download / select model", command=install_selected)
         download_button.pack(side="left")
-        ttk.Button(footer, text="Close", command=window.destroy).pack(side="right")
+        ttk.Button(footer, text="Close", command=close_window).pack(side="right")
         threading.Thread(target=refresh, name="JARVIS-model-status", daemon=True).start()
 
     def _watch_wakeword_download(self, model_path: Path):
