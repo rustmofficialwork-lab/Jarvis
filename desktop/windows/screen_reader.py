@@ -137,10 +137,11 @@ def read_active_screen(uia_module=None) -> ScreenContent:
     seen: set[str] = set()
     visited = 0
     collected_chars = 0
-    sensitive_controls = False
+    redaction_rectangles: list[tuple[int, int, int, int]] = []
+    redaction_failed = False
 
     def walk(control: Any, depth: int) -> None:
-        nonlocal visited, collected_chars, sensitive_controls
+        nonlocal visited, collected_chars, redaction_failed
         if control is None or depth > MAX_DEPTH or visited >= MAX_CONTROLS:
             return
         visited += 1
@@ -154,10 +155,21 @@ def read_active_screen(uia_module=None) -> ScreenContent:
             control_type = str(getattr(control, "ControlTypeName", "") or "").casefold()
             is_password = bool(getattr(control, "IsPassword", False))
             if is_password or "password" in control_type or "edit" in control_type or "combobox" in control_type:
-                sensitive_controls = True
+                try:
+                    bounds = getattr(control, "BoundingRectangle")
+                    if isinstance(bounds, (tuple, list)) and len(bounds) == 4:
+                        rect = tuple(int(part) for part in bounds)
+                    else:
+                        rect = tuple(int(getattr(bounds, part)) for part in ("left", "top", "right", "bottom"))
+                    if rect[2] > rect[0] and rect[3] > rect[1]:
+                        redaction_rectangles.append(rect)
+                    else:
+                        redaction_failed = True
+                except Exception:
+                    # Never OCR an unredactable edit or password control.
+                    redaction_failed = True
         except Exception:
-            # If a control's sensitivity cannot be determined, do not OCR the window.
-            sensitive_controls = True
+            redaction_failed = True
 
         value = _safe_control_text(control)
         if value and value.casefold() not in seen:
@@ -186,16 +198,17 @@ def read_active_screen(uia_module=None) -> ScreenContent:
     )
     text = accessible_text
     if not has_accessible_content:
-        if sensitive_controls:
+        if redaction_failed:
             raise RuntimeError(
-                "OCR was skipped because the active window contains editable or password controls. "
-                "This protects text entered into forms and sign-in fields."
+                "OCR was skipped because JARVIS could not safely mask an editable or password field."
             )
         # UI Automation cannot see text baked into images, canvas surfaces, or
         # apps with no accessibility tree. Fall back to a local OCR pass over
         # only the foreground window, and only because the user explicitly asked.
         try:
-            image = capture_foreground_window_image(uia_module, foreground)
+            image = capture_foreground_window_image(
+                uia_module, foreground, redactions=redaction_rectangles
+            )
             text = run_local_ocr(image)
         except RuntimeError:
             raise
@@ -209,7 +222,7 @@ def read_active_screen(uia_module=None) -> ScreenContent:
     return ScreenContent(title, text[:MAX_TEXT_CHARS], visited)
 
 
-def capture_foreground_window_image(uia_module=None, foreground=None):
+def capture_foreground_window_image(uia_module=None, foreground=None, redactions=()):
     """Capture only the active foreground window for an explicit, one-shot OCR request."""
     if __import__("os").name != "nt":
         raise RuntimeError("Screen OCR is available only on Windows.")
@@ -240,6 +253,19 @@ def capture_foreground_window_image(uia_module=None, foreground=None):
         raise RuntimeError(f"Windows could not capture the active window for local OCR: {exc}") from exc
     if image is None or image.width * image.height > MAX_OCR_IMAGE_PIXELS:
         raise RuntimeError("The active window image is empty or too large for OCR.")
+    if redactions:
+        try:
+            from PIL import ImageDraw
+            draw = ImageDraw.Draw(image)
+            for rect_left, rect_top, rect_right, rect_bottom in redactions[:MAX_CONTROLS]:
+                x1 = max(0, int(rect_left) - left)
+                y1 = max(0, int(rect_top) - top)
+                x2 = min(image.width, int(rect_right) - left)
+                y2 = min(image.height, int(rect_bottom) - top)
+                if x2 > x1 and y2 > y1:
+                    draw.rectangle((x1, y1, x2, y2), fill=(0, 0, 0))
+        except Exception as exc:
+            raise RuntimeError(f"JARVIS could not mask private text fields before OCR: {exc}") from exc
     return image
 
 
