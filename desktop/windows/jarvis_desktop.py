@@ -1999,7 +1999,7 @@ class JarvisDesktop:
         except (OSError, RuntimeError, ValueError) as exc:
             messagebox.showerror(
                 "First-party wake-word import failed",
-                "Keep jarvis_first_party.onnx and jarvis_first_party.onnx.data in the same folder.\\n\\n"
+                "Keep jarvis_first_party.onnx and jarvis_first_party.onnx.data in the same folder.\n\n"
                 + str(exc),
                 parent=self.voice_setup_window,
             )
