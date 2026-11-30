@@ -143,6 +143,10 @@ class ScreenExplanationTests(unittest.TestCase):
         self.assertIn("English", english)
         self.assertIn("give a small relevant example", hindi)
         self.assertIn("A CPU executes instructions.", english)
+        wake_english = build_screen_explanation_prompt(screen, "Jarvis, explain this in English")
+        wake_hindi = build_screen_explanation_prompt(screen, "Jarvis, Hindi mein samjhao")
+        self.assertIn("in English", wake_english)
+        self.assertIn("simple Hindi", wake_hindi)
         mixed = build_screen_explanation_prompt(
             screen, "Hindi mein samjhao, English word ka matlab bhi batao"
         )
