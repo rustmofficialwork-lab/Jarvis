@@ -240,7 +240,7 @@ def screen_context_is_fresh(captured_at: float | None, now: float | None = None)
 def build_screen_explanation_prompt(screen: ScreenContent, question: str) -> str:
     """Explain the latest screen context in the language explicitly requested."""
     normalized = " ".join(str(question or "").casefold().strip().split())
-    normalized = re.sub(r"^jarvis[\\s,:-]+", "", normalized)
+    normalized = re.sub(r"^jarvis[\s,:-]+", "", normalized)
     asks_english = normalized in {"english", "in english", "english mein", "english me"} or normalized.startswith(
         ("english mein ", "english me ", "in english ", "explain in english ", "translate in english ")
     )
