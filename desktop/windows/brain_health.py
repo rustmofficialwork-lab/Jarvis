@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 OLLAMA_TAGS_URL = "http://127.0.0.1:11435/api/tags"
 from local_ai_manager import DEFAULT_MODEL
 MAX_RESPONSE_BYTES = 1_000_000
-LOW_RAM_FREE_GB = 2.5      # Small local models still need headroom for Windows and other apps
+LOW_RAM_FREE_GB = 3.5      # Keep enough headroom for Windows and local model context
 DEEP_THINK_FREE_GB = 5.0   # deep think makes multiple local model calls
 
 _COMMAND = re.compile(
