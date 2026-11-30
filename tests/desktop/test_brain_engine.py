@@ -20,6 +20,41 @@ class BrainEngineTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def test_selected_model_connects_to_brain_and_tracks_real_inference(self):
+        calls = []
+        def local_model(messages, options):
+            calls.append((messages, options))
+            return "JARVIS ready"
+
+        self.engine.connect_model("qwen3.5:4b", local_model)
+        self.assertEqual(self.engine.model_connection["status"], "configured")
+        reply = self.engine.generate_model_reply([{"role": "user", "content": "hello"}], {"num_ctx": 1024})
+        self.assertEqual(reply, "JARVIS ready")
+        self.assertEqual(self.engine.model_connection["model"], "qwen3.5:4b")
+        self.assertEqual(self.engine.model_connection["status"], "connected")
+        self.assertEqual(len(calls), 1)
+
+    def test_model_disconnect_is_reported_and_can_reconnect(self):
+        def broken_model(messages, options):
+            raise RuntimeError("Ollama connection refused")
+
+        self.engine.connect_model("qwen3.5:4b", broken_model)
+        with self.assertRaisesRegex(RuntimeError, "connection refused"):
+            self.engine.generate_model_reply([], {})
+        self.assertEqual(self.engine.model_connection["status"], "disconnected")
+        self.assertIn("connection refused", self.engine.model_connection["error"])
+
+        self.engine.connect_model("gemma4:e2b", lambda messages, options: "recovered")
+        self.assertEqual(self.engine.generate_model_reply([], {}), "recovered")
+        self.assertEqual(self.engine.model_connection["model"], "gemma4:e2b")
+        self.assertEqual(self.engine.model_connection["status"], "connected")
+
+    def test_model_connection_requires_valid_adapter(self):
+        with self.assertRaises(ValueError):
+            self.engine.connect_model("", lambda messages, options: "no")
+        with self.assertRaises(ValueError):
+            self.engine.connect_model("qwen3.5:4b", None)
+
     def test_plan_is_bounded_and_deduplicated(self):
         plan = create_task_plan("Prepare report", ["Collect data", "Write report", "Collect data"])
         self.assertEqual(plan.steps, ("Collect data", "Write report"))
