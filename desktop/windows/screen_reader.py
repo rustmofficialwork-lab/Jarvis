@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import re
 import ctypes
+from ctypes import wintypes
 import threading
 from typing import Any
 import time
@@ -205,7 +206,7 @@ def capture_foreground_window_image(uia_module=None, foreground=None):
         hwnd = int(user32.GetForegroundWindow() or 0)
     if not hwnd or user32.IsIconic(hwnd):
         raise RuntimeError("The active application window is minimized or unavailable.")
-    rect = ctypes.wintypes.RECT()
+    rect = wintypes.RECT()
     if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
         raise RuntimeError("Windows could not determine the active window bounds.")
     left, top, right, bottom = rect.left, rect.top, rect.right, rect.bottom
@@ -252,12 +253,14 @@ def run_local_ocr(image, engine=None) -> str:
             lines = ()
     cleaned = []
     seen = set()
+    char_count = 0
     for line in lines or ():
         value = " ".join(str(line or "").split()).strip()
         if value and value.casefold() not in seen:
             seen.add(value.casefold())
             cleaned.append(value)
-        if sum(len(item) + 1 for item in cleaned) >= MAX_TEXT_CHARS:
+            char_count += len(value) + 1
+        if char_count >= MAX_TEXT_CHARS:
             break
     return "\n".join(cleaned)[:MAX_TEXT_CHARS].strip()
 
