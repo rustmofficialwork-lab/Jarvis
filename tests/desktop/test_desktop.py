@@ -1571,7 +1571,7 @@ class ServiceStatusTests(unittest.TestCase):
             statuses = app._get_service_statuses()
         ai_status = next(item for item in statuses if item[0] == "AI CHAT")
         self.assertFalse(ai_status[1])
-        self.assertEqual(ai_status[2], "START OLLAMA / INSTALL MODEL")
+        self.assertEqual(ai_status[2], "CHOOSE / DOWNLOAD LOCAL MODEL")
 
     def test_voice_readiness_requires_the_custom_wakeword_model(self):
         from pathlib import Path
@@ -3074,7 +3074,7 @@ class HybridAiTests(unittest.TestCase):
                 "open": lambda self, request, timeout: (_ for _ in ()).throw(error)
             })(),
         ):
-            with self.assertRaisesRegex(RuntimeError, "setup_offline_ai.ps1"):
+            with self.assertRaisesRegex(RuntimeError, "selected local model"):
                 jarvis_desktop.local_chat_completion("hello", [])
 
 
