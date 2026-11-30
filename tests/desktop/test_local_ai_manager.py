@@ -99,7 +99,7 @@ class ModelCatalogueTests(unittest.TestCase):
         )
         deleted = [
             json.loads(request.data.decode())["name"]
-            for request, _timeout in opener.requests if request.method == "DELETE"
+            for request, _timeout in opener.requests if request.get_method() == "DELETE"
         ]
         self.assertEqual(deleted, ["gemma3:1b", "qwen3.5:2b"])
 
@@ -107,7 +107,7 @@ class ModelCatalogueTests(unittest.TestCase):
         body = json.dumps({"models": [{"name": "qwen3.5:4b"}, {"name": "my-own-model:latest"}]}).encode()
         opener = FakeOpener([FakeResponse(body), FakeResponse(body)])
         self.assertEqual(manager.remove_retired_models(opener=opener), [])
-        self.assertTrue(all(request.method != "DELETE" for request, _timeout in opener.requests))
+        self.assertTrue(all(request.get_method() != "DELETE" for request, _timeout in opener.requests))
 
 
 if __name__ == "__main__":
