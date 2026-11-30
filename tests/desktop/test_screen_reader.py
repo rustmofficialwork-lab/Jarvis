@@ -2,8 +2,9 @@ import unittest
 from types import SimpleNamespace
 
 from screen_reader import (
-    ScreenContent, build_screen_read_prompt, is_screen_read_command,
-    read_active_screen, screen_context_is_fresh,
+    ScreenContent, build_screen_read_prompt, build_screen_explanation_prompt,
+    is_screen_read_command, is_screen_explanation_followup, read_active_screen,
+    screen_context_is_fresh,
 )
 
 
