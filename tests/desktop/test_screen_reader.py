@@ -111,7 +111,7 @@ class ScreenReaderTests(unittest.TestCase):
 
     def test_rapidocr_output_is_deduplicated_and_bounded(self):
         fake_engine = lambda image: SimpleNamespace(txts=("Hello", "Hello", "World"))
-        self.assertEqual(screen_reader.run_local_ocr(object(), engine=fake_engine), "Hello\\nWorld")
+        self.assertEqual(screen_reader.run_local_ocr(object(), engine=fake_engine), "Hello\nWorld")
 
     def test_screen_history_saves_metadata_not_extracted_text_or_explanation(self):
         screen = ScreenContent("Private Browser Tab", "private page text", 4)
