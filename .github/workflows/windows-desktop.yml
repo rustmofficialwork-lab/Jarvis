@@ -200,6 +200,39 @@ jobs:
           if (-not $exe) { throw "Ollama runtime archive did not contain ollama.exe." }
           Write-Host "Bundled Ollama runtime only. AI model weights remain optional and user-selected."
 
+      - name: Verify real Qwen 3.5 4B download and inference on Windows
+        shell: pwsh
+        timeout-minutes: 45
+        working-directory: desktop/windows
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ollama = Get-ChildItem -Path "offline-ai-bundle/ollama" -Filter "ollama.exe" -Recurse | Select-Object -First 1
+          if (-not $ollama) { throw "Bundled Ollama executable is missing." }
+          $env:OLLAMA_HOST = "127.0.0.1:11435"
+          $env:OLLAMA_MODELS = Join-Path $env:RUNNER_TEMP "jarvis-model-smoke"
+          $env:OLLAMA_NO_CLOUD = "1"
+          $env:PYTHONPATH = "."
+          New-Item -ItemType Directory -Force -Path $env:OLLAMA_MODELS | Out-Null
+          $server = Start-Process -FilePath $ollama.FullName -ArgumentList "serve" -PassThru -WindowStyle Hidden
+          try {
+            $ready = $false
+            for ($attempt = 0; $attempt -lt 60; $attempt++) {
+              if ($server.HasExited) { throw "Ollama server exited before becoming ready." }
+              try {
+                Invoke-RestMethod -Uri "http://127.0.0.1:11435/api/tags" -TimeoutSec 2 | Out-Null
+                $ready = $true
+                break
+              } catch { Start-Sleep -Seconds 2 }
+            }
+            if (-not $ready) { throw "Bundled Ollama did not become ready on the local Windows runner." }
+            python -c "from local_ai_manager import DEFAULT_MODEL, pull_model, verify_model; print('Pulling', DEFAULT_MODEL, flush=True); pull_model(DEFAULT_MODEL); print('REAL WINDOWS INFERENCE PASSED:', verify_model(DEFAULT_MODEL, timeout=600), flush=True)"
+            if ($LASTEXITCODE -ne 0) { throw "Real Windows model download/inference test failed." }
+          } finally {
+            if ($server -and -not $server.HasExited) {
+              Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
+            }
+          }
+
       - name: Set application build version
         shell: pwsh
         run: |
