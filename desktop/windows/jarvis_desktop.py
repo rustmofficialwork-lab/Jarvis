@@ -641,7 +641,7 @@ def should_resolve_voice_action_with_qwen(prompt: str) -> bool:
 
 
 def resolve_voice_action_with_qwen(prompt: str, chat=None) -> str | None:
-    """Map a spoken request to one exact allowlisted action using local Qwen only."""
+    """Map a spoken request to one exact allowlisted action using selected local model only."""
     if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 1000:
         return None
     chat = chat or _ollama_chat
@@ -1683,7 +1683,7 @@ def build_document_ai_prompt(document: dict, question: str = "") -> str:
 
 
 def build_document_consent_message(document: dict) -> str:
-    """Explain that selected document text is processed only by the local Qwen model."""
+    """Explain that selected document text is processed only by the selected local model."""
     name = str(document.get("name", "selected document"))[:180]
     try:
         characters = max(0, int(document.get("characters", 0)))
@@ -2368,7 +2368,7 @@ class JarvisDesktop:
         """Report readiness from actual configuration and installed capabilities."""
         import importlib.util
 
-        # General AI chat is always powered by the installed local Qwen model.
+        # General AI chat is always powered by the installed selected local model.
         # No cloud API key, device registration, or remote AI backend is required.
         try:
             local_health = check_local_brain(model=selected_model(self.settings))
@@ -2975,7 +2975,7 @@ class JarvisDesktop:
             self.events.put(("document_prompt", prompt))
 
     def _document_ai_worker(self, value: dict):
-        """Process selected document text with the local Qwen model."""
+        """Process selected document text with the selected local model."""
         try:
             answer = self._get_online_reply(
                 build_document_ai_prompt(value, value.get("question", ""))
@@ -3081,7 +3081,7 @@ class JarvisDesktop:
                 explanation = explain_online_failure(online_error, "live web search/weather/news")
                 self._post_ai_status("ONLINE TASK BLOCKED — live internet service failed.")
                 return (
-                    f"{explanation} General AI chat ke liye wahi local Qwen model available hai, "
+                    f"{explanation} General AI chat ke liye wahi selected local model available hai, "
                     "lekin bina live internet data ke current information guess nahi karunga."
                 )
 
@@ -3856,7 +3856,7 @@ class JarvisDesktop:
             except Exception as exc:
                 messagebox.showerror("Could not save", str(exc), parent=window)
                 return
-            self._set_status("Settings saved. AI: local Qwen3.5 4B.")
+            self._set_status(f"Settings saved. AI: {selected_model(self.settings)}.")
             self._ensure_offline_model(self.settings["language"])
             window.destroy()
 
