@@ -6,30 +6,27 @@ import urllib.error
 import urllib.request
 
 OLLAMA_BASE = "http://127.0.0.1:11435"
-DEFAULT_MODEL = "qwen3.5:2b"
+DEFAULT_MODEL = "qwen3.5:4b"
+
+# Keep this allowlist aligned with the official Ollama library tags. Sizes are
+# approximate download sizes; actual RAM use also includes the runtime and context.
 MODEL_CATALOG = {
-    "qwen3.5:2b": {
-        "name": "Qwen 3.5 2B",
-        "size": "about 1.9 GB",
-        "description": "Best lightweight all-round choice; multilingual chat and reasoning.",
+    "qwen3.5:4b": {
+        "name": "Qwen 3.5 4B",
+        "size": "about 3.3–4.0 GB",
+        "description": "Recommended all-round model for reasoning, multilingual chat and everyday JARVIS tasks.",
         "recommended": True,
     },
-    "qwen3:4b": {
-        "name": "Qwen 3 4B",
-        "size": "about 2.5 GB",
-        "description": "Stronger general reasoning; needs more RAM and runs slower.",
+    "gemma4:e2b": {
+        "name": "Gemma 4 E2B",
+        "size": "about 4.6–7.5 GB",
+        "description": "Compact multimodal model with strong reasoning; heavier download and memory use.",
         "recommended": False,
     },
-    "llama3.2:3b": {
-        "name": "Llama 3.2 3B",
-        "size": "about 2.0 GB",
-        "description": "Compact general chat model; multilingual ability varies by language.",
-        "recommended": False,
-    },
-    "gemma3:1b": {
-        "name": "Gemma 3 1B",
-        "size": "about 0.8 GB",
-        "description": "Smallest download; useful on lower-memory PCs, less capable on complex tasks.",
+    "ministral-3:3b": {
+        "name": "Ministral 3 3B",
+        "size": "about 3.0 GB",
+        "description": "Edge-focused multilingual model with vision and tool-use support.",
         "recommended": False,
     },
 }
