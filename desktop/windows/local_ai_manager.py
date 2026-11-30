@@ -32,6 +32,15 @@ MODEL_CATALOG = {
 }
 MAX_RESPONSE_BYTES = 2_000_000
 
+# Exact tags used by previous JARVIS releases. Cleanup is opt-in and never
+# deletes arbitrary user-installed Ollama models.
+RETIRED_JARVIS_MODELS = frozenset({
+    "qwen3.5:2b",
+    "qwen3:4b",
+    "llama3.2:3b",
+    "gemma3:1b",
+})
+
 
 def selected_model(settings: dict | None) -> str:
     value = settings.get("ai_model") if isinstance(settings, dict) else None
@@ -123,3 +132,29 @@ def verify_model(model: str, opener=None, timeout=180.0) -> str:
     if not isinstance(content, str) or not content.strip():
         raise RuntimeError("The selected model returned an empty response.")
     return content.strip()
+
+
+def remove_retired_models(opener=None, timeout=30.0) -> list[str]:
+    """Delete only known retired JARVIS model tags; caller must obtain consent first."""
+    opener = opener or _opener()
+    installed = installed_models(opener=opener, timeout=timeout)
+    targets = sorted(RETIRED_JARVIS_MODELS.intersection(installed))
+    removed = []
+    for model in targets:
+        payload = json.dumps({"name": model}).encode("utf-8")
+        request = urllib.request.Request(
+            OLLAMA_BASE + "/api/delete", data=payload, method="DELETE",
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            with opener.open(request, timeout=timeout) as response:
+                body = _read_json(response)
+        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError) as exc:
+            raise RuntimeError("Could not remove retired JARVIS model {}: {}".format(model, exc)) from exc
+        if isinstance(body, dict) and body.get("error"):
+            raise RuntimeError("Could not remove retired JARVIS model {}: {}".format(model, body["error"]))
+        removed.append(model)
+    remaining = RETIRED_JARVIS_MODELS.intersection(installed_models(opener=opener, timeout=timeout))
+    if remaining:
+        raise RuntimeError("Some retired JARVIS models are still installed: " + ", ".join(sorted(remaining)))
+    return removed
