@@ -114,7 +114,8 @@ def format_brain_report(health: BrainHealth) -> str:
             lines.append(f"• Model {health.model}: installed nahi hai ✘")
     if health.ram_total_gb is not None and health.ram_free_gb is not None:
         lines.append(f"• RAM: {health.ram_free_gb} GB free / {health.ram_total_gb} GB total")
-    lines.append(f"• AI chat: selected local model {health.model}; internet sirf model ke first download ke liye chahiye.")
+    lines.append(f"• Local AI model: {health.model} (general chat isi selected local model par chalta hai).")
+    lines.append("• AI chat: internet sirf model ke first download ke liye chahiye; normal chat local rehti hai.")
 
     if health.error:
         lines.append(f"Dikkat: {health.error}. Ollama ko restart karke dobara check karo.")
