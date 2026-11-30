@@ -1556,6 +1556,7 @@ class ServiceStatusTests(unittest.TestCase):
         from unittest.mock import patch
         app = jarvis_desktop.JarvisDesktop.__new__(jarvis_desktop.JarvisDesktop)
         app.memory_store = SimpleNamespace(list=lambda: [])
+        app.settings = {}
         with patch.object(jarvis_desktop, "check_local_brain", return_value=SimpleNamespace(ready=True)):
             statuses = app._get_service_statuses()
         ai_status = next(item for item in statuses if item[0] == "AI CHAT")
@@ -1567,6 +1568,7 @@ class ServiceStatusTests(unittest.TestCase):
         from unittest.mock import patch
         app = jarvis_desktop.JarvisDesktop.__new__(jarvis_desktop.JarvisDesktop)
         app.memory_store = SimpleNamespace(list=lambda: [])
+        app.settings = {}
         with patch.object(jarvis_desktop, "check_local_brain", return_value=SimpleNamespace(ready=False)):
             statuses = app._get_service_statuses()
         ai_status = next(item for item in statuses if item[0] == "AI CHAT")
@@ -3173,7 +3175,7 @@ class HybridAiTests(unittest.TestCase):
         self.assertIn("LOCAL_AI_MODEL = DEFAULT_MODEL", source)
         self.assertIn("LOCAL_AI_ENDPOINT = \"http://127.0.0.1:11435/api/chat\"", source)
         self.assertIn("local_chat_completion(", source)
-        for legacy in ("OPENROUTER_API_KEY", "GROQ_API_KEY", "DEVICE_REGISTER_ENDPOINT", "register_device(", "DEFAULT_ENDPOINT", "DEFAULT_MODEL", "ai_api_key", "device_token"):
+        for legacy in ("OPENROUTER_API_KEY", "GROQ_API_KEY", "DEVICE_REGISTER_ENDPOINT", "register_device(", "DEFAULT_ENDPOINT", "ai_api_key", "device_token"):
             self.assertNotIn(legacy, source)
 
     def test_ollama_service_autostart_uses_loopback_and_hidden_process(self):
