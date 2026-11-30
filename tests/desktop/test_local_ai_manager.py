@@ -84,7 +84,8 @@ class ModelCatalogueTests(unittest.TestCase):
             {"name": "qwen3.5:2b"}, {"name": "gemma3:1b"},
             {"name": "qwen3.5:4b"}, {"name": "custom-user-model:latest"},
         ]}).encode()
-        success = json.dumps({"status": "success"}).encode()
+        # Ollama DELETE /api/delete succeeds with HTTP 200 and an empty body.
+        success = b""
         after = json.dumps({"models": [
             {"name": "qwen3.5:4b"}, {"name": "custom-user-model:latest"},
         ]}).encode()
