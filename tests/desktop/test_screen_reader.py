@@ -44,18 +44,24 @@ class ScreenReaderTests(unittest.TestCase):
         self.assertIn("Save changes", result.text)
         self.assertEqual(result.controls_read, 2)
 
-    def test_password_controls_are_never_included(self):
+    def test_password_controls_are_redacted_before_ocr(self):
         secret = SimpleNamespace(
-            Name="my-secret-value", ControlTypeName="Edit",
+            Name="my-secret-value", ControlTypeName="EditControl",
+            BoundingRectangle=(100, 100, 300, 140),
             IsOffscreen=False, IsPassword=True, GetChildren=lambda: [],
         )
         root = SimpleNamespace(
             Name="Sign in", ControlTypeName="Window",
             IsOffscreen=False, IsPassword=False, GetChildren=lambda: [secret],
         )
-        result = read_active_screen(SimpleNamespace(GetForegroundControl=lambda: root))
+        uia = SimpleNamespace(GetForegroundControl=lambda: root)
+        with patch.object(screen_reader, "capture_foreground_window_image", return_value=object()) as capture:
+            with patch.object(screen_reader, "run_local_ocr", return_value="Sign in") as ocr:
+                result = read_active_screen(uia)
         self.assertIn("Sign in", result.text)
         self.assertNotIn("my-secret-value", result.text)
+        self.assertEqual(capture.call_args.kwargs["redactions"], [(100, 100, 300, 140)])
+        ocr.assert_called_once()
 
     def test_edit_field_values_are_not_read_even_when_not_password_marked(self):
         secret = SimpleNamespace(Value="typed private search",)
@@ -83,16 +89,21 @@ class ScreenReaderTests(unittest.TestCase):
             Name="Editor", ControlTypeName="Window",
             IsOffscreen=False, IsPassword=False, GetChildren=lambda: [hidden],
         )
-        result = read_active_screen(SimpleNamespace(GetForegroundControl=lambda: root))
+        with patch.object(screen_reader, "capture_foreground_window_image", return_value=object()):
+            with patch.object(screen_reader, "run_local_ocr", return_value="visible image text"):
+                result = read_active_screen(SimpleNamespace(GetForegroundControl=lambda: root))
         self.assertNotIn("Hidden text", result.text)
+        self.assertEqual(result.text, "visible image text")
 
     def test_empty_accessibility_tree_reports_limitation(self):
         root = SimpleNamespace(
             Name="", ControlTypeName="Window",
             IsOffscreen=False, IsPassword=False, GetChildren=lambda: [],
         )
-        with self.assertRaisesRegex(RuntimeError, "did not expose readable text"):
-            read_active_screen(SimpleNamespace(GetForegroundControl=lambda: root))
+        with patch.object(screen_reader, "capture_foreground_window_image", return_value=object()):
+            with patch.object(screen_reader, "run_local_ocr", return_value=""):
+                with self.assertRaisesRegex(RuntimeError, "local OCR found no readable text"):
+                    read_active_screen(SimpleNamespace(GetForegroundControl=lambda: root))
 
 
     def test_ocr_fallback_reads_image_text_when_accessibility_tree_is_empty(self):
