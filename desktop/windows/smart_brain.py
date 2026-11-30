@@ -1,7 +1,7 @@
-"""JARVIS smart brain: makes free models (cloud free tiers + local Ollama) behave smarter.
+"""JARVIS smart brain: improves the selected local Ollama model's reliability.
 
-This module does NOT train or contain a model. It is the orchestration layer around
-whatever free model is available. It is pure standard library, deterministic where
+This module does NOT train or contain a model. It is the deterministic orchestration
+layer around the user's selected local model. It is pure standard library, deterministic where
 possible, and never executes anything the safety policy in ``brain_core`` would not
 already allow.
 
