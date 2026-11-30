@@ -13,9 +13,9 @@ import urllib.request
 from dataclasses import dataclass, field
 
 OLLAMA_TAGS_URL = "http://127.0.0.1:11435/api/tags"
-DEFAULT_MODEL = "qwen3.5:4b"
+from local_ai_manager import DEFAULT_MODEL
 MAX_RESPONSE_BYTES = 1_000_000
-LOW_RAM_FREE_GB = 3.5      # Qwen3.5 4B needs several GB beyond Windows and other apps
+LOW_RAM_FREE_GB = 2.5      # Small local models still need headroom for Windows and other apps
 DEEP_THINK_FREE_GB = 5.0   # deep think makes multiple local model calls
 
 _COMMAND = re.compile(
@@ -114,7 +114,7 @@ def format_brain_report(health: BrainHealth) -> str:
             lines.append(f"• Model {health.model}: installed nahi hai ✘")
     if health.ram_total_gb is not None and health.ram_free_gb is not None:
         lines.append(f"• RAM: {health.ram_free_gb} GB free / {health.ram_total_gb} GB total")
-    lines.append("• AI chat: online aur offline dono mein wahi local Qwen3.5 4B model use hota hai; API key ya cloud AI backend nahi chahiye.")
+    lines.append(f"• AI chat: selected local model {health.model}; internet sirf model ke first download ke liye chahiye.")
 
     if health.error:
         lines.append(f"Dikkat: {health.error}. Ollama ko restart karke dobara check karo.")
@@ -124,7 +124,7 @@ def format_brain_report(health: BrainHealth) -> str:
             "kar leta hai, par pehli baar 10-20 second lag sakte hain."
         )
     elif not health.model_installed:
-        lines.append("Agla kadam: JARVIS installation folder se setup_offline_ai.ps1 dobara chalao. Agar bundled model missing bataye, complete Full Offline Setup reinstall karo.")
+        lines.append("Agla kadam: JARVIS Settings → Local AI model kholo aur apna model download karo. Download ke baad wahi model offline chalega.")
     elif health.low_ram:
         lines.append(
             "RAM kam bachi hai. Browser tabs aur baaki apps band karo, warna offline jawab bahut dheere aayenge. "
