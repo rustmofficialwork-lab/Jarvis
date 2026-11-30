@@ -65,13 +65,15 @@ class ModelCatalogueTests(unittest.TestCase):
         self.assertEqual(len(seen), 2)
         self.assertEqual(len(opener.requests), 2)
 
-    def test_verify_model_requires_nonempty_local_inference(self):
+    def test_verify_model_requires_nonempty_local_inference_and_disables_thinking(self):
         body = json.dumps({"message": {"content": "JARVIS READY"}}).encode()
         opener = FakeOpener([FakeResponse(body)])
         self.assertEqual(manager.verify_model("gemma4:e2b", opener=opener), "JARVIS READY")
         request, _timeout = opener.requests[0]
         payload = json.loads(request.data.decode())
         self.assertEqual(payload["model"], "gemma4:e2b")
+        self.assertIs(payload["think"], False)
+        self.assertEqual(payload["options"]["num_predict"], 64)
         self.assertEqual(request.full_url, manager.OLLAMA_BASE + "/api/chat")
 
     def test_verify_model_rejects_empty_output(self):
