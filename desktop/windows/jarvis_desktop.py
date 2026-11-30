@@ -45,6 +45,7 @@ from document_reader import read_document
 from screen_reader import (
     is_screen_read_command, read_active_screen, build_screen_read_prompt,
     is_screen_explanation_followup, build_screen_explanation_prompt,
+    screen_context_is_fresh,
 )
 from updater import check_for_update, download_installer
 from brain_engine import (
@@ -3458,11 +3459,16 @@ class JarvisDesktop:
             if is_screen_read_command(prompt):
                 try:
                     screen_content = read_active_screen()
-                    self._screen_context = screen_content
                     screen_prompt = build_screen_read_prompt(screen_content)
                     response = self._get_online_reply(screen_prompt)
+                    self._screen_context = screen_content
+                    self._screen_context_at = time.monotonic()
+                    status = "Active screen read locally. You can ask for a Hindi or English explanation."
                 except Exception as exc:
+                    self._screen_context = None
+                    self._screen_context_at = None
                     response = f"Screen reading failed: {exc}"
+                    status = "Screen reading failed; check the active window and accessibility support."
                 self.history.extend([
                     {"role": "user", "content": prompt},
                     {"role": "assistant", "content": response},
@@ -3470,36 +3476,41 @@ class JarvisDesktop:
                 try:
                     save_chat_history(self.history)
                 except OSError as exc:
-                    self.events.put(("status", f"Screen read complete; chat history could not be saved: {exc}"))
+                    self.events.put(("status", f"Screen read response ready; chat history could not be saved: {exc}"))
                 self.events.put(("answer", response))
-                self.events.put(("status", "Active screen read locally."))
+                self.events.put(("status", status))
                 try:
                     speak_text_interruptibly(response, self.speech_stop_event)
                 except Exception as exc:
-                    self.events.put(("status", f"Screen read complete; speech output unavailable: {exc}"))
+                    self.events.put(("status", f"Screen response ready; speech output unavailable: {exc}"))
                 return
             screen_context = getattr(self, "_screen_context", None)
-            if screen_context is not None and is_screen_explanation_followup(prompt):
-                try:
-                    explanation_prompt = build_screen_explanation_prompt(screen_context, prompt)
-                    response = self._get_online_reply(explanation_prompt)
-                except Exception as exc:
-                    response = f"Screen explanation failed: {exc}"
-                self.history.extend([
-                    {"role": "user", "content": prompt},
-                    {"role": "assistant", "content": response},
-                ])
-                try:
-                    save_chat_history(self.history)
-                except OSError as exc:
-                    self.events.put(("status", f"Explanation ready; chat history could not be saved: {exc}"))
-                self.events.put(("answer", response))
-                self.events.put(("status", "Explained the last screen reading."))
-                try:
-                    speak_text_interruptibly(response, self.speech_stop_event)
-                except Exception as exc:
-                    self.events.put(("status", f"Explanation ready; speech output unavailable: {exc}"))
-                return
+            screen_context_at = getattr(self, "_screen_context_at", None)
+            if screen_context is not None and screen_context_is_fresh(screen_context_at):
+                if is_screen_explanation_followup(prompt):
+                    try:
+                        explanation_prompt = build_screen_explanation_prompt(screen_context, prompt)
+                        response = self._get_online_reply(explanation_prompt)
+                    except Exception as exc:
+                        response = f"Screen explanation failed: {exc}"
+                    self.history.extend([
+                        {"role": "user", "content": prompt},
+                        {"role": "assistant", "content": response},
+                    ])
+                    try:
+                        save_chat_history(self.history)
+                    except OSError as exc:
+                        self.events.put(("status", f"Explanation ready; chat history could not be saved: {exc}"))
+                    self.events.put(("answer", response))
+                    self.events.put(("status", "Explained the last screen reading."))
+                    try:
+                        speak_text_interruptibly(response, self.speech_stop_event)
+                    except Exception as exc:
+                        self.events.put(("status", f"Explanation ready; speech output unavailable: {exc}"))
+                    return
+            elif screen_context is not None:
+                self._screen_context = None
+                self._screen_context_at = None
             if self._handle_voice_reminder_command(prompt):
                 return
             if self._handle_memory_command(prompt, from_voice=True):
