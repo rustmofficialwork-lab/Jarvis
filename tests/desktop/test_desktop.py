@@ -2088,7 +2088,7 @@ class CancellableVoiceCaptureTests(unittest.TestCase):
                 return "calculator kholo"
 
         recognizer = FakeRecognizer()
-        with patch.object(jarvis_desktop, "transcribe_offline_vosk") as offline:
+        with patch.object(jarvis_desktop, "transcribe_offline_vosk", return_value="") as offline:
             result = jarvis_desktop.listen_for_voice_command(
                 recognizer, object(), threading.Event(), "en-IN",
                 WaitTimeoutError, RequestError, UnknownValueError,
@@ -2184,7 +2184,7 @@ class CancellableVoiceCaptureTests(unittest.TestCase):
                 stop_event.set()
                 raise UnknownValueError("cancelled while recognition was running")
 
-        with patch.object(jarvis_desktop, "transcribe_offline_vosk") as offline:
+        with patch.object(jarvis_desktop, "transcribe_offline_vosk", return_value="") as offline:
             result = jarvis_desktop.listen_for_voice_command(
                 FakeRecognizer(), object(), stop_event, "en-IN",
                 WaitTimeoutError, RequestError, UnknownValueError,
@@ -2256,6 +2256,31 @@ class OfflineModelAutoSetupTests(unittest.TestCase):
              patch.object(jarvis_desktop, "install_offline_model") as install:
             self.assertFalse(app._ensure_offline_model())
         install.assert_not_called()
+
+
+    def test_bundled_offline_recognition_is_preferred_and_keeps_audio_local(self):
+        import threading
+        from unittest.mock import patch
+
+        class WaitTimeoutError(Exception):
+            pass
+
+        class Recognizer:
+            def listen(self, source, timeout, phrase_time_limit):
+                return "captured-audio"
+
+            def recognize_google(self, audio, language):
+                raise AssertionError("Cloud ASR must not run when local Vosk succeeds.")
+
+        with patch.object(
+            jarvis_desktop, "transcribe_offline_vosk", return_value="notepad kholo"
+        ) as offline:
+            result = jarvis_desktop.listen_for_voice_command(
+                Recognizer(), object(), threading.Event(), "hi-IN", WaitTimeoutError
+            )
+
+        self.assertEqual(result, "notepad kholo")
+        offline.assert_called_once_with("captured-audio", "hi-IN")
 
 
 class OfflineVoiceFallbackTests(unittest.TestCase):
