@@ -3278,6 +3278,9 @@ class JarvisDesktop:
                             self.events.put(("status", f"Follow-up recognition unavailable: {exc}"))
                         except (OSError, RuntimeError) as exc:
                             self.events.put(("status", f"Follow-up microphone unavailable ({exc})."))
+                        except Exception as exc:
+                            logging.getLogger("jarvis").exception("Voice follow-up capture failed")
+                            self.events.put(("status", f"Follow-up capture failed safely: {exc}"))
                         if self.stop_event.is_set():
                             break
                         if followup_command:
