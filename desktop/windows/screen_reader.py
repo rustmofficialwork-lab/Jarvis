@@ -190,7 +190,7 @@ def build_screen_read_prompt(screen: ScreenContent) -> str:
 def is_screen_explanation_followup(prompt: str) -> bool:
     """Recognize screen-referential follow-ups without hijacking unrelated chat."""
     normalized = " ".join(str(prompt or "").casefold().strip().rstrip(" .!?।॥").split())
-    normalized = re.sub(r"^jarvis[\\s,:-]+", "", normalized)
+    normalized = re.sub(r"^jarvis[\s,:-]+", "", normalized)
     exact = {
         "samjhao", "samjha do", "mujhe samjhao", "mujhe samjha do",
         "mujhe samajh nahi aaya", "mujhe samajh nhi aaya",
