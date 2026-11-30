@@ -175,18 +175,18 @@ class BrainCheckCommandTests(unittest.TestCase):
         health = jarvis_desktop.check_local_brain.__globals__["BrainHealth"](
             True, "ministral-3:3b", True, ("ministral-3:3b",), 8.0, 3.0, None)
         with (
-            patch.object(jarvis_desktop, "check_local_brain", return_value=health),
+            patch.object(jarvis_desktop, "check_local_brain", return_value=health) as check_brain,
             patch.object(jarvis_desktop, "save_chat_history"),
             patch.object(jarvis_desktop, "parse_advanced_command", return_value=None),
             patch.object(jarvis_desktop.JarvisDesktop, "_try_delete_files_command", return_value=False),
         ):
             self.assertTrue(app._try_local_command("brain check karo"))
+            check_brain.assert_called_once_with(model="ministral-3:3b")
         self.assertEqual(app.shown[0], ("YOU", "brain check karo"))
         self.assertIn("Local AI model", app.shown[1][1])
         self.assertIn("Local AI model", app.shown[1][1])
         self.assertNotIn("ollama pull qwen3.5:4b", app.shown[1][1])
         self.assertEqual(app.history[-1]["role"], "assistant")
-        jarvis_desktop.check_local_brain.assert_called_once_with(model="ministral-3:3b")
 
     def test_ordinary_prompts_are_not_intercepted(self):
         app = self.app()
