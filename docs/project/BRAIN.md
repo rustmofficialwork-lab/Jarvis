@@ -1,7 +1,7 @@
 # JARVIS smart brain
 
 JARVIS uses one general-chat model in both online and offline modes: local Ollama
-`qwen3.5:4b`. Internet connectivity is used only by separate live-information services;
+a user-selected Ollama model. Internet connectivity is used only by separate live-information services;
 it does not switch general chat to a cloud model. `smart_brain.py` is the local reasoning,
 context, and memory-selection layer around that model.
 It is plain Python (no extra packages), runs on the PC, and sits *under* the safety policy in
@@ -9,13 +9,13 @@ It is plain Python (no extra packages), runs on the PC, and sits *under* the saf
 
 ## Architecture and ownership
 
-- Qwen3.5 4B (Ollama) is the one local language model that generates general-chat answers.
+- One user-selected model from the local Ollama catalogue generates general-chat answers.
 - BrainEngine is JARVIS's application-facing coordinator. It owns memory access, safety/tool authorization, approval state, browser-session policy, and the hand-off to request planning.
 - smart_brain.py is the deterministic planning subsystem used by BrainEngine: query classification, bounded generation options, memory ranking, history compaction, verified read-only grounding, and optional draft/critique/revise.
 - jarvis_desktop.py connects voice/HUD input and output to BrainEngine, then sends the prepared request to the Qwen runtime. It should not maintain a second independent model planner.
 - Qwen does not execute desktop actions. Any action remains behind JARVIS's allowlisted tool executor and the existing approval/consent checks.
 
-Request flow: USER -> JARVIS CORE -> BRAIN ENGINE -> smart_brain request plan (memory/context/grounding/budget) -> Qwen3.5 4B -> JARVIS response -> HUD/voice.
+Request flow: USER -> JARVIS CORE -> BRAIN ENGINE -> smart_brain request plan (memory/context/grounding/budget) -> selected Ollama model -> JARVIS response -> HUD/voice.
 
 BrainEngine delegates deterministic preparation to smart_brain.py; it does not duplicate the classifier or inference engine. local_chat_completion() remains the single Qwen inference entry point.
 
@@ -33,7 +33,7 @@ BrainEngine delegates deterministic preparation to smart_brain.py; it does not d
 ## Brain check
 
 Type `brain check` (or `brain status karo`, `ollama check`) in JARVIS. `brain_health.py` asks the
-loopback Ollama service whether it is running and whether `qwen3.5:4b` is installed, reads free RAM,
+loopback Ollama service whether it is running and whether the selected model is installed, reads free RAM,
 and prints one concrete next step (for example the exact `ollama pull` command). It is read-only: it
 never starts, installs, or changes anything. On an 8 GB laptop it warns when free RAM is low and tells
 you to skip deep think.
@@ -66,9 +66,9 @@ you to skip deep think.
 
 ## Model boundary
 
-- The supported general-chat model is `qwen3.5:4b` through the local Ollama runtime.
+- The supported general-chat models are defined in `local_ai_manager.py` and run through local Ollama.
 - Online mode never selects a hosted general-chat model; the local Ollama model remains fixed in both modes.
 - Live web information is handled by the dedicated online-services layer, separately from general chat.
-- A larger local model may need more RAM; the app currently supports only `qwen3.5:4b`.
+- A larger local model may need more RAM; the model manager lets the user choose a supported small model.
 
 Tests: `python -m unittest test_smart_brain test_smart_brain_integration` (run in `desktop/windows`).
