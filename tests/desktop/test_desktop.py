@@ -181,12 +181,12 @@ class VoiceWindowCloseConfirmationTests(unittest.TestCase):
 
 
 class VoiceHudAndQwenActionTests(unittest.TestCase):
-    def test_hud_voice_commands_map_only_to_existing_bridge_actions(self):
-        self.assertEqual(jarvis_desktop.parse_hud_voice_command("Jarvis settings kholo"), ("settings", ""))
+    def test_hud_voice_commands_exclude_removed_settings_and_keep_supported_actions(self):
+        self.assertIsNone(jarvis_desktop.parse_hud_voice_command("Jarvis settings kholo"))
         self.assertEqual(jarvis_desktop.parse_hud_voice_command("downloads kholo"), ("folder", "Downloads"))
         self.assertEqual(jarvis_desktop.parse_hud_voice_command("task manager kholo"), ("system", "task_manager"))
         self.assertEqual(jarvis_desktop.parse_hud_voice_command("डाउनलोड खोलो"), ("folder", "Downloads"))
-        self.assertEqual(jarvis_desktop.parse_hud_voice_command("सेटिंग्स खोलो"), ("settings", ""))
+        self.assertIsNone(jarvis_desktop.parse_hud_voice_command("सेटिंग्स खोलो"))
         self.assertIsNone(jarvis_desktop.parse_hud_voice_command("delete everything"))
 
     def test_qwen_action_mapping_accepts_only_exact_allowlisted_json(self):
