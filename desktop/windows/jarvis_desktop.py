@@ -1327,6 +1327,7 @@ def listen_for_voice_command(recognizer, source, stop_event, language: str,
                 locales.append(candidate)
 
         offline_errors = []
+        offline_candidates = []
         for offline_locale in locales:
             if stop_event.is_set():
                 return None
@@ -1339,11 +1340,29 @@ def listen_for_voice_command(recognizer, source, stop_event, language: str,
                 continue
             if stop_event.is_set():
                 return None
-            if offline_text and str(offline_text).strip():
-                return str(offline_text).strip()
+            text = str(offline_text or "").strip()
+            if text:
+                offline_candidates.append((offline_locale, text))
 
         if stop_event.is_set():
             return None
+        if offline_candidates:
+            # The default en-IN setting is intended for Hinglish, not English-only.
+            # An English Vosk model can return plausible-looking Roman text for Hindi
+            # speech; returning it immediately prevents the Hindi model from ever
+            # getting a chance. Prefer a real Devanagari Hindi hypothesis when one
+            # is available, otherwise retain the user's selected locale.
+            hindi_script = [
+                text for locale, text in offline_candidates
+                if locale == "hi-IN" and any("\\u0900" <= char <= "\\u097F" for char in text)
+            ]
+            if hindi_script:
+                return hindi_script[0]
+            preferred = next(
+                (text for locale, text in offline_candidates if locale == language),
+                None,
+            )
+            return preferred or offline_candidates[0][1]
 
         network_error = None
         recognition_error = None
