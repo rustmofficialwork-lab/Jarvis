@@ -3744,9 +3744,13 @@ class JarvisDesktop:
         )
         tk.Label(
             ai_panel,
-            text="Qwen3.5 4B  •  Ollama local runtime  •  http://127.0.0.1:11435",
+            text=f"{selected_model(self.settings)}  •  Ollama local runtime  •  http://127.0.0.1:11435",
             bg=colors["panel"], fg=colors["bright"], font=("Consolas", 10),
         ).pack(anchor="w", pady=(8, 2))
+        ttk.Button(
+            ai_panel, text="Choose / download AI model",
+            command=lambda: self.open_model_manager(window), style="Jarvis.TButton",
+        ).pack(anchor="w", pady=(10, 2))
         tk.Label(
             ai_panel,
             text="Internet is used only for live services such as web search and current information.",
@@ -3862,6 +3866,88 @@ class JarvisDesktop:
             style="Jarvis.Primary.TButton",
         ).pack(side="right")
         content.grid_columnconfigure(0, weight=1)
+
+
+    def open_model_manager(self, parent=None):
+        """Select, download, and verify an optional local Ollama model."""
+        if getattr(self, "_model_manager_window", None) is not None:
+            try:
+                if self._model_manager_window.winfo_exists():
+                    self._model_manager_window.lift()
+                    return
+            except tk.TclError:
+                pass
+        window = tk.Toplevel(parent or self.root)
+        self._model_manager_window = window
+        window.title("JARVIS — Local AI Models")
+        window.geometry("650x500")
+        window.minsize(560, 420)
+        window.configure(bg="#06121d")
+        tk.Label(window, text="LOCAL AI MODEL MANAGER", bg="#06121d", fg="#00e5ff",
+                 font=("Segoe UI", 16, "bold")).pack(pady=(20, 6))
+        tk.Label(window, text="Choose one model. It downloads only when requested; afterwards it works offline.",
+                 bg="#06121d", fg="#a9c7d5", wraplength=560).pack(padx=20, pady=(0, 12))
+        selected = tk.StringVar(value=selected_model(self.settings))
+        choices = tk.Frame(window, bg="#06121d")
+        choices.pack(fill="both", expand=True, padx=22)
+        status = tk.StringVar(value="Checking local Ollama…")
+        tk.Label(window, textvariable=status, bg="#06121d", fg="#00e5ff",
+                 wraplength=580, justify="left").pack(fill="x", padx=24, pady=10)
+        progress = ttk.Progressbar(window, mode="determinate", maximum=100)
+        progress.pack(fill="x", padx=24, pady=(0, 12))
+        for tag, info in MODEL_CATALOG.items():
+            line = tk.Frame(choices, bg="#0b1d2b", padx=12, pady=8)
+            line.pack(fill="x", pady=4)
+            ttk.Radiobutton(line, text="{}  •  {}".format(info["name"], info["size"]),
+                            value=tag, variable=selected).pack(anchor="w")
+            tk.Label(line, text=info["description"], bg="#0b1d2b", fg="#9bb9c8",
+                     wraplength=540, justify="left").pack(anchor="w", padx=(24, 0))
+        def show_status(message, percent=None):
+            def apply():
+                if window.winfo_exists():
+                    status.set(str(message)[:500])
+                    if percent is not None:
+                        progress.configure(value=max(0, min(100, percent)))
+            self.root.after(0, apply)
+        def refresh():
+            try:
+                _start_ollama_service()
+                found = installed_models()
+                show_status("Installed: " + (", ".join(sorted(found)) if found else "none yet") + ". Choose a model to download.")
+            except Exception as exc:
+                show_status("Ollama is not ready: {}".format(exc))
+        def install_selected():
+            tag = selected.get()
+            if tag not in MODEL_CATALOG:
+                return
+            download_button.configure(state="disabled")
+            show_status("Preparing {}…".format(tag))
+            def worker():
+                try:
+                    _start_ollama_service()
+                    if tag not in installed_models():
+                        def on_progress(item):
+                            total, done = item.get("total"), item.get("completed")
+                            pct = int(done * 100 / total) if isinstance(total, (int, float)) and total > 0 and isinstance(done, (int, float)) else None
+                            show_status("{}: {}".format(tag, item.get("status", "Downloading…")), pct)
+                        pull_model(tag, progress=on_progress)
+                    show_status("Testing {} with a real local inference…".format(tag), 100)
+                    verify_model(tag)
+                    self.settings["ai_model"] = tag
+                    save_settings(self.settings)
+                    show_status("{} installed, inference verified, and selected. It is ready for offline use.".format(tag), 100)
+                    self.root.after(0, lambda: self._set_status("Local AI ready: {}.".format(tag)))
+                except Exception as exc:
+                    show_status("Setup failed: {}".format(exc))
+                finally:
+                    self.root.after(0, lambda: download_button.configure(state="normal"))
+            threading.Thread(target=worker, name="JARVIS-model-download", daemon=True).start()
+        footer = tk.Frame(window, bg="#06121d")
+        footer.pack(fill="x", padx=24, pady=(0, 20))
+        download_button = ttk.Button(footer, text="Download / select model", command=install_selected)
+        download_button.pack(side="left")
+        ttk.Button(footer, text="Close", command=window.destroy).pack(side="right")
+        threading.Thread(target=refresh, name="JARVIS-model-status", daemon=True).start()
 
     def _watch_wakeword_download(self, model_path: Path):
         """Wait for the user's official model download and install it without manual file copying."""
