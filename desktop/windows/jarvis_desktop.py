@@ -3070,7 +3070,22 @@ class JarvisDesktop:
 
     def _answer_worker(self, prompt: str):
         try:
-            answer = self._get_online_reply(prompt)
+            screen_context = getattr(self, "_screen_context", None)
+            screen_context_at = getattr(self, "_screen_context_at", None)
+            if is_screen_read_command(prompt):
+                screen_content = read_active_screen()
+                answer = self._get_online_reply(build_screen_read_prompt(screen_content))
+                self._screen_context = screen_content
+                self._screen_context_at = time.monotonic()
+                self.events.put(("status", "Active screen read locally. You can ask for a Hindi or English explanation."))
+            elif screen_context is not None and screen_context_is_fresh(screen_context_at) and is_screen_explanation_followup(prompt):
+                answer = self._get_online_reply(build_screen_explanation_prompt(screen_context, prompt))
+                self.events.put(("status", "Explained the last screen reading."))
+            else:
+                if screen_context is not None and not screen_context_is_fresh(screen_context_at):
+                    self._screen_context = None
+                    self._screen_context_at = None
+                answer = self._get_online_reply(prompt)
             self.history.extend([{"role": "user", "content": prompt},
                                  {"role": "assistant", "content": answer}])
             try:
