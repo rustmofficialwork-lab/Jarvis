@@ -55,6 +55,23 @@ class ScreenReaderTests(unittest.TestCase):
         self.assertIn("Sign in", result.text)
         self.assertNotIn("my-secret-value", result.text)
 
+    def test_edit_field_values_are_not_read_even_when_not_password_marked(self):
+        secret = SimpleNamespace(Value="typed private search",)
+        edit = SimpleNamespace(
+            Name="Search", ControlTypeName="Edit",
+            IsOffscreen=False, IsPassword=False,
+            GetValuePattern=lambda: secret,
+            GetTextPattern=lambda: secret,
+            GetChildren=lambda: [],
+        )
+        root = SimpleNamespace(
+            Name="Browser", ControlTypeName="Window",
+            IsOffscreen=False, IsPassword=False, GetChildren=lambda: [edit],
+        )
+        result = read_active_screen(SimpleNamespace(GetForegroundControl=lambda: root))
+        self.assertIn("Search", result.text)
+        self.assertNotIn("typed private search", result.text)
+
     def test_offscreen_controls_are_skipped(self):
         hidden = SimpleNamespace(
             Name="Hidden text", ControlTypeName="Text",
