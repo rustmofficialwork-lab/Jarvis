@@ -79,6 +79,35 @@ class ModelCatalogueTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             manager.verify_model("gemma4:e2b", opener=FakeOpener([FakeResponse(body)]))
 
+    def test_remove_retired_models_deletes_only_known_legacy_tags(self):
+        before = json.dumps({"models": [
+            {"name": "qwen3.5:2b"}, {"name": "gemma3:1b"},
+            {"name": "qwen3.5:4b"}, {"name": "custom-user-model:latest"},
+        ]}).encode()
+        success = json.dumps({"status": "success"}).encode()
+        after = json.dumps({"models": [
+            {"name": "qwen3.5:4b"}, {"name": "custom-user-model:latest"},
+        ]}).encode()
+        opener = FakeOpener([
+            FakeResponse(before), FakeResponse(success), FakeResponse(success),
+            FakeResponse(after),
+        ])
+        self.assertEqual(
+            manager.remove_retired_models(opener=opener),
+            ["gemma3:1b", "qwen3.5:2b"],
+        )
+        deleted = [
+            json.loads(request.data.decode())["name"]
+            for request, _timeout in opener.requests if request.method == "DELETE"
+        ]
+        self.assertEqual(deleted, ["gemma3:1b", "qwen3.5:2b"])
+
+    def test_remove_retired_models_does_not_touch_unrelated_models(self):
+        body = json.dumps({"models": [{"name": "qwen3.5:4b"}, {"name": "my-own-model:latest"}]}).encode()
+        opener = FakeOpener([FakeResponse(body), FakeResponse(body)])
+        self.assertEqual(manager.remove_retired_models(opener=opener), [])
+        self.assertTrue(all(request.method != "DELETE" for request, _timeout in opener.requests))
+
 
 if __name__ == "__main__":
     unittest.main()
