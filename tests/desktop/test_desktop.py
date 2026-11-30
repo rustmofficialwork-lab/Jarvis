@@ -3262,3 +3262,47 @@ class RemovedWindowsHelloFeatureTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class WakeAudioStreamReleaseTests(unittest.TestCase):
+    def test_stream_is_stopped_and_closed_before_command_capture(self):
+        class FakeStream:
+            def __init__(self):
+                self.calls = []
+            def is_active(self):
+                self.calls.append("is_active")
+                return True
+            def stop_stream(self):
+                self.calls.append("stop")
+            def close(self):
+                self.calls.append("close")
+
+        stream = FakeStream()
+        jarvis_desktop.release_wake_audio_stream(stream)
+        self.assertEqual(stream.calls, ["is_active", "stop", "close"])
+
+    def test_inactive_stream_is_closed_without_stop(self):
+        class FakeStream:
+            def __init__(self):
+                self.calls = []
+            def is_active(self):
+                self.calls.append("is_active")
+                return False
+            def stop_stream(self):
+                self.calls.append("stop")
+            def close(self):
+                self.calls.append("close")
+
+        stream = FakeStream()
+        jarvis_desktop.release_wake_audio_stream(stream)
+        self.assertEqual(stream.calls, ["is_active", "close"])
+
+    def test_cleanup_tolerates_already_disconnected_stream(self):
+        class BrokenStream:
+            def is_active(self):
+                raise OSError("device disconnected")
+            def close(self):
+                raise OSError("already closed")
+
+        jarvis_desktop.release_wake_audio_stream(BrokenStream())
+        jarvis_desktop.release_wake_audio_stream(None)
+
