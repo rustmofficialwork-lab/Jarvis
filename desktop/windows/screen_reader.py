@@ -8,12 +8,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 import re
 from typing import Any
+import time
 
 
 MAX_CONTROLS = 350
 MAX_DEPTH = 12
 MAX_TEXT_CHARS = 14000
 MAX_CONTROL_TEXT = 1600
+SCREEN_CONTEXT_TTL_SECONDS = 600
 
 
 @dataclass(frozen=True)
@@ -64,6 +66,10 @@ def _safe_control_text(control: Any) -> str:
                 values.append(value.strip())
         except Exception:
             pass
+
+    # Avoid reading editable field values, which may contain private typed text.
+    if "edit" in control_type or "combobox" in control_type:
+        return " | ".join(dict.fromkeys(values))
 
     # Text/value patterns expose text in controls whose Name is empty.
     for method_name in ("GetValuePattern", "GetTextPattern"):
@@ -174,16 +180,39 @@ def build_screen_read_prompt(screen: ScreenContent) -> str:
 
 
 def is_screen_explanation_followup(prompt: str) -> bool:
-    """Recognize a follow-up asking to explain the most recently read screen."""
+    """Recognize screen-referential follow-ups without hijacking unrelated chat."""
     normalized = " ".join(str(prompt or "").casefold().strip().rstrip(" .!?।॥").split())
-    cues = (
-        "samjhao", "samjha do", "samajh nahi", "samajh nhi", "matlab kya",
-        "iska matlab", "detail mein", "detail me", "simple hindi", "hindi mein",
-        "hindi me", "english mein", "english me", "explain", "explain this",
-        "what does this mean", "i don't understand", "i dont understand",
-        "break it down", "simplify this", "translate this",
+    normalized = re.sub(r"^jarvis[\\s,:-]+", "", normalized)
+    exact = {
+        "samjhao", "samjha do", "mujhe samjhao", "mujhe samjha do",
+        "mujhe samajh nahi aaya", "mujhe samajh nhi aaya",
+        "i don't understand", "i dont understand",
+        "hindi mein samjhao", "hindi me samjhao",
+        "english mein samjhao", "english me samjhao",
+    }
+    prefixes = (
+        "ye samjhao", "yeh samjhao", "isko samjhao", "isey samjhao",
+        "iska matlab", "is ka matlab", "iska meaning", "iska explanation",
+        "mujhe ye samjhao", "mujhe yeh samjhao", "mujhe iska matlab",
+        "hindi mein samjhao", "hindi me samjhao",
+        "english mein samjhao", "english me samjhao",
+        "simple words mein samjhao", "asaan bhasha mein samjhao",
+        "explain this", "explain that", "explain it", "explain the screen",
+        "what does this mean", "what does that mean",
+        "break this down", "simplify this", "translate this",
     )
-    return any(cue in normalized for cue in cues)
+    return normalized in exact or normalized.startswith(prefixes)
+
+
+def screen_context_is_fresh(captured_at: float | None, now: float | None = None) -> bool:
+    """Screen context is session-only and expires after ten minutes."""
+    if captured_at is None:
+        return False
+    try:
+        age = (time.monotonic() if now is None else float(now)) - float(captured_at)
+    except (TypeError, ValueError):
+        return False
+    return 0 <= age <= SCREEN_CONTEXT_TTL_SECONDS
 
 
 def build_screen_explanation_prompt(screen: ScreenContent, question: str) -> str:
