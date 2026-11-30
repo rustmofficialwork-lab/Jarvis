@@ -45,7 +45,7 @@ from document_reader import read_document
 from screen_reader import (
     is_screen_read_command, read_active_screen, build_screen_read_prompt,
     is_screen_explanation_followup, build_screen_explanation_prompt,
-    screen_context_is_fresh,
+    screen_context_is_fresh, build_screen_history_entries,
 )
 from updater import check_for_update, download_installer
 from brain_engine import (
@@ -3472,6 +3472,7 @@ class JarvisDesktop:
                 self.events.put(("delete_files_voice_request", prompt))
                 return
             if is_screen_read_command(prompt):
+                screen_content = None
                 try:
                     screen_content = read_active_screen()
                     screen_prompt = build_screen_read_prompt(screen_content)
@@ -3484,10 +3485,7 @@ class JarvisDesktop:
                     self._screen_context_at = None
                     response = f"Screen reading failed: {exc}"
                     status = "Screen reading failed; check the active window and accessibility support."
-                self.history.extend([
-                    {"role": "user", "content": prompt},
-                    {"role": "assistant", "content": response},
-                ])
+                self.history.extend(build_screen_history_entries(prompt, screen_content, "read"))
                 try:
                     save_chat_history(self.history)
                 except OSError as exc:
@@ -3508,10 +3506,7 @@ class JarvisDesktop:
                         response = self._get_online_reply(explanation_prompt)
                     except Exception as exc:
                         response = f"Screen explanation failed: {exc}"
-                    self.history.extend([
-                        {"role": "user", "content": prompt},
-                        {"role": "assistant", "content": response},
-                    ])
+                    self.history.extend(build_screen_history_entries(prompt, screen_context, "explanation"))
                     try:
                         save_chat_history(self.history)
                     except OSError as exc:
