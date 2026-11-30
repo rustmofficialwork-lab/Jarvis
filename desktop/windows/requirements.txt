@@ -24,3 +24,6 @@ playwright>=1.48,<2
 
 # Read visible foreground-window text through Windows UI Automation (no screenshot upload).
 uiautomation>=2.0,<3
+
+# Local on-demand OCR fallback for foreground-window text not exposed by UI Automation.
+rapidocr>=3.10,<4
