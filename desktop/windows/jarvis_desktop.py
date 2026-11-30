@@ -33,6 +33,8 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 from offline_speech import (OfflineModelUnavailable, install_offline_model,
                             model_path_for_language, transcribe_offline_vosk)
+from local_ai_manager import (DEFAULT_MODEL, MODEL_CATALOG, installed_models,
+                              pull_model, selected_model, verify_model)
 from memory_store import MemoryStore
 from reminders import ReminderStore, parse_reminder_command
 from reminder_scheduler import (notify_due_reminders, register_reminder_task,
@@ -74,7 +76,7 @@ OWNER_VOICE_MODEL_DIR = SETTINGS_DIR / "speaker_model"
 HISTORY_FILE = SETTINGS_DIR / "chat_history.json"
 STARTUP_LOG_FILE = SETTINGS_DIR / "startup.log"
 LOCAL_AI_ENDPOINT = "http://127.0.0.1:11435/api/chat"
-LOCAL_AI_MODEL = "qwen3.5:4b"
+LOCAL_AI_MODEL = DEFAULT_MODEL
 LOCAL_AI_TIMEOUT_SECONDS = 120
 
 
@@ -136,6 +138,7 @@ def load_settings(path: Path = SETTINGS_FILE) -> dict:
     """Load only local desktop preferences; ignore obsolete cloud-AI settings."""
     defaults = {
         "language": "en-IN",
+        "ai_model": DEFAULT_MODEL,
         "microphone_consent_version": 0,
         "microphone_consent_granted": False,
         "voice_setup_completed": False,
@@ -147,6 +150,7 @@ def load_settings(path: Path = SETTINGS_FILE) -> dict:
         language = data.get("language")
         settings = {
             "language": language if isinstance(language, str) and language in {"en-IN", "hi-IN", "en-US"} else "en-IN",
+            "ai_model": data.get("ai_model") if data.get("ai_model") in MODEL_CATALOG else DEFAULT_MODEL,
             "start_with_windows": data.get("start_with_windows") is True,
             "share_memory_with_ai": data.get("share_memory_with_ai") is True,
             "microphone_consent_version": (
@@ -1427,8 +1431,10 @@ def _find_ollama_executable() -> str | None:
     app_dir = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
     bundled_root = app_dir / "offline-ai-bundle"
     os.environ["OLLAMA_HOST"] = "127.0.0.1:11435"
-    if (bundled_root / "models").is_dir():
-        os.environ["OLLAMA_MODELS"] = str(bundled_root / "models")
+    model_store = SETTINGS_DIR / "models"
+    model_store.mkdir(parents=True, exist_ok=True)
+    os.environ["OLLAMA_MODELS"] = str(model_store)
+    os.environ["OLLAMA_NO_CLOUD"] = "1"
     bundled_ollama = bundled_root / "ollama" / "ollama.exe"
     if not bundled_ollama.is_file():
         matches = list((bundled_root / "ollama").rglob("ollama.exe")) if (bundled_root / "ollama").is_dir() else []
@@ -1494,8 +1500,9 @@ def _ollama_chat(messages: list[dict], options: dict) -> str:
     accepted. If the service is not running (for example after a Windows restart) it is
     started once automatically and the request is retried.
     """
+    active_model = selected_model(load_settings())
     payload = json.dumps({
-        "model": LOCAL_AI_MODEL,
+        "model": active_model,
         "messages": messages,
         "stream": False,
         "think": False,
@@ -1563,14 +1570,14 @@ def _ollama_chat(messages: list[dict], options: dict) -> str:
 
 def local_chat_completion(prompt: str, history: list[dict],
                           memories: list[str] | None = None,
-                          model: str = LOCAL_AI_MODEL, *, brain_plan=None,
+                          model: str | None = None, *, brain_plan=None,
                           online_mode: bool = False) -> str:
     """Generate every general AI reply with JARVIS's one local Qwen model.
 
     Online mode changes only the context given to the same local model; live web
     commands are handled separately by online_services before this function is called.
     """
-    if model != LOCAL_AI_MODEL:
+    if model is not None and model not in MODEL_CATALOG:
         raise ValueError("The configured local model is not supported.")
     language_hint = (
         "JARVIS supports only two response languages: Hinglish (Hindi + English in Roman script) "
