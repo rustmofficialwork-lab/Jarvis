@@ -47,6 +47,9 @@ from screen_reader import (
     is_screen_explanation_followup, build_screen_explanation_prompt,
     screen_context_is_fresh, build_screen_history_entries,
 )
+from screen_writer import (
+    parse_screen_write_command, get_focused_text_target, type_text_into_target,
+)
 from updater import check_for_update, download_installer
 from brain_engine import (
     BrainEngine, create_task_plan, diagnose_failure, evaluate_task,
@@ -3070,6 +3073,10 @@ class JarvisDesktop:
 
     def _answer_worker(self, prompt: str):
         try:
+            write_text = parse_screen_write_command(prompt)
+            if write_text is not None:
+                self.events.put(("screen_write_request", {"text": write_text}))
+                return
             screen_context = getattr(self, "_screen_context", None)
             screen_context_at = getattr(self, "_screen_context_at", None)
             if is_screen_read_command(prompt):
@@ -3475,6 +3482,10 @@ class JarvisDesktop:
                 "selected files hatao",
             }:
                 self.events.put(("delete_files_voice_request", prompt))
+                return
+            write_text = parse_screen_write_command(prompt)
+            if write_text is not None:
+                self.events.put(("screen_write_request", {"text": write_text}))
                 return
             if is_screen_read_command(prompt):
                 screen_content = None
@@ -4201,6 +4212,51 @@ class JarvisDesktop:
         finally:
             self.request_lock.release()
 
+    def _try_screen_write(self, request: dict):
+        """Confirm and type explicit user text into a safe focused field on the UI thread."""
+        text = str((request or {}).get("text", "")).strip()
+        if not text:
+            self.busy = False
+            return
+        try:
+            target = get_focused_text_target()
+        except Exception as exc:
+            response = f"Screen writing blocked: {exc}"
+            self._append("JARVIS", response)
+            self._set_status("Ready.")
+            self.busy = False
+            threading.Thread(
+                target=speak_text_interruptibly,
+                args=(response, self.speech_stop_event),
+                daemon=True,
+            ).start()
+            return
+
+        preview = text if len(text) <= 600 else text[:600] + "…"
+        approved = messagebox.askyesno(
+            "JARVIS | Confirm screen writing",
+            "Type this text into the currently focused text field?\n\n"
+            f"{preview}\n\n"
+            "JARVIS will not press Enter, submit a form, or save the text in chat history.",
+            parent=self.root,
+        )
+        if not approved:
+            response = "Typing cancelled. No text was entered."
+        else:
+            try:
+                count = type_text_into_target(target, text)
+                response = f"Typed {count} characters into the focused text field. Nothing was submitted."
+            except Exception as exc:
+                response = f"Screen writing failed: {exc}"
+        self._append("JARVIS", response)
+        self._set_status("Ready.")
+        self.busy = False
+        threading.Thread(
+            target=speak_text_interruptibly,
+            args=(response, self.speech_stop_event),
+            daemon=True,
+        ).start()
+
     def _poll_events(self):
         try:
             while True:
@@ -4246,6 +4302,8 @@ class JarvisDesktop:
                     self._try_open_file_result_command(value)
                 elif kind == "document_voice_request":
                     self._try_document_command(value, from_voice=True)
+                elif kind == "screen_write_request":
+                    self._try_screen_write(value)
                 elif kind == "file_search_result":
                     prompt = value["prompt"]
                     paths = value["results"]
