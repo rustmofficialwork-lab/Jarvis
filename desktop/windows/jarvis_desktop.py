@@ -1072,24 +1072,6 @@ def close_captured_window(hwnd, process_id, confirm, user32=None, current_pid=No
     return bool(api.PostMessageW(int(hwnd), 0x0010, 0, 0))  # WM_CLOSE; never force-kill.
 
 
-def schedule_windows_power_action(action: str, popen=None, platform_name=None) -> bool:
-    """Schedule a fixed Windows power action with a 60-second cancellation window."""
-    import os as _os
-    import subprocess
-
-    if (platform_name or _os.name) != "nt":
-        return False
-    commands = {
-        "shutdown": ["shutdown.exe", "/s", "/t", "60"],
-        "restart": ["shutdown.exe", "/r", "/t", "60"],
-        "cancel": ["shutdown.exe", "/a"],
-    }
-    command = commands.get(action)
-    if command is None:
-        return False
-    (popen or subprocess.Popen)(command, shell=False)
-    return True
-
 
 def press_windows_media_key(key_name: str, keybd_event=None, platform_name=None) -> bool:
     """Send one fixed Windows multimedia key; never accepts arbitrary key codes."""
@@ -3539,14 +3521,6 @@ class JarvisDesktop:
         finally:
             self.request_lock.release()
 
-    def _cancel_power_action(self, parent):
-        try:
-            if not schedule_windows_power_action("cancel"):
-                raise RuntimeError("Power controls are available only on Windows.")
-            self._set_status("Pending shutdown/restart cancellation requested.")
-            messagebox.showinfo("JARVIS", "Cancellation command sent.", parent=parent)
-        except Exception as exc:
-            messagebox.showerror("Could not cancel", str(exc), parent=parent)
 
     def _ensure_offline_model(self, language: str | None = None):
         """Automatically install the selected offline model without requiring a Settings visit."""
