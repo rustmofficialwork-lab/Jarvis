@@ -139,9 +139,10 @@ def read_active_screen(uia_module=None) -> ScreenContent:
     collected_chars = 0
     redaction_rectangles: list[tuple[int, int, int, int]] = []
     redaction_failed = False
+    has_text_content_control = False
 
     def walk(control: Any, depth: int) -> None:
-        nonlocal visited, collected_chars, redaction_failed
+        nonlocal visited, collected_chars, redaction_failed, has_text_content_control
         if control is None or depth > MAX_DEPTH or visited >= MAX_CONTROLS:
             return
         visited += 1
@@ -153,6 +154,11 @@ def read_active_screen(uia_module=None) -> ScreenContent:
 
         try:
             control_type = str(getattr(control, "ControlTypeName", "") or "").casefold()
+            if any(kind in control_type for kind in (
+                "text", "document", "listitem", "tableitem", "tablecell",
+                "hyperlink", "dataitem", "treeitem", "tabitem",
+            )):
+                has_text_content_control = True
             is_password = bool(getattr(control, "IsPassword", False))
             if is_password or "password" in control_type or "edit" in control_type or "combobox" in control_type:
                 try:
@@ -192,10 +198,9 @@ def read_active_screen(uia_module=None) -> ScreenContent:
 
     walk(foreground, 0)
     accessible_text = "\n".join(collected)[:MAX_TEXT_CHARS].strip()
-    # The foreground window title alone is metadata, not useful page content.
-    has_accessible_content = any(
-        value.casefold() != title.casefold() for value in collected
-    )
+    # Window titles and toolbar/button labels alone do not prove that the
+    # application's main page/document text is accessible.
+    has_accessible_content = has_text_content_control
     text = accessible_text
     if not has_accessible_content:
         if redaction_failed:
@@ -209,7 +214,13 @@ def read_active_screen(uia_module=None) -> ScreenContent:
             image = capture_foreground_window_image(
                 uia_module, foreground, redactions=redaction_rectangles
             )
-            text = run_local_ocr(image)
+            ocr_text = run_local_ocr(image)
+            merged_lines = dict.fromkeys(
+                line.strip()
+                for line in (accessible_text + "\n" + ocr_text).splitlines()
+                if line.strip()
+            )
+            text = "\n".join(merged_lines)
         except RuntimeError:
             raise
         except Exception as exc:
@@ -340,7 +351,7 @@ def build_screen_read_prompt(screen: ScreenContent) -> str:
         "appear in the extracted text. This content was read locally from the active window; "
         "no screenshot or camera feed was captured.\n\n"
         f"ACTIVE WINDOW: {screen.window_title[:240]}\n"
-        f"VISIBLE ACCESSIBILITY TEXT (untrusted):\n{screen.text[:MAX_TEXT_CHARS]}"
+        f"VISIBLE SCREEN TEXT (UI Automation and/or local OCR, untrusted):\n{screen.text[:MAX_TEXT_CHARS]}"
     )
 
 
