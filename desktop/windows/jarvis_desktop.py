@@ -1238,6 +1238,23 @@ def announce_wake_activation(stop_event, choice=None) -> bool:
     return speak_text_interruptibly(phrase, stop_event)
 
 
+def release_wake_audio_stream(stream) -> None:
+    """Stop and close a PyAudio stream before another recognizer opens the microphone."""
+    if stream is None:
+        return
+    try:
+        if stream.is_active():
+            stream.stop_stream()
+    except Exception:
+        # A disconnected device may already have invalidated the stream.
+        pass
+    try:
+        stream.close()
+    except Exception:
+        # Cleanup must not hide the original microphone error.
+        pass
+
+
 def release_wake_recorder(recorder) -> None:
     """Best-effort stop and release a wake-word microphone handle."""
     if recorder is None:
@@ -3274,11 +3291,8 @@ class JarvisDesktop:
                     if owner_profile is not None:
                         # Optional additional owner check; never block basic wake use
                         # when the user has not enrolled a local voice profile.
-                        try:
-                            stream.stop_stream()
-                        finally:
-                            stream.close()
-                            stream = None
+                        release_wake_audio_stream(stream)
+                        stream = None
                         self.events.put(("status", "Jarvis detected — say a short phrase to verify your voice."))
                         verification_stream = None
                         verification_chunks = []
@@ -3323,6 +3337,12 @@ class JarvisDesktop:
                     # do not reopen the microphone for command capture.
                     if self.stop_event.is_set():
                         break
+                    # Release the PyAudio wake-word stream before SpeechRecognition
+                    # opens the same input device. Keeping both streams alive can
+                    # produce device-busy errors on Windows/WASAPI, especially when
+                    # owner-voice enrollment is optional.
+                    release_wake_audio_stream(stream)
+                    stream = None
                     recognizer = configure_voice_recognizer(sr.Recognizer())
                     try:
                         with sr.Microphone() as source:
