@@ -3306,3 +3306,16 @@ class WakeAudioStreamReleaseTests(unittest.TestCase):
         jarvis_desktop.release_wake_audio_stream(BrokenStream())
         jarvis_desktop.release_wake_audio_stream(None)
 
+class VoiceFollowupReadinessTests(unittest.TestCase):
+    def test_followup_waits_until_previous_answer_finishes(self):
+        class Worker:
+            def __init__(self, alive):
+                self.alive = alive
+            def is_alive(self):
+                return self.alive
+
+        self.assertFalse(jarvis_desktop.voice_followup_ready(True, Worker(True)))
+        self.assertTrue(jarvis_desktop.voice_followup_ready(True, Worker(False)))
+        self.assertTrue(jarvis_desktop.voice_followup_ready(True, None))
+        self.assertFalse(jarvis_desktop.voice_followup_ready(False, Worker(False)))
+
