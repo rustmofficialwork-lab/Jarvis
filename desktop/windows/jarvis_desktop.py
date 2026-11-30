@@ -43,7 +43,6 @@ from reminder_scheduler import (notify_due_reminders, register_reminder_task,
 from online_services import (explain_online_failure, handle_online_command, parse_online_command)
 from document_reader import read_document
 from updater import check_for_update, download_installer
-from advanced_features import AdvancedFeatureStore, WORKFLOWS, parse_advanced_command
 from brain_engine import (
     BrainEngine, create_task_plan, diagnose_failure, evaluate_task,
 )
@@ -1753,7 +1752,6 @@ class JarvisDesktop:
         self.memory_store = MemoryStore()
         self.brain_engine = BrainEngine(self.memory_store)
         self.reminder_store = ReminderStore()
-        self.advanced_store = AdvancedFeatureStore()
         self.stop_event = threading.Event()
         self.wake_thread: threading.Thread | None = None
         self.voice_answer_thread: threading.Thread | None = None
@@ -2607,93 +2605,6 @@ class JarvisDesktop:
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def _execute_workflow(self, workflow: str) -> str:
-        if workflow not in WORKFLOWS:
-            raise ValueError("Unknown approved workflow.")
-        label, commands = WORKFLOWS[workflow]
-        completed = []
-        for command in commands:
-            result = run_local_command(command)
-            if result is None:
-                raise RuntimeError(f"Approved workflow action unavailable: {command}")
-            completed.append(result)
-        return f"{label} complete: " + " ".join(completed)
-
-    def _handle_advanced_command(self, prompt: str) -> bool:
-        parsed = parse_advanced_command(prompt)
-        if parsed is None:
-            return False
-        action, value = parsed
-        try:
-            if action == "focus_start":
-                end = self.advanced_store.start_focus(value)
-                reply = f"Focus Mode started for {value} minutes. Break reminder at {end.astimezone().strftime('%I:%M %p')}."
-            elif action == "focus_stop":
-                reply = "Focus Mode stopped." if self.advanced_store.stop_focus() else "No active focus session."
-            elif action == "focus_status":
-                status = self.advanced_store.focus_status()
-                reply = (f"Focus Mode active — about {status['remaining_minutes']} minute(s) left."
-                         if status and not status["expired"] else
-                         "Focus session complete. Take a short break." if status and status["expired"] else
-                         "No active focus session.")
-            elif action == "workflow":
-                label = WORKFLOWS[value][0]
-                commands = WORKFLOWS[value][1]
-                confirmed = messagebox.askyesno(
-                    "Confirm JARVIS workflow",
-                    f"Run {label}?\n\n"
-                    + "JARVIS will open these apps: " + ", ".join(commands)
-                    + "\n\nNo files will be changed by this workflow.",
-                    parent=self.root,
-                )
-                reply = (self._execute_workflow(value) if confirmed else
-                         f"{label} cancelled; no apps were opened.")
-            elif action == "automation_add":
-                workflow, interval = value
-                label = WORKFLOWS[workflow][0]
-                confirmed = messagebox.askyesno(
-                    "Confirm recurring JARVIS automation",
-                    f"Schedule {label} to run every {interval} minute(s)?\n\n"
-                    "JARVIS will automatically open the approved apps at each interval "
-                    "while this automation remains enabled.",
-                    parent=self.root,
-                )
-                if not confirmed:
-                    reply = "Recurring automation cancelled; nothing was scheduled."
-                else:
-                    automation_id, next_run = self.advanced_store.add_automation(workflow, interval)
-                    reply = f"Recurring {label} automation #{automation_id} saved. First run: {next_run.astimezone().strftime('%d %b %I:%M %p')}."
-            elif action == "automation_list":
-                items = self.advanced_store.list_automations()
-                reply = ("No recurring automations configured." if not items else
-                         "Recurring automations:\n" + "\n".join(
-                             f"#{item['id']} — {WORKFLOWS[item['workflow']][0]} every {item['interval_minutes']} min"
-                             for item in items))
-            elif action == "automation_delete":
-                confirmed = messagebox.askyesno(
-                    "Confirm recurring automation removal",
-                    f"Delete recurring automation #{value}?\n\n"
-                    "This will stop its future scheduled runs. This cannot be undone.",
-                    parent=self.root,
-                )
-                if not confirmed:
-                    reply = f"Deletion of automation #{value} cancelled; it remains scheduled."
-                else:
-                    reply = "Automation deleted." if self.advanced_store.delete_automation(value) else "Automation ID nahi mila."
-            else:
-                return False
-        except (ValueError, OSError, RuntimeError) as exc:
-            reply = str(exc)
-        self._append("YOU", prompt)
-        self._append("JARVIS", reply)
-        self.history.extend([{"role": "user", "content": prompt}, {"role": "assistant", "content": reply}])
-        try:
-            save_chat_history(self.history)
-        except OSError:
-            pass
-        self._set_status("Advanced feature updated.")
-        return True
-
     def _compose_briefing(self) -> str:
         """Read-only briefing from local reminders and the PC snapshot; never raises."""
         from datetime import datetime
@@ -2737,32 +2648,6 @@ class JarvisDesktop:
             pass
         self._set_status("Brain check complete.")
         return True
-
-    def _check_automations(self):
-        try:
-            focus = self.advanced_store.focus_status()
-            if focus and focus["expired"]:
-                self.events.put(("focus_complete", focus["duration_minutes"]))
-            for item in self.advanced_store.claim_due_automations():
-                try:
-                    reply = self._execute_workflow(item["workflow"])
-                    self.events.put(("status", f"Scheduled workflow #{item['id']} ran: {reply}"))
-                except Exception as exc:
-                    try:
-                        retry_at = self.advanced_store.retry_automation(item["id"])
-                        retry_note = (
-                            f" It will retry at {retry_at.astimezone().strftime('%I:%M %p')}."
-                            if retry_at else " The automation may have been deleted."
-                        )
-                    except Exception as retry_error:
-                        retry_note = f" Retry scheduling also failed: {retry_error}"
-                    self.events.put((
-                        "status",
-                        f"Scheduled workflow #{item['id']} failed: {exc}.{retry_note}",
-                    ))
-        except Exception as exc:
-            self._set_status(f"Automation check failed: {exc}")
-        self.root.after(15000, self._check_automations)
 
     def _check_reminders(self):
         try:
@@ -2821,8 +2706,6 @@ class JarvisDesktop:
 
     def _try_local_command(self, prompt: str) -> bool:
         if self._try_delete_files_command(prompt):
-            return True
-        if self._handle_advanced_command(prompt):
             return True
         if self._handle_brain_check_command(prompt):
             return True
@@ -3518,9 +3401,6 @@ class JarvisDesktop:
                 self.events.put(("delete_files_voice_request", prompt))
                 return
             if self._handle_voice_reminder_command(prompt):
-                return
-            if parse_advanced_command(prompt) is not None:
-                self.events.put(("advanced_voice_request", prompt))
                 return
             if self._handle_memory_command(prompt, from_voice=True):
                 return
@@ -4232,11 +4112,6 @@ class JarvisDesktop:
                         args=(response, self.speech_stop_event),
                         daemon=True,
                     ).start()
-                elif kind == "advanced_voice_request":
-                    self._handle_advanced_command(value)
-                elif kind == "focus_complete":
-                    self._append("JARVIS", f"Focus session complete ({value} minutes). Time for a short break.")
-                    self._set_status("Focus session complete — take a break.")
                 elif kind == "file_search_request":
                     self._try_file_search_command(value)
                 elif kind == "delete_files_voice_request":
