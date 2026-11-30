@@ -62,6 +62,7 @@ _MEMORY_STOP_WORDS = frozenset({
 _MEMORY_TERM_ALIASES = {
     # Common Hindi spellings of English technical terms used in saved memories.
     "विंडोज": "windows",
+    "विंडोज़": "windows",
     "विंडोज़": "windows",
     "प्रोजेक्ट": "project",
     "परियोजना": "project",
