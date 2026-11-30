@@ -30,7 +30,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, ttk
 from offline_speech import (OfflineModelUnavailable, install_offline_model,
                             model_path_for_language, transcribe_offline_vosk)
 from local_ai_manager import (DEFAULT_MODEL, MODEL_CATALOG, installed_models,
@@ -1876,7 +1876,7 @@ class JarvisDesktop:
         self.voice_setup_mic_var = tk.StringVar(value="1. Check Windows microphone access.")
         self.voice_setup_model_var = tk.StringVar(
             value=("2. Wake-word model is installed." if wakeword_model_files_ready(active_wakeword_model_path())
-                   else "2. Install the licensed Jarvis wake-word model.")
+                   else "2. Import your first-party model pair, or use the licensed publisher fallback.")
         )
         self.voice_setup_test_var = tk.StringVar(
             value="3. Test detection: say “Jarvis” three times when prompted."
@@ -1900,7 +1900,12 @@ class JarvisDesktop:
             actions, text="Check microphone", command=self._check_voice_setup_microphone
         )
         self.voice_setup_mic_button.pack(fill="x", pady=5)
-        ttk.Button(actions, text="Set up wake word",
+        ttk.Button(actions, text="Import first-party wake-word model",
+                   command=self._import_first_party_wakeword).pack(fill="x", pady=5)
+        ttk.Button(actions, text="Set up publisher fallback",
+                   command=self._start_voice_setup_model).pack(fill="x", pady=5)
+        # Legacy model download is an explicit fallback, not the first-party model.
+        #
                    command=self._start_voice_setup_model).pack(fill="x", pady=5)
         self.voice_setup_test_button = ttk.Button(
             actions, text="Test wake word — say Jarvis",
@@ -1982,6 +1987,33 @@ class JarvisDesktop:
         threading.Thread(
             target=worker, name="JARVIS-owner-voice-enrollment", daemon=True
         ).start()
+
+    def _import_first_party_wakeword(self):
+        """Import the user's trained ONNX model and its adjacent .onnx.data sidecar."""
+        source = filedialog.askopenfilename(
+            parent=self.voice_setup_window,
+            title="Select jarvis_first_party.onnx (keep its .onnx.data file beside it)",
+            filetypes=[("JARVIS ONNX model", "jarvis_first_party.onnx"), ("ONNX models", "*.onnx")],
+        )
+        if not source:
+            return
+        try:
+            installed = install_first_party_wakeword_model(Path(source))
+        except (OSError, RuntimeError, ValueError) as exc:
+            messagebox.showerror(
+                "First-party wake-word import failed",
+                "Keep jarvis_first_party.onnx and jarvis_first_party.onnx.data in the same folder.\\n\\n"
+                + str(exc),
+                parent=self.voice_setup_window,
+            )
+            self.voice_setup_model_var.set("2. First-party model pair was not installed.")
+            return
+        self.voice_setup_model_var.set(
+            "2. First-party JARVIS model and required .onnx.data sidecar installed and validated."
+        )
+        self.voice_setup_status_var.set("MODEL IMPORTED — " + installed.name)
+        if self.voice_setup_mic_ready:
+            self.voice_setup_test_button.configure(state="normal")
 
     def _start_voice_setup_model(self):
         if wakeword_model_files_ready(active_wakeword_model_path()):
