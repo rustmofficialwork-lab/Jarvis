@@ -79,10 +79,6 @@ class ScreenReaderTests(unittest.TestCase):
         self.assertIn("Browser", prompt)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class ScreenExplanationTests(unittest.TestCase):
     def test_hindi_and_english_followups_are_detected(self):
         for phrase in ("Hindi mein samjhao", "mujhe samajh nahi aaya", "explain this", "Explain in English"):
@@ -99,3 +95,7 @@ class ScreenExplanationTests(unittest.TestCase):
         self.assertIn("English", english)
         self.assertIn("give a small relevant example", hindi)
         self.assertIn("A CPU executes instructions.", english)
+
+
+if __name__ == "__main__":
+    unittest.main()
