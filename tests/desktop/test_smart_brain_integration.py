@@ -164,6 +164,7 @@ class BrainCheckCommandTests(unittest.TestCase):
     def app():
         app = jarvis_desktop.JarvisDesktop.__new__(jarvis_desktop.JarvisDesktop)
         app.history = []
+        app.settings = {"ai_model": "ministral-3:3b"}
         app.shown = []
         app._append = lambda who, text, *rest: app.shown.append((who, text))
         app._set_status = lambda text: app.shown.append(("STATUS", text))
@@ -172,7 +173,7 @@ class BrainCheckCommandTests(unittest.TestCase):
     def test_brain_check_shows_report_and_is_wired_into_local_commands(self):
         app = self.app()
         health = jarvis_desktop.check_local_brain.__globals__["BrainHealth"](
-            True, "qwen3.5:4b", False, (), 8.0, 3.0, None)
+            True, "ministral-3:3b", True, ("ministral-3:3b",), 8.0, 3.0, None)
         with (
             patch.object(jarvis_desktop, "check_local_brain", return_value=health),
             patch.object(jarvis_desktop, "save_chat_history"),
@@ -185,6 +186,7 @@ class BrainCheckCommandTests(unittest.TestCase):
         self.assertIn("Local AI model", app.shown[1][1])
         self.assertNotIn("ollama pull qwen3.5:4b", app.shown[1][1])
         self.assertEqual(app.history[-1]["role"], "assistant")
+        jarvis_desktop.check_local_brain.assert_called_once_with(model="ministral-3:3b")
 
     def test_ordinary_prompts_are_not_intercepted(self):
         app = self.app()
