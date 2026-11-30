@@ -18,10 +18,8 @@ PrivilegesRequired=lowest
 UninstallDisplayIcon={app}\JARVIS.exe
 Compression=lzma2/fast
 SolidCompression=no
-; The bundled offline model makes the compressed installer larger than Windows' single-EXE limit.
-; Keep every slice beside Setup.exe; the release packages them together in one ZIP.
-DiskSpanning=yes
-DiskSliceSize=1900000000
+; Model weights are downloaded only when the user selects one in JARVIS.
+DiskSpanning=no
 WizardStyle=modern
 CloseApplications=yes
 RestartApplications=no
@@ -41,7 +39,7 @@ Name: "{group}\JARVIS Desktop"; Filename: "{app}\JARVIS.exe"
 Name: "{autodesktop}\JARVIS Desktop"; Filename: "{app}\JARVIS.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\setup_offline_ai.ps1"""; Description: "Install and verify JARVIS offline AI model"; Flags: waituntilterminated
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\setup_offline_ai.ps1"""; Description: "Prepare JARVIS local AI runtime (models are optional)"; Flags: waituntilterminated
 Filename: "{app}\JARVIS.exe"; Description: "Launch JARVIS Desktop"; Flags: postinstall nowait skipifsilent
 
 [UninstallRun]
