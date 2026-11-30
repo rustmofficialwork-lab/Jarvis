@@ -71,11 +71,16 @@ def get_focused_text_target(uia_module=None) -> FocusedTextTarget:
             raise RuntimeError("Windows UI Automation is required for safe screen writing.") from exc
     try:
         control = uia_module.GetFocusedControl()
-        hwnd = int(ctypes.windll.user32.GetForegroundWindow() or 0)
+        user32 = ctypes.windll.user32
+        user32.GetForegroundWindow.restype = wintypes.HWND
+        user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+        user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+        hwnd = int(user32.GetForegroundWindow() or 0)
         if not hwnd:
             raise RuntimeError("No foreground application window is active.")
         process_id = wintypes.DWORD()
-        ctypes.windll.user32.GetWindowThreadProcessId(hwnd, ctypes.byref(process_id))
+        if not user32.GetWindowThreadProcessId(hwnd, ctypes.byref(process_id)) or not process_id.value:
+            raise RuntimeError("Windows could not identify the foreground application's process.")
         if int(process_id.value) == __import__("os").getpid():
             raise RuntimeError("Focus a text field in another application before asking JARVIS to type.")
         if not _is_safe_edit_control(control):
@@ -130,7 +135,10 @@ def type_text_into_target(target: FocusedTextTarget, text: str) -> int:
     if not _is_safe_edit_control(control):
         raise RuntimeError("The target is no longer a safe writable text field.")
     try:
-        if not ctypes.windll.user32.SetForegroundWindow(target.foreground_hwnd):
+        user32 = ctypes.windll.user32
+        user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+        user32.SetForegroundWindow.restype = wintypes.BOOL
+        if not user32.SetForegroundWindow(target.foreground_hwnd):
             raise RuntimeError("Windows did not restore the target application to the foreground.")
         if control.SetFocus() is False:
             raise RuntimeError("Windows did not restore focus to the selected text field.")
@@ -149,7 +157,9 @@ def type_text_into_target(target: FocusedTextTarget, text: str) -> int:
         up = _INPUT(type=1, ki=_KEYBDINPUT(0, code_unit, unicode_flag | keyup, 0, 0))
         inputs.extend((down, up))
     array_type = _INPUT * len(inputs)
-    sent = ctypes.windll.user32.SendInput(len(inputs), array_type(*inputs), ctypes.sizeof(_INPUT))
+    user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(_INPUT), ctypes.c_int]
+    user32.SendInput.restype = wintypes.UINT
+    sent = user32.SendInput(len(inputs), array_type(*inputs), ctypes.sizeof(_INPUT))
     if sent != len(inputs):
         raise RuntimeError(
             "Windows accepted only part of the text input. The target app may require a different permission level."
