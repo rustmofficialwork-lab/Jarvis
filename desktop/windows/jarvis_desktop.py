@@ -42,7 +42,7 @@ from reminder_scheduler import (notify_due_reminders, register_reminder_task,
                                 unregister_reminder_task)
 from online_services import (explain_online_failure, handle_online_command, parse_online_command)
 from document_reader import read_document
-from screen_reader import is_screen_read_command, read_active_screen, build_screen_read_prompt
+from screen_reader import (is_screen_read_command, read_active_screen, build_screen_read_prompt,\n                           is_screen_explanation_followup, build_screen_explanation_prompt)
 from updater import check_for_update, download_installer
 from brain_engine import (
     BrainEngine, create_task_plan, diagnose_failure, evaluate_task,
@@ -3455,6 +3455,7 @@ class JarvisDesktop:
             if is_screen_read_command(prompt):
                 try:
                     screen_content = read_active_screen()
+                    self._screen_context = screen_content
                     screen_prompt = build_screen_read_prompt(screen_content)
                     response = self._get_online_reply(screen_prompt)
                 except Exception as exc:
@@ -3473,6 +3474,28 @@ class JarvisDesktop:
                     speak_text_interruptibly(response, self.speech_stop_event)
                 except Exception as exc:
                     self.events.put(("status", f"Screen read complete; speech output unavailable: {exc}"))
+                return
+            screen_context = getattr(self, "_screen_context", None)
+            if screen_context is not None and is_screen_explanation_followup(prompt):
+                try:
+                    explanation_prompt = build_screen_explanation_prompt(screen_context, prompt)
+                    response = self._get_online_reply(explanation_prompt)
+                except Exception as exc:
+                    response = f"Screen explanation failed: {exc}"
+                self.history.extend([
+                    {"role": "user", "content": prompt},
+                    {"role": "assistant", "content": response},
+                ])
+                try:
+                    save_chat_history(self.history)
+                except OSError as exc:
+                    self.events.put(("status", f"Explanation ready; chat history could not be saved: {exc}"))
+                self.events.put(("answer", response))
+                self.events.put(("status", "Explained the last screen reading."))
+                try:
+                    speak_text_interruptibly(response, self.speech_stop_event)
+                except Exception as exc:
+                    self.events.put(("status", f"Explanation ready; speech output unavailable: {exc}"))
                 return
             if self._handle_voice_reminder_command(prompt):
                 return
