@@ -172,6 +172,20 @@ def read_active_screen(uia_module=None) -> ScreenContent:
     return ScreenContent(title, text, visited)
 
 
+def build_screen_history_entries(prompt: str, screen: ScreenContent | None, action: str) -> list[dict]:
+    """Persist only screen metadata; never persist extracted text or its AI explanation."""
+    title = str(screen.window_title if screen is not None else "active window")[:180]
+    action_label = "explained" if action == "explanation" else "read"
+    detail = (
+        f"Screen {action_label}: {title}. Extracted screen text and the generated "
+        "response were kept in the current session and were not saved to chat history."
+    )
+    return [
+        {"role": "user", "content": str(prompt)[:1200]},
+        {"role": "assistant", "content": detail},
+    ]
+
+
 def build_screen_read_prompt(screen: ScreenContent) -> str:
     """Prepare bounded screen text as untrusted evidence for JARVIS's local model."""
     return (
