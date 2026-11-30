@@ -144,7 +144,7 @@ class AppWiringTests(unittest.TestCase):
         with patch.object(jarvis_desktop, "prepare_brain_plan", side_effect=RuntimeError("boom")):
             self.assertIsNone(app._plan_local_brain("hello", []))
 
-    def test_general_chat_uses_only_local_qwen_model_without_cloud_gateway(self):
+    def test_general_chat_uses_selected_local_model_without_cloud_gateway(self):
         import queue
         app = self.app({}, None)
         app.events = queue.Queue()
@@ -156,7 +156,7 @@ class AppWiringTests(unittest.TestCase):
         plan = local.call_args.kwargs["brain_plan"]
         self.assertEqual(plan.profile.kind, "math")
         self.assertTrue(any("= 4" in note for note in plan.grounding))
-        self.assertEqual(jarvis_desktop.LOCAL_AI_MODEL, "qwen3.5:2b")
+        self.assertEqual(jarvis_desktop.selected_model({}), "qwen3.5:4b")
 
 
 class BrainCheckCommandTests(unittest.TestCase):
@@ -172,7 +172,7 @@ class BrainCheckCommandTests(unittest.TestCase):
     def test_brain_check_shows_report_and_is_wired_into_local_commands(self):
         app = self.app()
         health = jarvis_desktop.check_local_brain.__globals__["BrainHealth"](
-            True, "qwen3.5:2b", False, (), 8.0, 3.0, None)
+            True, "qwen3.5:4b", False, (), 8.0, 3.0, None)
         with (
             patch.object(jarvis_desktop, "check_local_brain", return_value=health),
             patch.object(jarvis_desktop, "save_chat_history"),
@@ -183,7 +183,7 @@ class BrainCheckCommandTests(unittest.TestCase):
         self.assertEqual(app.shown[0], ("YOU", "brain check karo"))
         self.assertIn("Local AI model", app.shown[1][1])
         self.assertIn("Local AI model", app.shown[1][1])
-        self.assertNotIn("ollama pull qwen3.5:2b", app.shown[1][1])
+        self.assertNotIn("ollama pull qwen3.5:4b", app.shown[1][1])
         self.assertEqual(app.history[-1]["role"], "assistant")
 
     def test_ordinary_prompts_are_not_intercepted(self):
