@@ -42,7 +42,10 @@ from reminder_scheduler import (notify_due_reminders, register_reminder_task,
                                 unregister_reminder_task)
 from online_services import (explain_online_failure, handle_online_command, parse_online_command)
 from document_reader import read_document
-from screen_reader import (is_screen_read_command, read_active_screen, build_screen_read_prompt,\n                           is_screen_explanation_followup, build_screen_explanation_prompt)
+from screen_reader import (
+    is_screen_read_command, read_active_screen, build_screen_read_prompt,
+    is_screen_explanation_followup, build_screen_explanation_prompt,
+)
 from updater import check_for_update, download_installer
 from brain_engine import (
     BrainEngine, create_task_plan, diagnose_failure, evaluate_task,
