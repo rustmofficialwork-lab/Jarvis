@@ -98,7 +98,7 @@ class ScreenReaderTests(unittest.TestCase):
             "screen padho", screen, "explanation"
         )
         serialized = repr(entries)
-        self.assertIn("Private Browser Tab", serialized)
+        self.assertNotIn("Private Browser Tab", serialized)
         self.assertIn("were not saved to chat history", serialized)
         self.assertNotIn("private page text", serialized)
 
