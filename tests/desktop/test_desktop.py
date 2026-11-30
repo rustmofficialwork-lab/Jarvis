@@ -1,3 +1,4 @@
+import ast
 import importlib.util
 import json
 import unittest
@@ -18,6 +19,33 @@ class InstallerConfigurationTests(unittest.TestCase):
         setup_entry = next(line for line in run_section.splitlines() if "setup_offline_ai.ps1" in line)
         self.assertIn("Flags: waituntilterminated", setup_entry)
         self.assertNotIn("Flags: waituntilterminated check", setup_entry)
+
+
+class ScheduledCallbackIntegrityTests(unittest.TestCase):
+    def test_root_after_callbacks_reference_existing_desktop_methods(self):
+        source = MODULE_PATH.read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        missing = []
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call) or len(node.args) < 2:
+                continue
+            func = node.func
+            if not (
+                isinstance(func, ast.Attribute) and func.attr == "after"
+                and isinstance(func.value, ast.Attribute) and func.value.attr == "root"
+                and isinstance(func.value.value, ast.Name) and func.value.value.id == "self"
+            ):
+                continue
+            callback = node.args[1]
+            for child in ast.walk(callback):
+                if (
+                    isinstance(child, ast.Attribute)
+                    and isinstance(child.value, ast.Name)
+                    and child.value.id == "self"
+                    and not hasattr(jarvis_desktop.JarvisDesktop, child.attr)
+                ):
+                    missing.append(child.attr)
+        self.assertEqual(missing, [])
 
 
 class AdaptiveBrowserPlanningTests(unittest.TestCase):
