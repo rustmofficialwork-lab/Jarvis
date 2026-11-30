@@ -81,3 +81,21 @@ class ScreenReaderTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ScreenExplanationTests(unittest.TestCase):
+    def test_hindi_and_english_followups_are_detected(self):
+        for phrase in ("Hindi mein samjhao", "mujhe samajh nahi aaya", "explain this", "Explain in English"):
+            self.assertTrue(is_screen_explanation_followup(phrase), phrase)
+
+    def test_unrelated_prompt_is_not_a_screen_followup(self):
+        self.assertFalse(is_screen_explanation_followup("Chrome kholo"))
+
+    def test_explanation_prompt_uses_requested_language_and_teaching_style(self):
+        screen = ScreenContent("Browser", "A CPU executes instructions.", 2)
+        hindi = build_screen_explanation_prompt(screen, "Hindi mein samjhao")
+        english = build_screen_explanation_prompt(screen, "Explain this in English")
+        self.assertIn("simple Hindi", hindi)
+        self.assertIn("English", english)
+        self.assertIn("give a small relevant example", hindi)
+        self.assertIn("A CPU executes instructions.", english)
