@@ -1931,8 +1931,14 @@ class ApplicationShutdownTests(unittest.TestCase):
             and node.test.func.value.attr == "stop_event"
             and any(isinstance(child, ast.Break) for child in ast.walk(node))
         ]
-        command_capture = source.index("recognizer = configure_voice_recognizer(sr.Recognizer())")
         wake_confirmation = source.index("announce_wake_activation(self.speech_stop_event)")
+        # A separate no-wake follow-up capture appears earlier in source order,
+        # but only runs after a previous answer has completed. Check the initial
+        # wake-triggered command capture that follows the wake announcement.
+        command_capture = source.index(
+            "recognizer = configure_voice_recognizer(sr.Recognizer())",
+            wake_confirmation,
+        )
         self.assertTrue(statements)
         self.assertLess(wake_confirmation, command_capture)
         lines = source.splitlines()
@@ -1942,7 +1948,8 @@ class ApplicationShutdownTests(unittest.TestCase):
         )
         capture_line = next(
             index for index, line in enumerate(lines)
-            if "recognizer = configure_voice_recognizer(sr.Recognizer())" in line
+            if confirmation_line < index
+            and "recognizer = configure_voice_recognizer(sr.Recognizer())" in line
         )
         stop_guard_lines = [
             index for index, line in enumerate(lines)
