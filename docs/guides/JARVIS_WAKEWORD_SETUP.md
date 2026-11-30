@@ -6,20 +6,30 @@ JARVIS prefers the custom-trained first-party ONNX classifier at `%APPDATA%\\JAR
 
 1. Start JARVIS and grant microphone permission when prompted.
 2. In the voice setup window, choose **Check microphone**.
-3. If the wake-word model is not installed, choose **Set up wake word**. JARVIS opens the model publisher's page. Sign in there if the publisher requests it, review the license, and download the ONNX model.
-4. Leave the downloaded filename unchanged. JARVIS watches the Windows **Downloads** folder, validates the ONNX file, and copies it to the app's wake-word folder automatically.
+3. **Preferred first-party model:** if you have the locally trained `jarvis_first_party.onnx` and its companion `jarvis_first_party.onnx.data`, keep both files in the same folder. From `desktop/windows`, install them with:
+   ```powershell
+   py install_first_party_wakeword.py --model "C:\path\to\jarvis_first_party.onnx" --confirm
+   ```
+   The installer validates and copies both files into `%APPDATA%\JARVISDesktop\wakewords`. Do not separate, rename, or omit the `.onnx.data` file.
+4. If you do not have the first-party pair, use **Set up wake word** for the legacy publisher model. Review the publisher's license and follow its download instructions. The app validates the downloaded model before installing it.
 5. Choose **Test wake word — say Jarvis** and say **"Jarvis"** clearly three times when prompted. The short test runs locally, saves no audio, and setup only finishes after all three detections register (the counter shows `1/3`, `2/3`, then `3/3`).
 6. After setup is completed, JARVIS automatically starts local wake-word listening on the next launch (and immediately after the setup wizard), provided microphone consent is granted and a valid wake-word model is installed. Owner voice enrollment is optional; when a profile exists, it adds a speaker check after wake detection. See [OWNER_VOICE_SETUP.md](OWNER_VOICE_SETUP.md).
 
-Expected model filename:
+For the legacy publisher model, the expected filename is:
 
 `Jarvis_20260313_215039.onnx`
 
-Expected installed path:
+Expected legacy installed path:
 
 `%APPDATA%\JARVISDesktop\wakewords\Jarvis_20260313_215039.onnx`
 
-You do not need to manually create the folder, rename the file, or copy it into the app-data directory. The setup assistant waits up to ten minutes for the download to finish. If your browser saves downloads somewhere other than the standard Downloads folder, move the file there and choose **Set up wake word** again.
+For the first-party model, the installed files are:
+
+`%APPDATA%\JARVISDesktop\wakewords\jarvis_first_party.onnx`
+
+`%APPDATA%\JARVISDesktop\wakewords\jarvis_first_party.onnx.data`
+
+The first-party model takes priority. If either file in that pair is missing or empty, JARVIS reports the incomplete pair and does not silently switch to the legacy model.
 
 ## Internet and offline behavior
 
