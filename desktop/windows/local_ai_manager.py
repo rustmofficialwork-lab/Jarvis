@@ -111,8 +111,12 @@ def verify_model(model: str, opener=None, timeout=180.0) -> str:
     opener = opener or _opener()
     payload = json.dumps({
         "model": model, "stream": False,
+        # Qwen3.5 defaults to reasoning mode. Keep the smoke test focused on
+        # user-visible inference so a small output budget is not spent only
+        # on hidden reasoning tokens.
+        "think": False,
         "messages": [{"role": "user", "content": "Reply with exactly: JARVIS READY"}],
-        "options": {"num_ctx": 1024, "num_predict": 24, "temperature": 0},
+        "options": {"num_ctx": 1024, "num_predict": 64, "temperature": 0},
     }).encode("utf-8")
     request = urllib.request.Request(
         OLLAMA_BASE + "/api/chat", data=payload, method="POST",
