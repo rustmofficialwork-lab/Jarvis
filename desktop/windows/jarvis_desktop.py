@@ -3073,10 +3073,6 @@ class JarvisDesktop:
 
     def _answer_worker(self, prompt: str):
         try:
-            write_text = parse_screen_write_command(prompt)
-            if write_text is not None:
-                self.events.put(("screen_write_request", {"text": write_text}))
-                return
             screen_context = getattr(self, "_screen_context", None)
             screen_context_at = getattr(self, "_screen_context_at", None)
             if is_screen_read_command(prompt):
