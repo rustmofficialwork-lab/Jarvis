@@ -133,6 +133,13 @@ class ScreenExplanationTests(unittest.TestCase):
         self.assertIn("English", english)
         self.assertIn("give a small relevant example", hindi)
         self.assertIn("A CPU executes instructions.", english)
+        mixed = build_screen_explanation_prompt(
+            screen, "Hindi mein samjhao, English word ka matlab bhi batao"
+        )
+        self.assertIn("simple Hindi", mixed)
+        self.assertLessEqual(len(build_screen_read_prompt(
+            ScreenContent("Browser", "x" * 12000, 3)
+        )), 6000)
 
 
 if __name__ == "__main__":
