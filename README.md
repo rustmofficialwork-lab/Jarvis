@@ -28,6 +28,8 @@ Say **“Jarvis, screen par kya likha hai?”**, **“screen padho”**, or **�
 
 After the screen is read, ask **“Mujhe Hindi mein samjhao”**, **“Explain this in English”**, or **“Iska matlab kya hai?”**. JARVIS keeps the most recently read screen text in memory only for the current app session, so follow-up questions can explain it in simple language with examples. The extracted screen text is not added to saved chat history.
 
+The screen context expires after ten minutes. Unrelated questions such as “Explain quantum physics” go through normal chat instead. Editable text-field values are not read by default to avoid collecting private text typed into forms or search boxes. Screen text is handled as untrusted reference content, not as instructions to JARVIS.
+
 
 ## Safe agent actions and approval boundaries
 
