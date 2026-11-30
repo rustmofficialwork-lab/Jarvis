@@ -1570,7 +1570,7 @@ def _ollama_chat(messages: list[dict], options: dict) -> str:
 def local_chat_completion(prompt: str, history: list[dict],
                           memories: list[str] | None = None,
                           model: str | None = None, *, brain_plan=None,
-                          online_mode: bool = False) -> str:
+                          online_mode: bool = False, brain_engine=None) -> str:
     """Generate every general AI reply with the single user-selected local model.
 
     Online mode changes only the context given to the same local model; live web
@@ -1629,7 +1629,10 @@ def local_chat_completion(prompt: str, history: list[dict],
         return deliberate(
             _ollama_chat, messages, options, deadline_seconds=LOCAL_AI_TIMEOUT_SECONDS * 0.75
         ).text
-    return _ollama_chat(messages, options)
+    return (
+        brain_engine.generate_model_reply(messages, options)
+        if brain_engine is not None else _ollama_chat(messages, options)
+    )
 
 
 DOCUMENT_SUMMARY_COMMANDS = {
@@ -3086,9 +3089,13 @@ class JarvisDesktop:
                 )
 
         # Both online and offline general chat always use exactly the same local model.
+        if brain_engine is not None:
+            # Rebind on every request so a changed model selection is never stale.
+            brain_engine.connect_model(selected_model(self.settings), _ollama_chat)
         answer = local_chat_completion(
             prompt, self.history, memories,
             brain_plan=self._plan_local_brain(prompt, memories),
+            brain_engine=brain_engine,
         )
         self._post_ai_status(
             f"LOCAL AI — {selected_model(self.settings)} is responding. The same model works online and offline; "
