@@ -2218,6 +2218,66 @@ class OfflineModelAutoSetupTests(unittest.TestCase):
         offline.assert_called_once_with("captured-audio", "hi-IN")
 
 
+class BilingualOfflineVoiceSelectionTests(unittest.TestCase):
+    def test_hindi_script_hypothesis_wins_over_english_gibberish(self):
+        import threading
+        from unittest.mock import patch
+
+        class WaitTimeoutError(Exception):
+            pass
+
+        class Recognizer:
+            def listen(self, source, timeout, phrase_time_limit):
+                return "captured-audio"
+
+            def recognize_google(self, audio, language):
+                raise AssertionError("Successful offline recognition must stay local.")
+
+        def transcribe(_audio, language):
+            return {
+                "en-IN": "open the pad kholo",
+                "hi-IN": "नोटपैड खोलो",
+            }[language]
+
+        with patch.object(jarvis_desktop, "transcribe_offline_vosk", side_effect=transcribe) as offline:
+            result = jarvis_desktop.listen_for_voice_command(
+                Recognizer(), object(), threading.Event(), "en-IN", WaitTimeoutError
+            )
+
+        self.assertEqual(result, "नोटपैड खोलो")
+        self.assertEqual(
+            [call.args[1] for call in offline.call_args_list],
+            ["en-IN", "hi-IN"],
+        )
+
+    def test_english_hypothesis_remains_preferred_without_hindi_script(self):
+        import threading
+        from unittest.mock import patch
+
+        class WaitTimeoutError(Exception):
+            pass
+
+        class Recognizer:
+            def listen(self, source, timeout, phrase_time_limit):
+                return "captured-audio"
+
+            def recognize_google(self, audio, language):
+                raise AssertionError("Successful offline recognition must stay local.")
+
+        def transcribe(_audio, language):
+            return {
+                "en-IN": "open calculator",
+                "hi-IN": "calculator kholo",
+            }[language]
+
+        with patch.object(jarvis_desktop, "transcribe_offline_vosk", side_effect=transcribe):
+            result = jarvis_desktop.listen_for_voice_command(
+                Recognizer(), object(), threading.Event(), "en-IN", WaitTimeoutError
+            )
+
+        self.assertEqual(result, "open calculator")
+
+
 class OfflineVoiceFallbackTests(unittest.TestCase):
     def test_network_failure_uses_local_vosk_transcription(self):
         from unittest.mock import patch
