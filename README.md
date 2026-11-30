@@ -22,6 +22,10 @@ The HUD includes an animated Three.js reactor overlay. The hologram runs locally
 
 Voice examples include “Jarvis Chrome kholo”, “Google Chrome kholo”, “volume kam kar do”, and “awaaz badhao”. Local desktop actions remain restricted to the fixed allowlist.
 
+### On-demand screen reading
+
+Say **“Jarvis, screen par kya likha hai?”**, **“screen padho”**, or **“read my screen”**. JARVIS reads accessible text from the active Windows application through Windows UI Automation and asks the selected local Ollama model to explain it aloud. Capture is command-triggered only; no screenshot, webcam, or background screen recording is used. Password controls and off-screen controls are skipped. Some apps, games, image-only content, and protected surfaces do not expose accessible text and therefore cannot be read by this first version.
+
 
 ## Safe agent actions and approval boundaries
 
