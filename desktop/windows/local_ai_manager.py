@@ -148,11 +148,17 @@ def remove_retired_models(opener=None, timeout=30.0) -> list[str]:
         )
         try:
             with opener.open(request, timeout=timeout) as response:
-                body = _read_json(response)
-        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError) as exc:
+                raw = response.read(MAX_RESPONSE_BYTES + 1)
+            if len(raw) > MAX_RESPONSE_BYTES:
+                raise RuntimeError("Ollama returned an unexpectedly large delete response.")
+            # Ollama's DELETE /api/delete returns HTTP 200 with an empty body.
+            # Some compatible builds may return a JSON status object instead.
+            if raw.strip():
+                body = json.loads(raw.decode("utf-8"))
+                if isinstance(body, dict) and body.get("error"):
+                    raise RuntimeError(str(body["error"]))
+        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError, ValueError, UnicodeDecodeError) as exc:
             raise RuntimeError("Could not remove retired JARVIS model {}: {}".format(model, exc)) from exc
-        if isinstance(body, dict) and body.get("error"):
-            raise RuntimeError("Could not remove retired JARVIS model {}: {}".format(model, body["error"]))
         removed.append(model)
     remaining = RETIRED_JARVIS_MODELS.intersection(installed_models(opener=opener, timeout=timeout))
     if remaining:
