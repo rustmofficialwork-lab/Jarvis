@@ -97,10 +97,14 @@ class MemoryStoreTests(unittest.TestCase):
         )
 
     def test_memory_retrieval_normalizes_saved_hindi_terms_too(self):
-        self.store.add("User ka प्रोजेक्ट विंडोज़ डेस्कटॉप पर hai", "project")
+        self.store.add("User ka प्रोजेक्ट विंडोज़ डेस्कटॉप par hai", "project")
         self.assertEqual(
             self.store.context(query="Help with my Windows desktop project"),
-            ["User ka प्रोजेक्ट विंडोज़ डेस्कटॉप पर hai"],
+            ["User ka प्रोजेक्ट विंडोज़ डेस्कटॉप par hai"],
+        )
+        self.assertEqual(
+            self.store.context(query="मेरे विंडोज़ डेस्कटॉप प्रोजेक्ट में मदद करो"),
+            ["User ka प्रोजेक्ट विंडोज़ डेस्कटॉप par hai"],
         )
         self.store.clear()
         self.store.add("User works on Windows desktop projects", "project")
