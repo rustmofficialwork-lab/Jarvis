@@ -235,6 +235,11 @@ def capture_foreground_window_image(uia_module=None, foreground=None, redactions
         except Exception:
             hwnd = 0
     user32 = ctypes.windll.user32
+    user32.GetForegroundWindow.restype = wintypes.HWND
+    user32.IsIconic.argtypes = [wintypes.HWND]
+    user32.IsIconic.restype = wintypes.BOOL
+    user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    user32.GetWindowRect.restype = wintypes.BOOL
     if not hwnd:
         hwnd = int(user32.GetForegroundWindow() or 0)
     if not hwnd or user32.IsIconic(hwnd):
