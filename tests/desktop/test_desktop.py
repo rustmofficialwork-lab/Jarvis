@@ -1582,6 +1582,7 @@ class ServiceStatusTests(unittest.TestCase):
         from unittest.mock import patch
 
         app = jarvis_desktop.JarvisDesktop.__new__(jarvis_desktop.JarvisDesktop)
+        app.settings = {}
         with TemporaryDirectory() as temp:
             model_path = Path(temp) / "Jarvis.onnx"
             with (
