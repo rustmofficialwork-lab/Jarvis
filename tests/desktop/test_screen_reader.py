@@ -2,7 +2,7 @@ import unittest
 from types import SimpleNamespace
 
 from screen_reader import (
-    ScreenContent, build_screen_read_prompt, build_screen_explanation_prompt,
+    ScreenContent, build_screen_history_entries, build_screen_read_prompt, build_screen_explanation_prompt,
     is_screen_read_command, is_screen_explanation_followup, read_active_screen,
     screen_context_is_fresh,
 )
@@ -91,6 +91,16 @@ class ScreenReaderTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(RuntimeError, "did not expose readable text"):
             read_active_screen(SimpleNamespace(GetForegroundControl=lambda: root))
+
+    def test_screen_history_saves_metadata_not_extracted_text_or_explanation(self):
+        screen = ScreenContent("Private Browser Tab", "private page text", 4)
+        entries = build_screen_history_entries(
+            "screen padho", screen, "explanation"
+        )
+        serialized = repr(entries)
+        self.assertIn("Private Browser Tab", serialized)
+        self.assertIn("were not saved to chat history", serialized)
+        self.assertNotIn("private page text", serialized)
 
     def test_prompt_marks_screen_text_as_untrusted(self):
         prompt = build_screen_read_prompt(ScreenContent("Browser", "page content", 3))
