@@ -3071,6 +3071,13 @@ class HybridAiTests(unittest.TestCase):
         self.assertFalse(captured["payload"]["stream"])
         self.assertIs(captured["payload"]["think"], False)
         self.assertEqual(captured["payload"]["messages"][-1]["content"], "hello")
+        language_policy = " ".join(
+            message["content"] for message in captured["payload"]["messages"]
+            if message["role"] == "system"
+        )
+        self.assertIn("Hindi (Devanagari or Roman/Hinglish)", language_policy)
+        self.assertIn("Use Hindi in Devanagari", language_policy)
+        self.assertNotIn("Do not generate Hindi in Devanagari", language_policy)
 
     def test_local_ollama_reply_uses_memories_from_brain_plan(self):
         from types import SimpleNamespace
