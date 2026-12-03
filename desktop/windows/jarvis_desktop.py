@@ -111,7 +111,7 @@ def configure_startup_logging(log_path: Path = STARTUP_LOG_FILE):
     return logger
 SYSTEM_PROMPT = (
     'You are J.A.R.V.I.S., a calm, capable personal AI assistant with subtle dry wit. '
-    'Support only Hinglish (Hindi + English in Roman script) and English; default to Hinglish. '
+    'Support Hindi (Devanagari or Roman/Hinglish) and English; default to Hinglish. '
     'Be concise when the reply will be spoken aloud. '
     'Understand the user intent before answering; for multi-step requests, briefly plan the steps, '
     'work through only the tools actually available, and clearly report what is done and what remains. '
@@ -1629,10 +1629,10 @@ def local_chat_completion(prompt: str, history: list[dict],
     if model is not None and model not in MODEL_CATALOG:
         raise ValueError("The configured local model is not supported.")
     language_hint = (
-        "JARVIS supports only two response languages: Hinglish (Hindi + English in Roman script) "
-        "and English. Use Hinglish by default and when the user speaks/writes Hinglish or Hindi. "
-        "Switch to English when the user speaks/writes English or explicitly requests English. "
-        "Do not generate Hindi in Devanagari; keep Hindi words in Roman script."
+        "JARVIS supports Hindi (Devanagari or Roman/Hinglish) and English. Use Hinglish by default "
+        "and when the user speaks/writes Hinglish. Use Hindi in Devanagari when the user speaks/writes "
+        "Hindi or explicitly requests Hindi. Switch to English when the user speaks/writes English "
+        "or explicitly requests English."
     )
     mode_hint = (
         "You are JARVIS running locally on this PC. Internet connectivity does not change which model you are. "
