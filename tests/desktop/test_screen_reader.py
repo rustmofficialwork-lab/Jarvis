@@ -152,9 +152,13 @@ class ScreenReaderTests(unittest.TestCase):
         self.assertIn("were not saved to chat history", serialized)
         self.assertNotIn("private page text", serialized)
 
-    def test_prompt_marks_screen_text_as_untrusted(self):
+    def test_prompt_marks_screen_text_as_untrusted_and_discloses_local_ocr_capture(self):
         prompt = build_screen_read_prompt(ScreenContent("Browser", "page content", 3))
         self.assertIn("untrusted data", prompt)
+        self.assertIn("foreground-window screenshot was processed in memory only", prompt)
+        self.assertIn("was not saved or uploaded", prompt)
+        self.assertIn("no camera feed was captured", prompt)
+        self.assertNotIn("no screenshot or camera feed was captured", prompt)
         self.assertIn("page content", prompt)
         self.assertIn("Browser", prompt)
 
