@@ -204,6 +204,12 @@ def read_active_screen(uia_module=None) -> ScreenContent:
     has_accessible_content = has_text_content_control
     text = accessible_text
     if not has_accessible_content:
+        # The foreground window's Name is useful metadata, not page content.
+        # Keep it in window_title but exclude it from OCR-only screen text.
+        accessible_text = "\n".join(
+            line for line in accessible_text.splitlines()
+            if line.strip().casefold() != title.casefold()
+        )
         if redaction_failed:
             raise RuntimeError(
                 "OCR was skipped because JARVIS could not safely mask an editable or password field."
@@ -377,6 +383,8 @@ def is_screen_explanation_followup(prompt: str) -> bool:
         "explain this", "explain that", "explain it", "explain the screen",
         "what does this mean", "what does that mean",
         "break this down", "simplify this", "translate this",
+        "explain in english", "explain in hindi",
+        "translate in english", "translate in hindi",
     )
     return normalized in exact or normalized.startswith(prefixes)
 
