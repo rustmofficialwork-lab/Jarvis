@@ -2876,16 +2876,16 @@ class HudShortcutWiringTests(unittest.TestCase):
             "callBridge('open_system_tool', 'power_options')",
             "callBridge('close_window')",
             "callBridge('toggle_voice')",
-            "callBridge('send_command', command.trim())",
         ):
             with self.subTest(expression=expression):
                 self.assertIn(expression, runtime)
 
-    def test_settings_action_is_removed_and_command_shortcut_remains(self):
+    def test_settings_and_typed_command_shortcuts_are_removed(self):
         runtime = (DESKTOP_DIR / "jarvis_hud_runtime.js").read_text(encoding="utf-8")
         self.assertNotIn("callBridge('open_settings')", runtime)
-        self.assertIn("} else if (key === 'k') {", runtime)
-        self.assertNotIn("} else if (key === 'k') {    } else if", runtime)
+        self.assertNotIn("} else if (key === 'k') {", runtime)
+        self.assertNotIn("window.prompt('Enter a command for JARVIS:')", runtime)
+        self.assertIn("callBridge('toggle_voice')", runtime)
 
     def test_runtime_adapter_waits_for_bridge_and_refreshes_dashboard(self):
         runtime = (DESKTOP_DIR / "jarvis_hud_runtime.js").read_text(encoding="utf-8")
