@@ -1793,7 +1793,6 @@ class JarvisDesktop:
         self.request_lock = threading.Lock()
         self.offline_model_setup_running = False
         self.status_var = tk.StringVar(value="SYSTEM ONLINE  •  JARVIS READY")
-        self.prompt_var = tk.StringVar()
         self.transcript = [("YOU" if item["role"] == "user" else "JARVIS", item["content"], None) for item in self.history]
         self.root.after(350, self._poll_events)
         self.root.after(1000, self._check_reminders)
@@ -2950,35 +2949,6 @@ class JarvisDesktop:
             self.events.put(("document_ai_error", str(exc)))
         finally:
             self.request_lock.release()
-
-    def send_text(self):
-        prompt = self.prompt_var.get().strip()
-        if not prompt or self.busy:
-            return
-        self.prompt_var.set("")
-        if self._try_open_file_result_command(prompt):
-            return
-        if self._try_file_search_command(prompt):
-            return
-        if self._try_document_command(prompt):
-            return
-        if self._try_local_command(prompt):
-            return
-        if not self.request_lock.acquire(blocking=False):
-            self.prompt_var.set(prompt)
-            self._set_status("JARVIS is already answering; your message is ready to retry.")
-            return
-        # Reset cancellation only when a new request is accepted, not just before TTS.
-        self.speech_stop_event.clear()
-        self._append("YOU", prompt)
-        self.busy = True
-        self._set_status("Thinking…")
-        try:
-            threading.Thread(target=self._answer_worker, args=(prompt,), daemon=True).start()
-        except Exception:
-            self.busy = False
-            self.request_lock.release()
-            raise
 
     def _post_ai_status(self, message: str) -> None:
         """Queue an AI mode update when the desktop event queue is available."""
@@ -4694,13 +4664,6 @@ class JarvisWebBridge:
             return True
         except Exception:
             return False
-
-    def send_command(self, prompt):
-        prompt = str(prompt or "").strip()[:4000]
-        if not prompt:
-            return False
-        return self._dispatch(lambda: (self.app_state["app"].prompt_var.set(prompt),
-                                       self.app_state["app"].send_text()))
 
     def toggle_voice(self):
         app = self.app_state.get("app")
