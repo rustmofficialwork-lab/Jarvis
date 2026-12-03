@@ -207,6 +207,7 @@
     if (key === 'j') {
       event.preventDefault();
       callBridge('toggle_voice');
+    }
   });
 
   function startBridgeRefresh() {
