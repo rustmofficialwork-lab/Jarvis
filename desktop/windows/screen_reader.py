@@ -1,7 +1,8 @@
-"""Read visible text from the active Windows window using UI Automation.
+"""Read visible text from the active Windows window using UI Automation and local OCR.
 
-This is a local, on-demand accessibility-tree reader. It does not capture or upload
-screenshots, inspect the camera, or read password controls.
+This is an on-demand, local-only reader. When accessibility text is unavailable,
+JARVIS may process a foreground-window screenshot in memory for OCR. It never
+uses the camera or uploads screen captures, and it avoids password field content.
 """
 from __future__ import annotations
 
