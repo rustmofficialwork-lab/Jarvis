@@ -3066,7 +3066,7 @@ class HybridAiTests(unittest.TestCase):
 
         self.assertEqual(result, "Offline reply")
         self.assertEqual(captured["url"], "http://127.0.0.1:11435/api/chat")
-        self.assertEqual(captured["payload"]["model"], "qwen3.5:4b")
+        self.assertEqual(captured["payload"]["model"], "qwen3.5:2b")
         self.assertEqual(captured["payload"]["options"]["num_ctx"], 2048)
         self.assertFalse(captured["payload"]["stream"])
         self.assertIs(captured["payload"]["think"], False)
