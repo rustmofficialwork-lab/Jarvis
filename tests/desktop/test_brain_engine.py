@@ -26,11 +26,11 @@ class BrainEngineTests(unittest.TestCase):
             calls.append((messages, options))
             return "JARVIS ready"
 
-        self.engine.connect_model("qwen3.5:4b", local_model)
+        self.engine.connect_model("qwen3.5:2b", local_model)
         self.assertEqual(self.engine.model_connection["status"], "configured")
         reply = self.engine.generate_model_reply([{"role": "user", "content": "hello"}], {"num_ctx": 1024})
         self.assertEqual(reply, "JARVIS ready")
-        self.assertEqual(self.engine.model_connection["model"], "qwen3.5:4b")
+        self.assertEqual(self.engine.model_connection["model"], "qwen3.5:2b")
         self.assertEqual(self.engine.model_connection["status"], "connected")
         self.assertEqual(len(calls), 1)
 
@@ -38,7 +38,7 @@ class BrainEngineTests(unittest.TestCase):
         def broken_model(messages, options):
             raise RuntimeError("Ollama connection refused")
 
-        self.engine.connect_model("qwen3.5:4b", broken_model)
+        self.engine.connect_model("qwen3.5:2b", broken_model)
         with self.assertRaisesRegex(RuntimeError, "connection refused"):
             self.engine.generate_model_reply([], {})
         self.assertEqual(self.engine.model_connection["status"], "disconnected")
@@ -53,7 +53,7 @@ class BrainEngineTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.engine.connect_model("", lambda messages, options: "no")
         with self.assertRaises(ValueError):
-            self.engine.connect_model("qwen3.5:4b", None)
+            self.engine.connect_model("qwen3.5:2b", None)
 
     def test_plan_is_bounded_and_deduplicated(self):
         plan = create_task_plan("Prepare report", ["Collect data", "Write report", "Collect data"])
