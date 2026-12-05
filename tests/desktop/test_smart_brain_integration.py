@@ -156,7 +156,7 @@ class AppWiringTests(unittest.TestCase):
         plan = local.call_args.kwargs["brain_plan"]
         self.assertEqual(plan.profile.kind, "math")
         self.assertTrue(any("= 4" in note for note in plan.grounding))
-        self.assertEqual(jarvis_desktop.selected_model({}), "qwen3.5:4b")
+        self.assertEqual(jarvis_desktop.selected_model({}), "qwen3.5:2b")
 
 
 class BrainCheckCommandTests(unittest.TestCase):
