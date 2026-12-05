@@ -108,7 +108,7 @@ class ModelCatalogueTests(unittest.TestCase):
         self.assertEqual(deleted, ["gemma3:1b", "llama3.2:3b", "qwen3.5:4b", "qwen3:4b"])
 
     def test_remove_retired_models_does_not_touch_unrelated_models(self):
-        body = json.dumps({"models": [{"name": "qwen3.5:4b"}, {"name": "my-own-model:latest"}]}).encode()
+        body = json.dumps({"models": [{"name": "qwen3.5:2b"}, {"name": "my-own-model:latest"}]}).encode()
         opener = FakeOpener([FakeResponse(body), FakeResponse(body)])
         self.assertEqual(manager.remove_retired_models(opener=opener), [])
         self.assertTrue(all(request.get_method() != "DELETE" for request, _timeout in opener.requests))
