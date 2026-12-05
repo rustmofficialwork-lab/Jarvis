@@ -58,7 +58,7 @@ you to skip deep think.
 
 ## Honest limits
 
-- A 4B model is still a 4B model. This layer reduces slips; it does not turn it into a frontier model.
+- A 2B model is still a compact model. This layer reduces slips; it does not turn it into a frontier model.
 - Deep-think triples local latency on a CPU-only laptop. Simple chat always uses exactly one call.
 - General chat has no cloud-provider fallback. If the selected local model is unavailable, JARVIS reports the local runtime problem instead of switching models.
 - Nothing here trains or fine-tunes a model, and nothing is uploaded anywhere.
