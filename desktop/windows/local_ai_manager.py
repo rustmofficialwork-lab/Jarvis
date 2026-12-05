@@ -6,15 +6,15 @@ import urllib.error
 import urllib.request
 
 OLLAMA_BASE = "http://127.0.0.1:11435"
-DEFAULT_MODEL = "qwen3.5:4b"
+DEFAULT_MODEL = "qwen3.5:2b"
 
 # Keep this allowlist aligned with the official Ollama library tags. Sizes are
 # approximate download sizes; actual RAM use also includes the runtime and context.
 MODEL_CATALOG = {
-    "qwen3.5:4b": {
-        "name": "Qwen 3.5 4B",
-        "size": "about 3.3–4.0 GB",
-        "description": "Recommended all-round model for reasoning, multilingual chat and everyday JARVIS tasks.",
+    "qwen3.5:2b": {
+        "name": "Qwen 3.5 2B",
+        "size": "about 2.7–3.1 GB",
+        "description": "Recommended lightweight default for multilingual chat, reasoning and everyday JARVIS tasks.",
         "recommended": True,
     },
     "gemma4:e2b": {
@@ -35,7 +35,7 @@ MAX_RESPONSE_BYTES = 2_000_000
 # Exact tags used by previous JARVIS releases. Cleanup is opt-in and never
 # deletes arbitrary user-installed Ollama models.
 RETIRED_JARVIS_MODELS = frozenset({
-    "qwen3.5:2b",
+    "qwen3.5:4b",
     "qwen3:4b",
     "llama3.2:3b",
     "gemma3:1b",
