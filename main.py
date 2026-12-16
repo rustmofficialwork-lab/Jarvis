@@ -157,7 +157,7 @@ def synthesize_kokoro_wav(engine_tuple, text: str, out_wav: str) -> float:
         return 0.0
     voice = str(load_config().get("kokoro_voice", "am_michael")).strip() or "am_michael"
     mode, eng = engine_tuple if isinstance(engine_tuple, tuple) else ("sapi", None)
-    has_devanagari = bool(re.search(r"[\\u0900-\\u097F]", clean_txt))
+    has_devanagari = bool(re.search(r"[\u0900-\u097F]", clean_txt))
 
     try:
         if not has_devanagari and mode == "onnx" and eng is not None:
