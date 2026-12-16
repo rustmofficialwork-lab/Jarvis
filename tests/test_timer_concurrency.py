@@ -59,7 +59,7 @@ class TimerConcurrencyTests(unittest.TestCase):
                     "apps": {"valid": {"count": 2}, "bad": "not-an-object"},
                     "workflows": {"good": "open browser", "bad": {"steps": []}},
                 }, handle)
-            namespace = {"os": os, "json": json, "HABITS_PATH": path}
+            namespace = {"os": os, "json": json, "math": math, "HABITS_PATH": path}
             exec(compile(module, str(ROOT / "brain.py"), "exec"), namespace)
             result = namespace["_load_habits"]()
             self.assertEqual(result["paths"], {})
