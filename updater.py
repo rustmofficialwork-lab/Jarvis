@@ -13,6 +13,62 @@ VER_FILE = os.path.join(BASE_DIR, "version.json")
 def _parse_ver(v: str):
     return tuple(int(x) for x in v.strip().lstrip("v").split(".") if x.isdigit())
 
+
+def _safe_update_target(fname: str) -> str:
+    """Resolve a manifest path and reject absolute paths or traversal."""
+    if not isinstance(fname, str) or not fname.strip() or "\\x00" in fname:
+        raise ValueError("Invalid update path.")
+    normalized = fname.replace("\\\\", "/")
+    parts = normalized.split("/")
+    if (
+        normalized.startswith("/")
+        or ":" in parts[0]
+        or any(part in ("", ".", "..") for part in parts)
+    ):
+        raise ValueError(f"Unsafe update path: {fname}")
+    target = os.path.abspath(os.path.join(BASE_DIR, *parts))
+    if os.path.commonpath((os.path.abspath(BASE_DIR), target)) != os.path.abspath(BASE_DIR):
+        raise ValueError(f"Unsafe update path: {fname}")
+    return target
+
+
+def _stage_update_file(url: str, destination: str) -> None:
+    os.makedirs(os.path.dirname(destination), exist_ok=True)
+    request = urllib.request.Request(url, headers={"User-Agent": "Jarvis-Updater"})
+    with urllib.request.urlopen(request, timeout=15) as response, open(destination, "wb") as output:
+        shutil.copyfileobj(response, output)
+    if not os.path.isfile(destination) or os.path.getsize(destination) == 0:
+        raise RuntimeError(f"Downloaded update file is empty: {os.path.basename(destination)}")
+
+
+def _apply_staged_update(tmp_dir: str, files_to_update: list[str]) -> None:
+    download_root = os.path.join(tmp_dir, "download")
+    backup_root = os.path.join(tmp_dir, "backup")
+    replaced = []
+    try:
+        for fname in files_to_update:
+            target = _safe_update_target(fname)
+            source = os.path.join(download_root, *fname.split("/"))
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            backup = None
+            if os.path.exists(target):
+                backup = os.path.join(backup_root, *fname.split("/"))
+                os.makedirs(os.path.dirname(backup), exist_ok=True)
+                shutil.copy2(target, backup)
+            os.replace(source, target)
+            replaced.append((target, backup))
+    except Exception:
+        for target, backup in reversed(replaced):
+            try:
+                if backup and os.path.isfile(backup):
+                    os.replace(backup, target)
+                elif os.path.exists(target):
+                    os.remove(target)
+            except OSError:
+                pass
+        raise
+
+
 def check_and_apply_update() -> str:
     if not os.path.exists(VER_FILE):
         return "Version file nahi mili."
@@ -36,23 +92,34 @@ def check_and_apply_update() -> str:
     if _parse_ver(remote_ver) <= _parse_ver(local_ver):
         return f"Jarvis pehle se latest version {local_ver} par hai."
 
-    files_to_update = remote_cfg.get("files", ["brain.py", "main.py", "toggle_jarvis.pyw", "updater.py", "version.json"])
-    tmp_dir = tempfile.mkdtemp(prefix="jarvis_upd_")
-
+    files_to_update = remote_cfg.get("files", ["brain.py", "main.py", "local_llm.py", "updater.py", "version.json"])
+    if not isinstance(files_to_update, list) or not files_to_update or any(not isinstance(name, str) for name in files_to_update):
+        return "Update manifest invalid."
+    if len(set(files_to_update)) != len(files_to_update) or "version.json" not in files_to_update:
+        return "Update manifest invalid."
     try:
         for fname in files_to_update:
-            url = f"{raw_base}/{fname}"
-            dst = os.path.join(tmp_dir, fname)
-            urllib.request.urlretrieve(url, dst)
-            if fname.endswith(".py") or fname.endswith(".pyw"):
-                py_compile.compile(dst, doraise=True)
+            _safe_update_target(fname)
+    except (TypeError, ValueError, OSError):
+        return "Update manifest contains an unsafe file path."
 
+    tmp_dir = tempfile.mkdtemp(prefix="jarvis_upd_", dir=BASE_DIR)
+
+    try:
+        download_root = os.path.join(tmp_dir, "download")
         for fname in files_to_update:
-            src = os.path.join(tmp_dir, fname)
-            target = os.path.join(BASE_DIR, fname)
-            if os.path.exists(target):
-                shutil.copy2(target, target + ".old")
-            shutil.copy2(src, target)
+            dst = os.path.join(download_root, *fname.split("/"))
+            _stage_update_file(f"{raw_base}/{fname}", dst)
+            if fname.endswith((".py", ".pyw")):
+                py_compile.compile(dst, doraise=True, cfile=dst + ".pyc")
+
+        staged_version = os.path.join(download_root, "version.json")
+        with open(staged_version, "r", encoding="utf-8") as handle:
+            staged_cfg = json.load(handle)
+        if _parse_ver(staged_cfg.get("version", "")) != _parse_ver(remote_ver):
+            raise RuntimeError("Downloaded version manifest does not match the update.")
+
+        _apply_staged_update(tmp_dir, files_to_update)
 
         pyw = os.path.join(BASE_DIR, ".venv", "Scripts", "pythonw.exe")
         if not os.path.isfile(pyw):
