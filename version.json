@@ -8,7 +8,6 @@
         "local_llm.py",
         "ensure_models.py",
         "Start_Jarvis.bat",
-        "setup.bat",
         "toggle_jarvis.pyw",
         "toggle_jarvis.vbs",
         "updater.py",
