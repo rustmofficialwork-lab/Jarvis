@@ -3,6 +3,7 @@ import os
 import re
 import glob
 import json
+import math
 import time
 import ctypes
 import shutil
@@ -396,8 +397,20 @@ def _load_persisted_timers() -> list[dict]:
             with open(TIMERS_PATH, "r", encoding="utf-8-sig") as f:
                 data = json.load(f)
             if isinstance(data, list):
-                return [t for t in data if isinstance(t, dict) and "end_ts" in t]
-    except Exception:
+                valid = []
+                for item in data:
+                    if not isinstance(item, dict) or "end_ts" not in item:
+                        continue
+                    try:
+                        end_ts = float(item["end_ts"])
+                    except (TypeError, ValueError, OverflowError):
+                        continue
+                    if not math.isfinite(end_ts):
+                        continue
+                    label = str(item.get("label", "Timer")).strip()[:120] or "Timer"
+                    valid.append({"end_ts": end_ts, "label": label})
+                return valid
+    except (OSError, json.JSONDecodeError, TypeError, ValueError):
         pass
     return []
 
