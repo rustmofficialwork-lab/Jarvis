@@ -2133,21 +2133,28 @@ def stream_gemma_sentences(user_text: str):
     try:
         yield from _consume_stream(token_iter)
     except Exception as e:
-        if backend_used.startswith("gemini") and ensure_ollama_running(3.0):
+        # Retry on the local model only before any answer text has escaped.
+        # Mixing a partial Gemini answer with a fresh local answer can repeat
+        # or contradict information already spoken to the user.
+        has_partial_output = bool(emitted_sentences or buf.strip() or raw_buf.strip())
+        if backend_used.startswith("gemini") and not has_partial_output and ensure_ollama_running(3.0):
             backend_used = f"local-llama.cpp:{local_model}"
             try:
                 yield from _consume_stream(_stream_ollama_tokens(local_model, system_prompt, history_snapshot, clean_user))
             except Exception as e2:
                 e = e2
-        if not emitted_sentences and not buf.strip():
+                has_partial_output = bool(emitted_sentences or buf.strip() or raw_buf.strip())
+        if not has_partial_output and not emitted_sentences and not buf.strip():
             try:
                 with open(os.path.join(BASE_DIR, "jarvis.log"), "a", encoding="utf-8") as lf:
-                    lf.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] LLM ERROR ({backend_used}): {e}\n")
+                    lf.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] LLM ERROR ({backend_used}): {e}\\n")
             except Exception:
                 pass
             fallback = "Local model could not respond right now."
             emitted_sentences.append(fallback)
             yield fallback
+        elif has_partial_output:
+            pending_confirm = (pending_confirm + " I couldn't complete that response.").strip()
 
     if raw_buf:
         buf += re.sub(r"<think>[\s\S]*?</think>", "", raw_buf, flags=re.I)
