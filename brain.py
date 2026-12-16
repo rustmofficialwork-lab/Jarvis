@@ -2263,13 +2263,12 @@ def _v2_is_explanatory_request(raw_text: str) -> bool:
     if not text:
         return False
     patterns = (
-        r"^(?:how|why|what)\\b",
-        r"\\b(?:explain|tell me how|show me how|teach me|guide me)\\b",
-        r"\\b(?:kaise|kyun|kyu|kya hota|kya hai|kaise karte|kaise kare)\\b",
-        r"\\b(?:steps to|instructions for)\\b",
+        r"^(?:how|why|what)\b",
+        r"\b(?:explain|tell me how|show me how|teach me|guide me)\b",
+        r"\b(?:kaise|kyun|kyu|kya hota|kya hai|kaise karte|kaise kare)\b",
+        r"\b(?:steps to|instructions for)\b",
     )
     return any(re.search(pattern, text) for pattern in patterns)
-
 
 def _v2_route(raw_text: str):
     if not raw_text or not isinstance(raw_text, str):
