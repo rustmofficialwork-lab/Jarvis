@@ -43,15 +43,15 @@ class DesktopAutomationSafetyTests(unittest.TestCase):
             and node.func.id == "dictate_text_into_active_window"
         ]
         self.assertEqual(len(typed_calls), 1)
-        self.assertFalse(
-            any(
-                isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Name)
-                and node.func.id == "dictate_text_into_active_window"
-                for statement in fn.body[fn.body.index(success_branch) + 1:]
-                for node in ast.walk(statement)
-            ),
-            "Typing must not fall through when the requested UI element is not found",
+        all_type_calls = [
+            node for node in ast.walk(fn)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "dictate_text_into_active_window"
+        ]
+        self.assertEqual(
+            len(all_type_calls), len(typed_calls),
+            "Typing must only occur inside the successful target-match branch",
         )
 
     def test_launcher_fallback_uses_startfile_not_shell(self):
