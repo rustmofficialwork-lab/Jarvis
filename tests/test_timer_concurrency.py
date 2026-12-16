@@ -1,5 +1,6 @@
 import ast
 import json
+import math
 import os
 import tempfile
 import threading
@@ -19,6 +20,29 @@ MODULE = ast.Module(body=FUNCTIONS, type_ignores=[])
 
 
 class TimerConcurrencyTests(unittest.TestCase):
+
+    def test_corrupt_timer_records_are_ignored(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, "timers.json")
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump([
+                    {"end_ts": "not-a-time", "label": "bad"},
+                    {"end_ts": float("inf"), "label": "infinite"},
+                    {"end_ts": 1234, "label": " " + ("x" * 200) + " "},
+                    None,
+                ], handle)
+            namespace = {
+                "json": json,
+                "math": math,
+                "os": os,
+                "TIMERS_PATH": path,
+            }
+            exec(compile(MODULE, str(ROOT / "brain.py"), "exec"), namespace)
+            timers = namespace["_load_persisted_timers"]()
+            self.assertEqual(len(timers), 1)
+            self.assertEqual(timers[0]["end_ts"], 1234.0)
+            self.assertEqual(len(timers[0]["label"]), 120)
+
     def test_concurrent_timer_additions_are_not_lost(self):
         with tempfile.TemporaryDirectory() as root:
             path = os.path.join(root, "timers.json")
@@ -32,6 +56,7 @@ class TimerConcurrencyTests(unittest.TestCase):
 
             namespace = {
                 "json": json,
+                "math": math,
                 "os": os,
                 "time": time,
                 "threading": threading,
