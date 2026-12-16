@@ -1,6 +1,12 @@
 {
-  "version": "1.0.0",
-  "repo": "rustmofficialwork-lab/Jarvis",
-  "branch": "main",
-  "files": ["brain.py", "main.py", "toggle_jarvis.pyw", "updater.py", "version.json"]
+    "version":  "1.0.1",
+    "repo":  "rustmofficialwork-lab/Jarvis",
+    "branch":  "main",
+    "files":  [
+                  "brain.py",
+                  "main.py",
+                  "toggle_jarvis.pyw",
+                  "updater.py",
+                  "version.json"
+              ]
 }

@@ -11,4 +11,5 @@ config.json
 models/
 dist/
 build/
-*.spec
+*.speclast_heard.txt
+*.old
