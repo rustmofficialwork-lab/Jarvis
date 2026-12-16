@@ -291,19 +291,27 @@ class BrainWorker(QThread):
             play_zero_delay_chime()
             log_heard_event(self.user_text, "[LLM_STREAM]")
             spoke_any = False
-            for sentence in stream_gemma_sentences(cleaned):
-                if self.abort_speech_event.is_set():
-                    break
-                if not spoke_any:
-                    stop_zero_delay_chime()
-                    self.state_change.emit("speaking", self.turn_id)
-                    spoke_any = True
-                speak_kokoro_offline(
-                    self.kokoro_engine,
-                    sentence,
-                    self.phrase_cache_dir,
-                    self.abort_speech_event
-                )
+            sentence_stream = stream_gemma_sentences(cleaned)
+            try:
+                for sentence in sentence_stream:
+                    if self.abort_speech_event.is_set():
+                        break
+                    if not spoke_any:
+                        stop_zero_delay_chime()
+                        self.state_change.emit("speaking", self.turn_id)
+                        spoke_any = True
+                    speak_kokoro_offline(
+                        self.kokoro_engine,
+                        sentence,
+                        self.phrase_cache_dir,
+                        self.abort_speech_event
+                    )
+            finally:
+                # Closing the generator releases the local model's streaming lock
+                # immediately when the user interrupts the current response.
+                close_stream = getattr(sentence_stream, "close", None)
+                if callable(close_stream):
+                    close_stream()
             self.finished.emit(online_now, spoke_any and (not self.abort_speech_event.is_set()), self.turn_id)
         except Exception as e:
             log_err(f"BrainWorker error: {e}")
