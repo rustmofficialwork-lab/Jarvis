@@ -1,5 +1,6 @@
 import local_llm
 import os
+import sys
 import re
 import glob
 import json
@@ -22,7 +23,11 @@ try:
 except Exception:
     psutil = None
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+if getattr(sys, "frozen", False):
+    BASE_DIR = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "JARVIS")
+    os.makedirs(BASE_DIR, exist_ok=True)
+else:
+    BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(BASE_DIR, "config.json")
 MEMORY_PATH = os.path.join(BASE_DIR, "memory.json")
 TIMERS_PATH = os.path.join(BASE_DIR, "timers.json")
