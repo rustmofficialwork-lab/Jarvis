@@ -1,12 +1,17 @@
 {
-    "version":  "1.0.3",
-    "repo":  "rustmofficialwork-lab/Jarvis",
-    "branch":  "main",
-    "files":  [
-                  "brain.py",
-                  "main.py",
-                  "toggle_jarvis.pyw",
-                  "updater.py",
-                  "version.json"
-              ]
+    "version": "1.0.4",
+    "repo": "rustmofficialwork-lab/Jarvis",
+    "branch": "main",
+    "files": [
+        "brain.py",
+        "main.py",
+        "local_llm.py",
+        "ensure_models.py",
+        "Start_Jarvis.bat",
+        "setup.bat",
+        "toggle_jarvis.pyw",
+        "toggle_jarvis.vbs",
+        "updater.py",
+        "version.json"
+    ]
 }
