@@ -1729,6 +1729,13 @@ def try_instant_reflex(user_text: str, online: bool = True) -> dict | None:
     single = _try_single_reflex(raw, is_chained_step=False)
     if single is not None:
         return {"reply": single}
+
+    # The advanced v2 router was previously only reached through ask_gemma(),
+    # while the live microphone path calls stream_gemma_sentences() directly.
+    # Route unmatched voice commands here so both paths share the same handler.
+    advanced = _v2_route(raw)
+    if advanced is not None:
+        return {"reply": advanced}
     return None
 
 
