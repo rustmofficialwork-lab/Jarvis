@@ -1,0 +1,50 @@
+import ast
+import threading
+import time
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+TREE = ast.parse((ROOT / "local_llm.py").read_text(encoding="utf-8"))
+FUNCTION = next(
+    node for node in TREE.body
+    if isinstance(node, ast.FunctionDef) and node.name == "chat"
+)
+MODULE = ast.Module(body=[FUNCTION], type_ignores=[])
+
+
+class FakeModel:
+    def __init__(self):
+        self.active = 0
+        self.max_active = 0
+        self.guard = threading.Lock()
+
+    def create_chat_completion(self, **kwargs):
+        with self.guard:
+            self.active += 1
+            self.max_active = max(self.max_active, self.active)
+        time.sleep(0.04)
+        with self.guard:
+            self.active -= 1
+        return {"choices": [{"message": {"content": "ok"}}]}
+
+
+class LocalLLMConcurrencyTests(unittest.TestCase):
+    def test_non_streaming_completions_are_serialized(self):
+        lock = threading.RLock()
+        model = FakeModel()
+        namespace = {"get_llm": lambda: model, "_llm_lock": lock}
+        exec(compile(MODULE, str(ROOT / "local_llm.py"), "exec"), namespace)
+        chat = namespace["chat"]
+        threads = [threading.Thread(target=chat) for _ in range(4)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=2)
+        self.assertTrue(all(not thread.is_alive() for thread in threads))
+        self.assertEqual(model.max_active, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
