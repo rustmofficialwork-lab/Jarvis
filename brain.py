@@ -1790,30 +1790,30 @@ def _llm_action_authorized(action_type: str, payload: str, user_text: str) -> bo
     """Only execute model-proposed actions that are clearly requested by the user."""
     text = (user_text or "").casefold()
     patterns = {
-        "TIMER": r"\\b(timer|remind|reminder|alarm|yaad\\s+dila|yaad\\s+rakhna)\\b",
-        "OPEN": r"\\b(open|launch|start|kholo|kholna|khol\\s+do)\\b",
-        "CLOSE": r"\\b(close|quit|exit|band\\s+karo|band\\s+kar\\s+do)\\b",
-        "SEARCH": r"\\b(search|google|dhundo|khojo|search\\s+for)\\b",
-        "YOUTUBE": r"\\b(play|bajao|chalao|sunao|lagao)\\b",
-        "FIND": r"\\b(find|locate|dhundo|file|folder)\\b",
-        "TYPE": r"\\b(type|write|likho|likh\\s+do|dictate|paste)\\b",
-        "CLICK": r"\\b(click|press|tap|select|choose|dabao)\\b",
-        "REMEMBER": r"\\b(remember|save|yaad\\s+rakh|yaad\\s+kar)\\b",
+        "TIMER": r"\b(timer|remind|reminder|alarm|yaad\s+dila|yaad\s+rakhna)\b",
+        "OPEN": r"\b(open|launch|start|kholo|kholna|khol\s+do)\b",
+        "CLOSE": r"\b(close|quit|exit|band\s+karo|band\s+kar\s+do)\b",
+        "SEARCH": r"\b(search|google|dhundo|khojo|search\s+for)\b",
+        "YOUTUBE": r"\b(play|bajao|chalao|sunao|lagao)\b",
+        "FIND": r"\b(find|locate|dhundo|file|folder)\b",
+        "TYPE": r"\b(type|write|likho|likh\s+do|dictate|paste)\b",
+        "CLICK": r"\b(click|press|tap|select|choose|dabao)\b",
+        "REMEMBER": r"\b(remember|save|yaad\s+rakh|yaad\s+kar)\b",
     }
     if action_type == "SYS":
         sys_patterns = {
             "vol_up": r"(volume|awaz|sound).*(up|increase|badhao)|(up|badhao).*(volume|awaz)",
             "vol_down": r"(volume|awaz|sound).*(down|decrease|kam)|(down|kam).*(volume|awaz)",
-            "mute": r"\\b(mute|unmute|silent)\\b",
-            "play_pause": r"\\b(play|pause|resume|roko)\\b",
-            "next": r"\\b(next|agla)\\b",
-            "prev": r"\\b(previous|pichhla|pichla)\\b",
-            "screenshot": r"\\b(screenshot|screen\\s*shot)\\b",
-            "minimize": r"\\b(minimize|minimise)\\b",
-            "lock": r"\\b(lock|secure)\\b",
-            "new_tab": r"\\b(new|naya)\\s+tab\\b",
-            "close_tab": r"\\b(close|band)\\s+tab\\b",
-            "scroll_down": r"\\b(scroll|neeche)\\b",
+            "mute": r"\b(mute|unmute|silent)\b",
+            "play_pause": r"\b(play|pause|resume|roko)\b",
+            "next": r"\b(next|agla)\b",
+            "prev": r"\b(previous|pichhla|pichla)\b",
+            "screenshot": r"\b(screenshot|screen\s*shot)\b",
+            "minimize": r"\b(minimize|minimise)\b",
+            "lock": r"\b(lock|secure)\b",
+            "new_tab": r"\b(new|naya)\s+tab\b",
+            "close_tab": r"\b(close|band)\s+tab\b",
+            "scroll_down": r"\b(scroll|neeche)\b",
         }
         pattern = sys_patterns.get(payload.strip().casefold())
         return bool(pattern and re.search(pattern, text))
@@ -2068,7 +2068,7 @@ def stream_gemma_sentences(user_text: str):
         buf += re.sub(r"<think>[\s\S]*?</think>", "", raw_buf, flags=re.I)
 
     if not action_checked and buf.strip():
-        buf, pending_confirm = _execute_llm_action_tags(buf)
+        buf, pending_confirm = _execute_llm_action_tags(buf, clean_user)
 
     tail = clean_for_speech(buf)
     if tail and len(tail) >= 2:
