@@ -395,7 +395,13 @@ class JarvisOrb(QWidget):
                 pass
 
         self.kokoro_engine = init_kokoro_engine()
-        self.whisper_model = WhisperModel("tiny", device="cpu", compute_type="int8", cpu_threads=4)
+        self.whisper_model = None
+        self.asr_error = ""
+        try:
+            self.whisper_model = WhisperModel("tiny", device="cpu", compute_type="int8", cpu_threads=4)
+        except Exception as e:
+            self.asr_error = str(e)
+            log_err(f"Whisper initialization failed; voice transcription unavailable: {e}")
         self.oww_model = None
         try:
             from openwakeword.model import Model as OwwModel
@@ -434,7 +440,7 @@ class JarvisOrb(QWidget):
         self.audio_level = lvl
 
     def _on_wake_word(self):
-        if self.state == "idle" and not self.is_recording:
+        if self.whisper_model is not None and self.state == "idle" and not self.is_recording:
             self.start_listening(use_pre_buffer=True)
 
     def _on_barge_in(self):
@@ -444,6 +450,10 @@ class JarvisOrb(QWidget):
             self.start_listening(use_pre_buffer=True)
 
     def start_listening(self, use_pre_buffer: bool = True):
+        if self.whisper_model is None:
+            self.state = "idle"
+            log_err("Listening request ignored: Whisper speech recognition is unavailable.")
+            return
         self.turn_id += 1
         self.abort_speech_event.set()
         stop_zero_delay_chime()
@@ -469,6 +479,9 @@ class JarvisOrb(QWidget):
             self.recording_done_sig.emit("", tid)
             return
         try:
+            if self.whisper_model is None:
+                self.recording_done_sig.emit("", tid)
+                return
             raw_i16 = np.concatenate(chunks)
             audio_f32 = raw_i16.astype(np.float32) / 32768.0
             audio_16k = clean_and_level_mic(resample_to_16k(audio_f32, src_sr))
@@ -594,7 +607,8 @@ class JarvisOrb(QWidget):
                     self.alert_worker.start()
 
         mic_status = "Mic ready" if self.mic_available else "Mic unavailable; retrying"
-        tip = f"Jarvis • {self.state.capitalize()} ({'Online' if self.online_mode else 'Offline'}) • {mic_status}"
+        speech_status = "Speech recognition ready" if self.whisper_model is not None else "Speech recognition unavailable"
+        tip = f"Jarvis • {self.state.capitalize()} ({'Online' if self.online_mode else 'Offline'}) • {mic_status} • {speech_status}"
         if self.toolTip() != tip:
             self.setToolTip(tip)
         self.update()
