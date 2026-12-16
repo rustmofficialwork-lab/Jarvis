@@ -8,7 +8,6 @@ memory.json
 timers.json
 habits.json
 config.json
-models/
 dist/
 build/
 *.speclast_heard.txt
