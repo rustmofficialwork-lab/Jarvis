@@ -920,10 +920,8 @@ def ui_automate_element(action: str, target_name: str, text_to_type: str = "", p
     except Exception:
         pass
 
-    if is_type_action and text_to_type:
-        dictate_text_into_active_window(text_to_type, focus_delay=0.0, press_enter=press_enter)
-        return f"Typed {text_to_type}."
-    return f"Could not find {target_name} on screen."
+    # Never type into whichever window happens to be focused when target matching fails.
+    return f"Could not find {target_name} on screen; nothing was typed."
 
 
 def find_and_open_local_item(
@@ -1070,8 +1068,14 @@ def _launch_executable_safe(candidates: list[str], fallback_cmd: str | None = No
                 return True
     if fallback_cmd:
         try:
-            subprocess.Popen(fallback_cmd, shell=True, creationflags=subprocess.CREATE_NO_WINDOW)
-            return True
+            # Callers pass a fixed "start <target>" fallback. Delegate only that
+            # target to Windows shell resolution; never execute a command string.
+            target = fallback_cmd.strip()
+            if target.lower().startswith("start "):
+                target = target[6:].strip().strip('"')
+            if target:
+                os.startfile(target)
+                return True
         except Exception:
             pass
     return False
