@@ -1,0 +1,80 @@
+name: JARVIS standalone Windows app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "main.py"
+      - "brain.py"
+      - "local_llm.py"
+      - "ensure_models.py"
+      - "requirements.txt"
+      - "version.json"
+      - ".github/workflows/portable.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build-standalone:
+    runs-on: windows-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout JARVIS
+        uses: actions/checkout@v4
+        with:
+          lfs: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install JARVIS dependencies
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          python -m pip install --upgrade pip
+          python -m pip install --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu -r requirements.txt
+          python -m pip install pyinstaller==6.19.0
+
+      - name: Download all offline models
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          python ensure_models.py
+          python -c "from faster_whisper.utils import download_model; download_model('tiny', output_dir='models/whisper-tiny')"
+          python -c "from openwakeword.utils import download_models; download_models(models=['hey_jarvis'])"
+          if (-not (Test-Path 'models\kokoro-v1.0.onnx')) { throw 'Kokoro ONNX model is missing.' }
+          if (-not (Test-Path 'models\voices-v1.0.bin')) { throw 'Kokoro voices file is missing.' }
+          if (-not (Test-Path 'models\whisper-tiny\model.bin')) { throw 'Whisper Tiny model is missing.' }
+          if (-not (Test-Path 'models\qwen2.5-1.5b-instruct.gguf')) { throw 'Qwen GGUF model is missing.' }
+
+      - name: Build single-file JARVIS executable
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          pyinstaller --noconfirm --clean --onefile --windowed --name JARVIS --add-data "models;models" --add-data "voice_cues;voice_cues" --collect-all PyQt6 --collect-all faster_whisper --collect-all ctranslate2 --collect-all onnxruntime --collect-all kokoro_onnx --collect-all openwakeword --collect-all llama_cpp --collect-all sounddevice --collect-all scipy --collect-all numpy --hidden-import PyQt6.sip --hidden-import soundfile main.py
+          if (-not (Test-Path 'dist\JARVIS.exe')) { throw 'JARVIS.exe was not generated.' }
+          $exe = Get-Item 'dist\JARVIS.exe'
+          if ($exe.Length -lt 500MB) { throw "Executable is unexpectedly small: $($exe.Length) bytes" }
+          Get-FileHash 'dist\JARVIS.exe' -Algorithm SHA256 | Format-List
+
+      - name: Read version
+        id: version
+        shell: pwsh
+        run: |
+          $version = (Get-Content version.json -Raw | ConvertFrom-Json).version
+          "value=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Publish direct EXE download
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: jarvis-portable-v${{ steps.version.outputs.value }}
+          name: JARVIS Standalone v${{ steps.version.outputs.value }}
+          prerelease: true
+          generate_release_notes: true
+          files: dist/JARVIS.exe
