@@ -404,6 +404,7 @@ class JarvisOrb(QWidget):
             log_err(f"Wake word optional skip: {e}")
 
         self._stop_mic = threading.Event()
+        self.mic_available = False
         self._mic_thread = threading.Thread(target=self._mic_loop, daemon=True)
         self._mic_thread.start()
 
@@ -515,58 +516,66 @@ class JarvisOrb(QWidget):
         self._is_followup_listen = False
 
     def _mic_loop(self):
-        self._mic_sr = 16000
-        oww_buf = np.zeros(0, dtype=np.int16)
-        try:
-            dev = sd.query_devices(kind="input")
-            self._mic_sr = int(dev.get("default_samplerate", 16000))
-            block = max(512, int(self._mic_sr * 0.04))
-            pre_blocks = max(4, int(0.85 / 0.04))
-            self._pre_buffer = deque(maxlen=pre_blocks)
-            with sd.InputStream(samplerate=self._mic_sr, channels=1, dtype="int16", blocksize=block) as stream:
-                while not self._stop_mic.is_set():
-                    data, _ = stream.read(block)
-                    mono = data[:, 0].copy()
-                    self._pre_buffer.append(mono)
+        while not self._stop_mic.is_set():
+            self._mic_sr = 16000
+            oww_buf = np.zeros(0, dtype=np.int16)
+            try:
+                dev = sd.query_devices(kind="input")
+                self._mic_sr = int(dev.get("default_samplerate", 16000))
+                block = max(512, int(self._mic_sr * 0.04))
+                pre_blocks = max(4, int(0.85 / 0.04))
+                self._pre_buffer = deque(maxlen=pre_blocks)
+                with sd.InputStream(samplerate=self._mic_sr, channels=1, dtype="int16", blocksize=block) as stream:
+                    self.mic_available = True
+                    while not self._stop_mic.is_set():
+                        data, _ = stream.read(block)
+                        mono = data[:, 0].copy()
+                        self._pre_buffer.append(mono)
 
-                    rms = float(np.sqrt(np.mean(mono.astype(np.float32) ** 2)))
-                    norm_lvl = min(1.0, rms / 2400.0)
-                    self.audio_level_sig.emit(norm_lvl)
-                    now = time.monotonic()
+                        rms = float(np.sqrt(np.mean(mono.astype(np.float32) ** 2)))
+                        norm_lvl = min(1.0, rms / 2400.0)
+                        self.audio_level_sig.emit(norm_lvl)
+                        now = time.monotonic()
 
-                    if self.state in ("speaking", "alert") and (now - self.speaking_start_time) > 0.65:
-                        if rms > max(2600.0, self.speech_threshold * 6.5):
-                            self.barge_in_sig.emit()
+                        if self.state in ("speaking", "alert") and (now - self.speaking_start_time) > 0.65:
+                            if rms > max(2600.0, self.speech_threshold * 6.5):
+                                self.barge_in_sig.emit()
+                                continue
+
+                        if self.is_recording:
+                            self.record_chunks.append(mono)
+                            if rms > self.speech_threshold:
+                                self.speech_started = True
+                                self.last_voice_ts = now
+                            silence_limit = END_SPEECH_SILENCE_SEC if self.speech_started else (FOLLOWUP_STARTER_SILENCE_SEC if getattr(self, "_is_followup_listen", False) else SHORT_STARTER_SILENCE_SEC)
+                            if (now - self.last_voice_ts) >= silence_limit or (now - self.record_start_ts) >= MAX_RECORD_SEC:
+                                self.stop_listening_and_process()
                             continue
 
-                    if self.is_recording:
-                        self.record_chunks.append(mono)
-                        if rms > self.speech_threshold:
-                            self.speech_started = True
-                            self.last_voice_ts = now
-                        silence_limit = END_SPEECH_SILENCE_SEC if self.speech_started else (FOLLOWUP_STARTER_SILENCE_SEC if getattr(self, "_is_followup_listen", False) else SHORT_STARTER_SILENCE_SEC)
-                        if (now - self.last_voice_ts) >= silence_limit or (now - self.record_start_ts) >= MAX_RECORD_SEC:
-                            self.stop_listening_and_process()
-                        continue
+                        if self.state == "idle":
+                            self.noise_floor = 0.94 * self.noise_floor + 0.06 * min(rms, 600.0)
+                            self.speech_threshold = max(115.0, self.noise_floor * 1.45)
 
-                    if self.state == "idle":
-                        self.noise_floor = 0.94 * self.noise_floor + 0.06 * min(rms, 600.0)
-                        self.speech_threshold = max(115.0, self.noise_floor * 1.45)
-
-                        if self.oww_model is not None and self.cfg.get("wake_word_enabled", True):
-                            pcm_16k = (resample_to_16k(mono.astype(np.float32) / 32768.0, self._mic_sr) * 32767.0).astype(np.int16)
-                            oww_buf = np.concatenate([oww_buf, pcm_16k])
-                            while len(oww_buf) >= 1280:
-                                frame = oww_buf[:1280]
-                                oww_buf = oww_buf[1280:]
-                                preds = self.oww_model.predict(frame)
-                                if preds.get("hey_jarvis", 0.0) > 0.55:
-                                    self.oww_model.reset()
-                                    oww_buf = np.zeros(0, dtype=np.int16)
-                                    self.wake_detected_sig.emit()
-                                    break
-        except Exception as e:
-            log_err(f"Mic loop fatal: {e}")
+                            if self.oww_model is not None and self.cfg.get("wake_word_enabled", True):
+                                pcm_16k = (resample_to_16k(mono.astype(np.float32) / 32768.0, self._mic_sr) * 32767.0).astype(np.int16)
+                                oww_buf = np.concatenate([oww_buf, pcm_16k])
+                                while len(oww_buf) >= 1280:
+                                    frame = oww_buf[:1280]
+                                    oww_buf = oww_buf[1280:]
+                                    preds = self.oww_model.predict(frame)
+                                    if preds.get("hey_jarvis", 0.0) > 0.55:
+                                        self.oww_model.reset()
+                                        oww_buf = np.zeros(0, dtype=np.int16)
+                                        self.wake_detected_sig.emit()
+                                        break
+            except Exception as e:
+                self.mic_available = False
+                self.is_recording = False
+                self.record_chunks.clear()
+                self.state = "idle"
+                log_err(f"Mic stream unavailable; retrying in 2s: {e}")
+                if not self._stop_mic.is_set():
+                    self._stop_mic.wait(2.0)
 
     def _tick(self):
         self.phase += 0.12
@@ -584,7 +593,8 @@ class JarvisOrb(QWidget):
                     self.alert_worker.finished.connect(self._on_alert_done)
                     self.alert_worker.start()
 
-        tip = f"Jarvis • {self.state.capitalize()} ({'Online' if self.online_mode else 'Offline'})"
+        mic_status = "Mic ready" if self.mic_available else "Mic unavailable; retrying"
+        tip = f"Jarvis • {self.state.capitalize()} ({'Online' if self.online_mode else 'Offline'}) • {mic_status}"
         if self.toolTip() != tip:
             self.setToolTip(tip)
         self.update()
