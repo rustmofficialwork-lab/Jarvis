@@ -54,7 +54,9 @@ def check_and_apply_update() -> str:
                 shutil.copy2(target, target + ".old")
             shutil.copy2(src, target)
 
-        pyw = os.path.join(BASE_DIR, "venv", "Scripts", "pythonw.exe")
+        pyw = os.path.join(BASE_DIR, ".venv", "Scripts", "pythonw.exe")
+        if not os.path.isfile(pyw):
+            pyw = os.path.join(BASE_DIR, "venv", "Scripts", "pythonw.exe")  # legacy install
         main_py = os.path.join(BASE_DIR, "main.py")
         if os.path.exists(pyw) and os.path.exists(main_py):
             subprocess.Popen([pyw, main_py], cwd=BASE_DIR)
