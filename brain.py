@@ -219,18 +219,60 @@ def _load_habits() -> dict:
                 paths = data.get("paths")
                 apps = data.get("apps")
                 workflows = data.get("workflows")
-                data["paths"] = {
-                    str(key): value for key, value in paths.items()
-                    if isinstance(value, dict)
-                } if isinstance(paths, dict) else {}
-                data["apps"] = {
-                    str(key): value for key, value in apps.items()
-                    if isinstance(value, dict)
-                } if isinstance(apps, dict) else {}
-                data["workflows"] = {
-                    str(key): value for key, value in workflows.items()
-                    if isinstance(value, str)
-                } if isinstance(workflows, dict) else {}
+                clean_paths = {}
+                if isinstance(paths, dict):
+                    for key, value in paths.items():
+                        if not isinstance(value, dict):
+                            continue
+                        try:
+                            count = max(0, min(1_000_000_000, int(value.get("count", 0))))
+                        except (TypeError, ValueError, OverflowError):
+                            count = 0
+                        try:
+                            ts = float(value.get("ts", 0.0))
+                            if not math.isfinite(ts) or ts < 0:
+                                ts = 0.0
+                        except (TypeError, ValueError, OverflowError):
+                            ts = 0.0
+                        try:
+                            hour = max(0, min(23, int(value.get("hour", 0))))
+                        except (TypeError, ValueError, OverflowError):
+                            hour = 0
+                        path_key = str(key)
+                        clean_paths[path_key] = {
+                            "name": str(value.get("name") or os.path.basename(path_key)).strip()[:120],
+                            "count": count,
+                            "ts": ts,
+                            "hour": hour,
+                        }
+
+                clean_apps = {}
+                if isinstance(apps, dict):
+                    for key, value in apps.items():
+                        if not isinstance(value, dict):
+                            continue
+                        try:
+                            count = max(0, min(1_000_000_000, int(value.get("count", 0))))
+                        except (TypeError, ValueError, OverflowError):
+                            count = 0
+                        try:
+                            ts = float(value.get("ts", 0.0))
+                            if not math.isfinite(ts) or ts < 0:
+                                ts = 0.0
+                        except (TypeError, ValueError, OverflowError):
+                            ts = 0.0
+                        clean_apps[str(key)[:45]] = {"count": count, "ts": ts}
+
+                clean_workflows = {}
+                if isinstance(workflows, dict):
+                    clean_workflows = {
+                        str(key)[:80]: value.strip()[:4000]
+                        for key, value in workflows.items()
+                        if isinstance(value, str) and value.strip()
+                    }
+                data["paths"] = clean_paths
+                data["apps"] = clean_apps
+                data["workflows"] = clean_workflows
                 return data
     except Exception:
         pass
