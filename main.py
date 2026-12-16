@@ -364,7 +364,7 @@ class JarvisOrb(QWidget):
             self.move(int(pos[0]), int(pos[1]))
         else:
             screen = QApplication.primaryScreen().availableGeometry()
-            self.move(screen.width() - 110, screen.height() - 130)
+            self.move(screen.width() - 160, screen.height() - 170)
 
         self.state = "idle"
         self._is_followup_listen = False
