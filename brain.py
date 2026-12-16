@@ -1792,33 +1792,33 @@ def _llm_action_authorized(action_type: str, payload: str, user_text: str) -> bo
     if not text:
         return False
     # Avoid treating requests for explanations or instructions as commands.
-    if re.search(r"\\b(how\\s+(?:to|do|can)|what\\s+is|why\\s+(?:does|is)|explain|tell\\s+me\\s+how|kaise\\s+(?:kare|karu|hota))\\b", text):
+    if re.search(r"\b(how\s+(?:to|do|can)|what\s+is|why\s+(?:does|is)|explain|tell\s+me\s+how|kaise\s+(?:kare|karu|hota))\b", text):
         return False
     patterns = {
-        "TIMER": r"\\b(timer|remind|reminder|alarm|yaad\\s+dila|yaad\\s+rakhna)\\b",
-        "OPEN": r"\\b(open|launch|start|kholo|kholna|khol\\s+do)\\b",
-        "CLOSE": r"\\b(close|quit|exit|band\\s+karo|band\\s+kar\\s+do)\\b",
-        "SEARCH": r"\\b(search|google|dhundo|khojo|look\\s+up)\\b",
-        "YOUTUBE": r"\\b(play|bajao|chalao|sunao|lagao)\\b",
-        "FIND": r"\\b(find|locate|dhundo|khojo)\\b",
-        "TYPE": r"\\b(type|write|likho|likh\\s+do|dictate|paste)\\b",
-        "CLICK": r"\\b(click|press|tap|select|choose|dabao)\\b",
-        "REMEMBER": r"\\b(remember|yaad\\s+rakh|note\\s+that|store\\s+in\\s+memory)\\b",
+        "TIMER": r"\b(timer|remind|reminder|alarm|yaad\s+dila|yaad\s+rakhna)\b",
+        "OPEN": r"\b(open|launch|start|kholo|kholna|khol\s+do)\b",
+        "CLOSE": r"\b(close|quit|exit|band\s+karo|band\s+kar\s+do)\b",
+        "SEARCH": r"\b(search|google|dhundo|khojo|look\s+up)\b",
+        "YOUTUBE": r"\b(play|bajao|chalao|sunao|lagao)\b",
+        "FIND": r"\b(find|locate|dhundo|khojo)\b",
+        "TYPE": r"\b(type|write|likho|likh\s+do|dictate|paste)\b",
+        "CLICK": r"\b(click|press|tap|select|choose|dabao)\b",
+        "REMEMBER": r"\b(remember|yaad\s+rakh|note\s+that|store\s+in\s+memory)\b",
     }
     if action_type == "SYS":
         sys_patterns = {
             "vol_up": r"(volume|awaz|sound).*(up|increase|badhao)|(up|badhao).*(volume|awaz)",
             "vol_down": r"(volume|awaz|sound).*(down|decrease|kam)|(down|kam).*(volume|awaz)",
-            "mute": r"\\b(mute|unmute|silent)\\b",
-            "play_pause": r"\\b(pause|resume|roko)\\b|\\b(play|bajao|chalao)\\b.*\\b(music|song|video|gaana)\\b",
-            "next": r"\\b(next|agla)\\s+(track|song|gaana|video)\\b",
-            "prev": r"\\b(previous|pichhla|pichla)\\s+(track|song|gaana|video)\\b",
-            "screenshot": r"\\b(screenshot|screen\\s*shot)\\b",
-            "minimize": r"\\b(minimize|minimise)\\b",
-            "lock": r"\\b(lock|secure)\\b",
-            "new_tab": r"\\b(new|naya)\\s+tab\\b",
-            "close_tab": r"\\b(close|band)\\s+tab\\b",
-            "scroll_down": r"\\b(scroll\\s+down|neeche\\s+scroll)\\b",
+            "mute": r"\b(mute|unmute|silent)\b",
+            "play_pause": r"\b(pause|resume|roko)\b|\b(play|bajao|chalao)\b.*\b(music|song|video|gaana)\b",
+            "next": r"\b(next|agla)\s+(track|song|gaana|video)\b",
+            "prev": r"\b(previous|pichhla|pichla)\s+(track|song|gaana|video)\b",
+            "screenshot": r"\b(screenshot|screen\s*shot)\b",
+            "minimize": r"\b(minimize|minimise)\b",
+            "lock": r"\b(lock|secure)\b",
+            "new_tab": r"\b(new|naya)\s+tab\b",
+            "close_tab": r"\b(close|band)\s+tab\b",
+            "scroll_down": r"\b(scroll\s+down|neeche\s+scroll)\b",
         }
         pattern = sys_patterns.get(payload.strip().casefold())
         return bool(pattern and re.search(pattern, text))
