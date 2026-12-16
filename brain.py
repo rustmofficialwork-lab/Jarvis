@@ -228,40 +228,43 @@ def _load_habits() -> dict:
 
 
 def _save_habits(data: dict) -> None:
-    _atomic_write_json(HABITS_PATH, data)
+    with _JSON_WRITE_LOCK:
+        _atomic_write_json(HABITS_PATH, data)
 
 
 def record_path_habit(path: str) -> None:
     if not path or not os.path.exists(path):
         return
-    data = _load_habits()
-    paths = data.setdefault("paths", {})
-    norm = os.path.abspath(path)
-    entry = paths.get(norm, {"name": os.path.basename(norm).lower(), "count": 0, "ts": 0.0, "hour": datetime.now().hour})
-    entry["count"] = int(entry.get("count", 0)) + 1
-    entry["ts"] = time.time()
-    entry["hour"] = datetime.now().hour
-    paths[norm] = entry
-    if len(paths) > 40:
-        sorted_items = sorted(paths.items(), key=lambda kv: (kv[1].get("count", 0), kv[1].get("ts", 0.0)), reverse=True)[:40]
-        data["paths"] = dict(sorted_items)
-    _save_habits(data)
+    with _JSON_WRITE_LOCK:
+        data = _load_habits()
+        paths = data.setdefault("paths", {})
+        norm = os.path.abspath(path)
+        entry = paths.get(norm, {"name": os.path.basename(norm).lower(), "count": 0, "ts": 0.0, "hour": datetime.now().hour})
+        entry["count"] = int(entry.get("count", 0)) + 1
+        entry["ts"] = time.time()
+        entry["hour"] = datetime.now().hour
+        paths[norm] = entry
+        if len(paths) > 40:
+            sorted_items = sorted(paths.items(), key=lambda kv: (kv[1].get("count", 0), kv[1].get("ts", 0.0)), reverse=True)[:40]
+            data["paths"] = dict(sorted_items)
+        _save_habits(data)
 
 
 def record_app_habit(app_label: str) -> None:
     clean = re.sub(r"\s+", " ", app_label.lower().strip())
     if not clean or len(clean) > 45:
         return
-    data = _load_habits()
-    apps = data.setdefault("apps", {})
-    entry = apps.get(clean, {"count": 0, "ts": 0.0})
-    entry["count"] = int(entry.get("count", 0)) + 1
-    entry["ts"] = time.time()
-    apps[clean] = entry
-    if len(apps) > 30:
-        sorted_apps = sorted(apps.items(), key=lambda kv: (kv[1].get("count", 0), kv[1].get("ts", 0.0)), reverse=True)[:30]
-        data["apps"] = dict(sorted_apps)
-    _save_habits(data)
+    with _JSON_WRITE_LOCK:
+        data = _load_habits()
+        apps = data.setdefault("apps", {})
+        entry = apps.get(clean, {"count": 0, "ts": 0.0})
+        entry["count"] = int(entry.get("count", 0)) + 1
+        entry["ts"] = time.time()
+        apps[clean] = entry
+        if len(apps) > 30:
+            sorted_apps = sorted(apps.items(), key=lambda kv: (kv[1].get("count", 0), kv[1].get("ts", 0.0)), reverse=True)[:30]
+            data["apps"] = dict(sorted_apps)
+        _save_habits(data)
 
 
 def lookup_habit_path(query: str) -> str | None:
@@ -312,7 +315,8 @@ def get_top_habits_summary() -> str:
 
 
 def clear_habits() -> str:
-    _save_habits({"paths": {}, "apps": {}, "workflows": {}})
+    with _JSON_WRITE_LOCK:
+        _save_habits({"paths": {}, "apps": {}, "workflows": {}})
     return "Workspace habits cleared."
 
 
@@ -320,9 +324,10 @@ def save_custom_workflow(name: str, steps_text: str) -> str:
     clean_name = re.sub(r"[^\w\s]", "", name.lower()).strip()
     if not clean_name or not steps_text.strip():
         return "Please specify a workflow name and steps."
-    data = _load_habits()
-    data.setdefault("workflows", {})[clean_name] = steps_text.strip()
-    _save_habits(data)
+    with _JSON_WRITE_LOCK:
+        data = _load_habits()
+        data.setdefault("workflows", {})[clean_name] = steps_text.strip()
+        _save_habits(data)
     return f"Saved workflow {clean_name}."
 
 
