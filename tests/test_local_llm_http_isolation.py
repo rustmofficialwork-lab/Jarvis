@@ -1,4 +1,6 @@
 import ast
+import json
+import types
 import unittest
 from pathlib import Path
 
@@ -26,7 +28,60 @@ def _attribute_assignments(tree):
     return found
 
 
+HTTP_NODES = [
+    node for node in LOCAL_TREE.body
+    if isinstance(node, (ast.FunctionDef, ast.ClassDef))
+    and getattr(node, "name", "") in {
+        "_LocalOllamaResponse", "_is_local_ollama", "request_get", "request_post"
+    }
+]
+
+
 class LocalLLMHttpIsolationTests(unittest.TestCase):
+    def _transport(self):
+        calls = []
+        remote_get = object()
+        remote_post = object()
+        fake_requests = types.SimpleNamespace(HTTPError=RuntimeError)
+        namespace = {
+            "requests": fake_requests,
+            "json": json,
+            "_orig_get": lambda *a, **k: (calls.append(("get", a, k)) or remote_get),
+            "_orig_post": lambda *a, **k: (calls.append(("post", a, k)) or remote_post),
+            "chat": lambda **kw: {"message": {"content": "local chat"}, "done": True},
+            "generate": lambda **kw: {"response": "local generate", "done": True},
+        }
+        module = ast.Module(body=HTTP_NODES, type_ignores=[])
+        exec(compile(module, str(ROOT / "local_llm.py"), "exec"), namespace)
+        return namespace, calls, remote_get, remote_post
+
+    def test_remote_get_is_forwarded_without_interception(self):
+        namespace, calls, remote_get, _ = self._transport()
+        result = namespace["request_get"]("https://example.com", timeout=2)
+        self.assertIs(result, remote_get)
+        self.assertEqual(calls[0][0], "get")
+
+    def test_local_tags_get_uses_local_adapter(self):
+        namespace, calls, _, _ = self._transport()
+        response = namespace["request_get"]("http://127.0.0.1:11434/api/tags")
+        self.assertEqual(response.json()["models"][0]["name"], "qwen2.5:1.5b")
+        self.assertEqual(calls, [])
+
+    def test_remote_post_is_forwarded_without_interception(self):
+        namespace, calls, _, remote_post = self._transport()
+        result = namespace["request_post"]("https://example.com", json={"x": 1})
+        self.assertIs(result, remote_post)
+        self.assertEqual(calls[0][0], "post")
+
+    def test_local_chat_post_uses_local_adapter(self):
+        namespace, calls, _, _ = self._transport()
+        response = namespace["request_post"](
+            "http://127.0.0.1:11434/api/chat",
+            json={"messages": [{"role": "user", "content": "hi"}], "stream": False},
+        )
+        self.assertEqual(response.json()["message"]["content"], "local chat")
+        self.assertEqual(calls, [])
+
     def test_local_llm_does_not_patch_global_requests_methods(self):
         self.assertEqual(_attribute_assignments(LOCAL_TREE), [])
 
