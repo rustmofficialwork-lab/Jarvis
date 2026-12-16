@@ -1763,7 +1763,7 @@ def try_instant_reflex(user_text: str, online: bool = True) -> dict | None:
 
 def _build_system_prompt(active_win: str, proc_name: str, clip_text: str, screen_ctx: dict | None) -> str:
     mems = load_long_term_memory()
-    mem_block = ("\nFacts: " + " | ".join(mems[-3:])) if mems else ""
+    mem_block = ("\nFacts: " + " | ".join(mems[-8:])) if mems else ""
     ctx_block = ""
     if active_win:
         app_tag = f" ({proc_name})" if proc_name else ""
@@ -1786,7 +1786,42 @@ def _build_system_prompt(active_win: str, proc_name: str, clip_text: str, screen
     )
 
 
-def _execute_llm_action_tags(raw_reply: str) -> tuple[str, str]:
+def _llm_action_authorized(action_type: str, payload: str, user_text: str) -> bool:
+    """Only execute model-proposed actions that are clearly requested by the user."""
+    text = (user_text or "").casefold()
+    patterns = {
+        "TIMER": r"\\b(timer|remind|reminder|alarm|yaad\\s+dila|yaad\\s+rakhna)\\b",
+        "OPEN": r"\\b(open|launch|start|kholo|kholna|khol\\s+do)\\b",
+        "CLOSE": r"\\b(close|quit|exit|band\\s+karo|band\\s+kar\\s+do)\\b",
+        "SEARCH": r"\\b(search|google|dhundo|khojo|search\\s+for)\\b",
+        "YOUTUBE": r"\\b(play|bajao|chalao|sunao|lagao)\\b",
+        "FIND": r"\\b(find|locate|dhundo|file|folder)\\b",
+        "TYPE": r"\\b(type|write|likho|likh\\s+do|dictate|paste)\\b",
+        "CLICK": r"\\b(click|press|tap|select|choose|dabao)\\b",
+        "REMEMBER": r"\\b(remember|save|yaad\\s+rakh|yaad\\s+kar)\\b",
+    }
+    if action_type == "SYS":
+        sys_patterns = {
+            "vol_up": r"(volume|awaz|sound).*(up|increase|badhao)|(up|badhao).*(volume|awaz)",
+            "vol_down": r"(volume|awaz|sound).*(down|decrease|kam)|(down|kam).*(volume|awaz)",
+            "mute": r"\\b(mute|unmute|silent)\\b",
+            "play_pause": r"\\b(play|pause|resume|roko)\\b",
+            "next": r"\\b(next|agla)\\b",
+            "prev": r"\\b(previous|pichhla|pichla)\\b",
+            "screenshot": r"\\b(screenshot|screen\\s*shot)\\b",
+            "minimize": r"\\b(minimize|minimise)\\b",
+            "lock": r"\\b(lock|secure)\\b",
+            "new_tab": r"\\b(new|naya)\\s+tab\\b",
+            "close_tab": r"\\b(close|band)\\s+tab\\b",
+            "scroll_down": r"\\b(scroll|neeche)\\b",
+        }
+        pattern = sys_patterns.get(payload.strip().casefold())
+        return bool(pattern and re.search(pattern, text))
+    pattern = patterns.get(action_type)
+    return bool(pattern and re.search(pattern, text))
+
+
+def _execute_llm_action_tags(raw_reply: str, user_text: str = "") -> tuple[str, str]:
     text = raw_reply.lstrip()
     tag_pattern = re.compile(r"\[(TIMER|OPEN|CLOSE|SEARCH|YOUTUBE|FIND|TYPE|CLICK|SYS|REMEMBER):([^\]]+)\]", re.I)
     matches = list(tag_pattern.finditer(text))
@@ -1799,6 +1834,9 @@ def _execute_llm_action_tags(raw_reply: str) -> tuple[str, str]:
             time.sleep(0.45)
         action_type = m.group(1).upper()
         payload = m.group(2).strip()
+        if not _llm_action_authorized(action_type, payload, user_text):
+            confirmations.append(f"Skipped {action_type.lower()} action because the request did not clearly authorize it.")
+            continue
         if action_type == "TIMER":
             parts = payload.split("|", 1)
             secs = int(re.sub(r"\D", "", parts[0]) or "60")
@@ -1989,7 +2027,7 @@ def stream_gemma_sentences(user_text: str):
                     # Wait until all chained leading [TAG:...] blocks finish before executing
                     after_tags = re.sub(r"^(?:\[[A-Z]+:[^\]]+\]\s*)+", "", stripped_buf, flags=re.I)
                     if (after_tags and not after_tags.startswith("[")) or len(buf) >= 130:
-                        buf, pending_confirm = _execute_llm_action_tags(buf)
+                        buf, pending_confirm = _execute_llm_action_tags(buf, clean_user)
                         action_checked = True
                     else:
                         continue
