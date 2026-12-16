@@ -43,6 +43,29 @@ class TimerConcurrencyTests(unittest.TestCase):
             self.assertEqual(timers[0]["end_ts"], 1234.0)
             self.assertEqual(len(timers[0]["label"]), 120)
 
+    def test_corrupt_habit_sections_are_normalized(self):
+        source = (ROOT / "brain.py").read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        loader = next(
+            node for node in tree.body
+            if isinstance(node, ast.FunctionDef) and node.name == "_load_habits"
+        )
+        module = ast.Module(body=[loader], type_ignores=[])
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, "habits.json")
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump({
+                    "paths": ["bad"],
+                    "apps": {"valid": {"count": 2}, "bad": "not-an-object"},
+                    "workflows": {"good": "open browser", "bad": {"steps": []}},
+                }, handle)
+            namespace = {"os": os, "json": json, "HABITS_PATH": path}
+            exec(compile(module, str(ROOT / "brain.py"), "exec"), namespace)
+            result = namespace["_load_habits"]()
+            self.assertEqual(result["paths"], {})
+            self.assertEqual(result["apps"], {"valid": {"count": 2}})
+            self.assertEqual(result["workflows"], {"good": "open browser"})
+
     def test_concurrent_timer_additions_are_not_lost(self):
         with tempfile.TemporaryDirectory() as root:
             path = os.path.join(root, "timers.json")
