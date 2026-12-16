@@ -2082,38 +2082,44 @@ def stream_gemma_sentences(user_text: str):
 
     def _consume_stream(it):
         nonlocal raw_buf, buf, action_checked, pending_confirm, first_sent_ms
-        for tok in it:
-            raw_buf += tok
-            raw_buf = re.sub(r"<think>[\s\S]*?</think>", "", raw_buf, flags=re.I)
-            if "<think>" in raw_buf.lower():
-                continue
+        try:
+            for tok in it:
+                raw_buf += tok
+                raw_buf = re.sub(r"<think>[\s\S]*?</think>", "", raw_buf, flags=re.I)
+                if "<think>" in raw_buf.lower():
+                    continue
 
-            buf += raw_buf
-            raw_buf = ""
+                buf += raw_buf
+                raw_buf = ""
 
-            if not action_checked:
-                stripped_buf = buf.lstrip()
-                if stripped_buf.startswith("["):
-                    # Wait until all chained leading [TAG:...] blocks finish before executing
-                    after_tags = re.sub(r"^(?:\[[A-Z]+:[^\]]+\]\s*)+", "", stripped_buf, flags=re.I)
-                    if (after_tags and not after_tags.startswith("[")) or len(buf) >= 130:
-                        buf, pending_confirm = _execute_llm_action_tags(buf, clean_user)
+                if not action_checked:
+                    stripped_buf = buf.lstrip()
+                    if stripped_buf.startswith("["):
+                        # Wait until all chained leading [TAG:...] blocks finish before executing
+                        after_tags = re.sub(r"^(?:\[[A-Z]+:[^\]]+\]\s*)+", "", stripped_buf, flags=re.I)
+                        if (after_tags and not after_tags.startswith("[")) or len(buf) >= 130:
+                            buf, pending_confirm = _execute_llm_action_tags(buf, clean_user)
+                            action_checked = True
+                        else:
+                            continue
+                    elif len(stripped_buf) > 12:
                         action_checked = True
-                    else:
-                        continue
-                elif len(stripped_buf) > 12:
-                    action_checked = True
 
-            while True:
-                raw_sent, buf = _pop_complete_sentence(buf)
-                if not raw_sent:
-                    break
-                sent = clean_for_speech(raw_sent)
-                if sent and len(sent) >= 2:
-                    if first_sent_ms is None:
-                        first_sent_ms = int((time.monotonic() - t_start) * 1000)
-                    emitted_sentences.append(sent)
-                    yield sent
+                while True:
+                    raw_sent, buf = _pop_complete_sentence(buf)
+                    if not raw_sent:
+                        break
+                    sent = clean_for_speech(raw_sent)
+                    if sent and len(sent) >= 2:
+                        if first_sent_ms is None:
+                            first_sent_ms = int((time.monotonic() - t_start) * 1000)
+                        emitted_sentences.append(sent)
+                        yield sent
+        finally:
+            close_stream = getattr(it, "close", None)
+            if callable(close_stream):
+                close_stream()
+
 
     try:
         yield from _consume_stream(token_iter)
