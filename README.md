@@ -1,22 +1,26 @@
 # JARVIS Desktop
 
-A Windows desktop voice assistant using a local Qwen2.5 1.5B model, Whisper speech recognition, and Kokoro text-to-speech.
+Windows desktop voice assistant using a local Qwen2.5 1.5B model, Whisper speech recognition, and Kokoro text-to-speech.
 
-## Setup
+## Install on Windows
 
-1. Install **64-bit Python 3.11**.
-2. Connect to the internet for the first setup so dependencies and model files can be installed.
-3. Run `Start_Jarvis.bat`.
-4. After setup, JARVIS runs its language model and speech components locally.
+1. Download and run **JARVIS-Setup.exe** from the latest successful GitHub Actions workflow artifact.
+2. Complete the setup wizard. A Start Menu shortcut is created; a desktop shortcut is optional.
+3. Launch JARVIS. The launcher checks for 64-bit Python 3.11 and attempts to install it for the current Windows user with Windows Package Manager (winget) if missing.
+4. On first launch, JARVIS creates its Python environment, installs dependencies, and downloads required model assets. Internet access and several gigabytes of free disk space are required.
 
-The launcher creates the `.venv` environment, installs the pinned dependencies, downloads missing model assets into `models/`, and starts the assistant.
+If automatic Python installation is unavailable, install Python 3.11 from the official Python website and launch JARVIS again.
 
-## Updating
+## Uninstall and user data
 
-Use JARVIS's built-in update check or pull the latest `main` branch from this repository.
+Use **Settings > Apps > Installed apps > JARVIS > Uninstall**. The installer does not bundle AI models. User-created configuration, logs, and downloaded model data are not explicitly deleted by the installer.
+
+## Developer build
+
+The Windows installer is built by `.github/workflows/package.yml` using Inno Setup. Run the workflow manually from the repository's Actions tab or push a change to `main`. The resulting `.exe` is uploaded as a 30-day workflow artifact.
 
 ## Notes
 
-- Windows desktop only.
-- First-time setup requires internet access and several gigabytes of free disk space for model files and Python dependencies.
-- The repository stores model assets separately from the application source; model files are downloaded by the setup script when missing.
+- Windows x64 only.
+- First launch requires internet access and several gigabytes of free disk space.
+- Large AI model files are downloaded by the existing `ensure_models.py` on first launch.
