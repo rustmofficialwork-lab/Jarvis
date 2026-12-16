@@ -1,0 +1,72 @@
+import ast
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE = (ROOT / "brain.py").read_text(encoding="utf-8")
+TREE = ast.parse(SOURCE)
+
+
+def _function(name):
+    return next(
+        node for node in TREE.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name
+    )
+
+
+class DesktopAutomationSafetyTests(unittest.TestCase):
+    def test_brain_does_not_execute_shell_command_strings(self):
+        for node in ast.walk(TREE):
+            if not isinstance(node, ast.Call):
+                continue
+            if isinstance(node.func, ast.Attribute) and node.func.attr == "Popen":
+                self.assertFalse(
+                    any(keyword.arg == "shell" and isinstance(keyword.value, ast.Constant) and keyword.value.value is True
+                        for keyword in node.keywords),
+                    "Popen(shell=True) is not allowed in the command execution layer",
+                )
+
+    def test_ui_typing_requires_a_successfully_matched_target(self):
+        fn = _function("ui_automate_element")
+        success_branch = next(
+            node for node in ast.walk(fn)
+            if isinstance(node, ast.If)
+            and isinstance(node.test, ast.Call)
+            and isinstance(node.test.func, ast.Attribute)
+            and node.test.func.attr == "startswith"
+        )
+        typed_calls = [
+            node for node in ast.walk(success_branch)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "dictate_text_into_active_window"
+        ]
+        self.assertEqual(len(typed_calls), 1)
+        self.assertFalse(
+            any(
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id == "dictate_text_into_active_window"
+                for statement in fn.body[fn.body.index(success_branch) + 1:]
+                for node in ast.walk(statement)
+            ),
+            "Typing must not fall through when the requested UI element is not found",
+        )
+
+    def test_launcher_fallback_uses_startfile_not_shell(self):
+        fn = _function("_launch_executable_safe")
+        calls = [
+            node for node in ast.walk(fn)
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+        ]
+        self.assertTrue(any(node.func.attr == "startfile" for node in calls))
+        self.assertFalse(any(
+            node.func.attr == "Popen"
+            and any(k.arg == "shell" and isinstance(k.value, ast.Constant) and k.value.value is True for k in node.keywords)
+            for node in calls
+        ))
+
+
+if __name__ == "__main__":
+    unittest.main()
