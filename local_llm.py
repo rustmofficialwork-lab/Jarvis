@@ -5,7 +5,10 @@ import requests
 from llama_cpp import Llama
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-MODEL_PATH = os.path.join(BASE_DIR, "models", "qwen2.5-1.5b-instruct.gguf")
+MODEL_PATHS = (
+    os.path.join(BASE_DIR, "models", "qwen2.5-1.5b-instruct.gguf"),
+    os.path.join(BASE_DIR, "qwen2.5-1.5b-instruct.gguf"),
+)
 _llm = None
 _llm_lock = threading.RLock()
 _hooked = False
@@ -13,24 +16,33 @@ _orig_post = requests.post
 _orig_get = requests.get
 
 
+def resolve_model_path() -> str | None:
+    for path in MODEL_PATHS:
+        try:
+            if os.path.isfile(path) and os.path.getsize(path) > 100 * 1024 * 1024:
+                return path
+        except OSError:
+            continue
+    return None
+
+
 def model_exists() -> bool:
-    try:
-        return os.path.isfile(MODEL_PATH) and os.path.getsize(MODEL_PATH) > 100 * 1024 * 1024
-    except OSError:
-        return False
+    return resolve_model_path() is not None
 
 
 def get_llm():
     global _llm
     with _llm_lock:
         if _llm is None:
-            if not model_exists():
+            model_path = resolve_model_path()
+            if not model_path:
+                expected = " or ".join(MODEL_PATHS)
                 raise FileNotFoundError(
-                    f"Local GGUF model missing or incomplete: {MODEL_PATH}. "
+                    f"Local GGUF model missing or incomplete: {expected}. "
                     "Run ensure_models.py first."
                 )
             _llm = Llama(
-                model_path=MODEL_PATH,
+                model_path=model_path,
                 n_ctx=2048,
                 n_threads=max(2, min(8, (os.cpu_count() or 4) - 1)),
                 verbose=False,
