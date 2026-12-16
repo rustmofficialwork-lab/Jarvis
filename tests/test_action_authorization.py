@@ -7,11 +7,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = (ROOT / "brain.py").read_text(encoding="utf-8")
 TREE = ast.parse(SOURCE)
-FUNCTION = next(
+FUNCTIONS = [
     node for node in TREE.body
-    if isinstance(node, ast.FunctionDef) and node.name == "_llm_action_authorized"
-)
-MODULE = ast.Module(body=[FUNCTION], type_ignores=[])
+    if isinstance(node, ast.FunctionDef)
+    and node.name in ("_action_is_explicitly_negated", "_llm_action_authorized")
+]
+MODULE = ast.Module(body=FUNCTIONS, type_ignores=[])
 NAMESPACE = {"re": re}
 exec(compile(MODULE, str(ROOT / "brain.py"), "exec"), NAMESPACE)
 authorize = NAMESPACE["_llm_action_authorized"]
@@ -29,6 +30,20 @@ class ActionAuthorizationTests(unittest.TestCase):
 
     def test_typing_instruction_request_is_not_executed(self):
         self.assertFalse(authorize("TYPE", "hello", "Explain how to type in Notepad"))
+
+
+    def test_explicit_negation_blocks_open(self):
+        self.assertFalse(authorize("OPEN", "chrome", "I don't want you to open Chrome"))
+
+    def test_explicit_negation_blocks_typing_only(self):
+        self.assertFalse(authorize("TYPE", "hello", "Open Notepad but don't type anything"))
+        self.assertTrue(authorize("OPEN", "notepad", "Open Notepad but don't type anything"))
+
+    def test_hindi_negation_blocks_open(self):
+        self.assertFalse(authorize("OPEN", "chrome", "Chrome mat kholo"))
+
+    def test_negated_system_action_is_blocked(self):
+        self.assertFalse(authorize("SYS", "new_tab", "Don't open a new tab"))
 
     def test_close_requires_explicit_request(self):
         self.assertTrue(authorize("CLOSE", "Notepad", "Close Notepad"))
