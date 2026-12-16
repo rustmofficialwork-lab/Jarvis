@@ -2,6 +2,7 @@ import os
 import sys
 import glob
 import math
+import re
 import time
 import wave
 import ctypes
@@ -709,11 +710,11 @@ class JarvisOrb(QWidget):
                     self.abort_speech_event.set()
                     stop_zero_delay_chime()
                     self.state = "idle"
-        self._is_followup_listen = False
                 elif self.is_recording:
                     self.stop_listening_and_process()
                 else:
                     self.start_listening(use_pre_buffer=True)
+                self._is_followup_listen = False
             self._drag_offset = None
 
     def _show_context_menu(self):
