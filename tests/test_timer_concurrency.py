@@ -63,8 +63,36 @@ class TimerConcurrencyTests(unittest.TestCase):
             exec(compile(module, str(ROOT / "brain.py"), "exec"), namespace)
             result = namespace["_load_habits"]()
             self.assertEqual(result["paths"], {})
-            self.assertEqual(result["apps"], {"valid": {"count": 2}})
+            self.assertEqual(result["apps"]["valid"]["count"], 2)
+            self.assertNotIn("bad", result["apps"])
             self.assertEqual(result["workflows"], {"good": "open browser"})
+
+
+    def test_malformed_habit_counters_and_timestamps_are_sanitized(self):
+        source = (ROOT / "brain.py").read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        loader = next(
+            node for node in tree.body
+            if isinstance(node, ast.FunctionDef) and node.name == "_load_habits"
+        )
+        module = ast.Module(body=[loader], type_ignores=[])
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, "habits.json")
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump({
+                    "paths": {"C:/project": {"count": "oops", "ts": float("inf"), "hour": "bad"}},
+                    "apps": {"editor": {"count": -9, "ts": "NaN"}},
+                    "workflows": {"huge": "x" * 6000},
+                }, handle)
+            namespace = {"os": os, "json": json, "math": math, "HABITS_PATH": path}
+            exec(compile(module, str(ROOT / "brain.py"), "exec"), namespace)
+            result = namespace["_load_habits"]()
+            self.assertEqual(result["paths"]["C:/project"]["count"], 0)
+            self.assertEqual(result["paths"]["C:/project"]["ts"], 0.0)
+            self.assertEqual(result["paths"]["C:/project"]["hour"], 0)
+            self.assertEqual(result["apps"]["editor"]["count"], 0)
+            self.assertEqual(result["apps"]["editor"]["ts"], 0.0)
+            self.assertEqual(len(result["workflows"]["huge"]), 4000)
 
     def test_concurrent_timer_additions_are_not_lost(self):
         with tempfile.TemporaryDirectory() as root:
