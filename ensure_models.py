@@ -1,29 +1,80 @@
-import os, urllib.request
+import os
+import urllib.request
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MODELS_DIR = os.path.join(BASE_DIR, "models")
 
 REQUIRED_MODELS = {
-    os.path.join(MODELS_DIR, "qwen2.5-1.5b-instruct.gguf"): "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
-    os.path.join(BASE_DIR, "kokoro-v1.0.onnx"): "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx",
-    os.path.join(BASE_DIR, "voices-v1.0.bin"): "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin",
+    "qwen2.5-1.5b-instruct.gguf": (
+        "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/"
+        "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+        100 * 1024 * 1024,
+    ),
+    "kokoro-v1.0.onnx": (
+        "https://github.com/thewh1teagle/kokoro-onnx/releases/download/"
+        "model-files-v1.0/kokoro-v1.0.onnx",
+        1024 * 1024,
+    ),
+    "voices-v1.0.bin": (
+        "https://github.com/thewh1teagle/kokoro-onnx/releases/download/"
+        "model-files-v1.0/voices-v1.0.bin",
+        1024 * 1024,
+    ),
 }
+
+
+def _valid_file(path, minimum_size):
+    return os.path.isfile(path) and os.path.getsize(path) >= minimum_size
+
+
+def _download(url, destination, minimum_size):
+    os.makedirs(os.path.dirname(destination), exist_ok=True)
+    temporary = destination + ".part"
+    try:
+        if os.path.exists(temporary):
+            os.remove(temporary)
+        request = urllib.request.Request(
+            url,
+            headers={"User-Agent": "JARVIS-Desktop-Model-Setup"},
+        )
+        with urllib.request.urlopen(request, timeout=60) as response, open(temporary, "wb") as output:
+            while True:
+                block = response.read(1024 * 1024)
+                if not block:
+                    break
+                output.write(block)
+        if not _valid_file(temporary, minimum_size):
+            raise RuntimeError(f"Downloaded file is incomplete: {os.path.basename(destination)}")
+        os.replace(temporary, destination)
+    finally:
+        if os.path.exists(temporary):
+            try:
+                os.remove(temporary)
+            except OSError:
+                pass
+
 
 def ensure_all_models():
     os.makedirs(MODELS_DIR, exist_ok=True)
-    main_txt = ""
-    for fn in ("main.py", "brain.py"):
-        p = os.path.join(BASE_DIR, fn)
-        if os.path.exists(p):
-            main_txt += open(p, "r", encoding="utf-8", errors="ignore").read()
-    for dest, url in REQUIRED_MODELS.items():
-        fname = os.path.basename(dest)
-        if fname != "qwen2.5-1.5b-instruct.gguf" and fname not in main_txt:
+    missing = []
+    for filename, (url, minimum_size) in REQUIRED_MODELS.items():
+        destination = os.path.join(MODELS_DIR, filename)
+        legacy_destination = os.path.join(BASE_DIR, filename)
+        if _valid_file(destination, minimum_size):
             continue
-        alt = os.path.join(MODELS_DIR, fname)
-        if (os.path.exists(dest) and os.path.getsize(dest) > 1024) or (os.path.exists(alt) and os.path.getsize(alt) > 1024):
+        if _valid_file(legacy_destination, minimum_size):
             continue
-        urllib.request.urlretrieve(url, dest)
+        print(f"Downloading {filename} ...", flush=True)
+        _download(url, destination, minimum_size)
+        print(f"Ready: {filename}", flush=True)
+        missing.append(filename)
+    return True
+
 
 if __name__ == "__main__":
-    ensure_all_models()
+    try:
+        ensure_all_models()
+        print("All required JARVIS models are ready.")
+    except Exception as exc:
+        print(f"MODEL SETUP FAILED: {exc}")
+        raise
