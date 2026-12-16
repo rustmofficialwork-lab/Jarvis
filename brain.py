@@ -218,14 +218,25 @@ def _load_habits() -> dict:
             with open(HABITS_PATH, "r", encoding="utf-8-sig") as f:
                 data = json.load(f)
             if isinstance(data, dict):
-                data.setdefault("paths", {})
-                data.setdefault("apps", {})
-                data.setdefault("workflows", {})
+                paths = data.get("paths")
+                apps = data.get("apps")
+                workflows = data.get("workflows")
+                data["paths"] = {
+                    str(key): value for key, value in paths.items()
+                    if isinstance(value, dict)
+                } if isinstance(paths, dict) else {}
+                data["apps"] = {
+                    str(key): value for key, value in apps.items()
+                    if isinstance(value, dict)
+                } if isinstance(apps, dict) else {}
+                data["workflows"] = {
+                    str(key): value for key, value in workflows.items()
+                    if isinstance(value, str)
+                } if isinstance(workflows, dict) else {}
                 return data
     except Exception:
         pass
     return {"paths": {}, "apps": {}, "workflows": {}}
-
 
 def _save_habits(data: dict) -> None:
     with _JSON_WRITE_LOCK:
