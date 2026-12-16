@@ -86,8 +86,8 @@ def _ollama_stream(llm, messages, options):
                         "message": {"role": "assistant", "content": token},
                         "done": False,
                     }
-                    yield (json.dumps(chunk, ensure_ascii=False) + "\\n").encode("utf-8")
-            yield b'{"message":{"role":"assistant","content":""},"done":true}\\n'
+                    yield (json.dumps(chunk, ensure_ascii=False) + "\n").encode("utf-8")
+            yield b'{"message":{"role":"assistant","content":""},"done":true}\n'
         finally:
             close_stream = getattr(stream, "close", None)
             if callable(close_stream):
