@@ -1807,8 +1807,8 @@ def _llm_action_authorized(action_type: str, payload: str, user_text: str) -> bo
     }
     if action_type == "SYS":
         sys_patterns = {
-            "vol_up": r"(volume|awaz|sound).*(up|increase|badhao)|(up|badhao).*(volume|awaz)",
-            "vol_down": r"(volume|awaz|sound).*(down|decrease|kam)|(down|kam).*(volume|awaz)",
+            "vol_up": r"(volume|awaz|sound).*(up|increase|badhao)|(up|increase|badhao).*(volume|awaz|sound)",
+            "vol_down": r"(volume|awaz|sound).*(down|decrease|kam)|(down|decrease|kam).*(volume|awaz|sound)",
             "mute": r"\b(mute|unmute|silent)\b",
             "play_pause": r"\b(pause|resume|roko)\b|\b(play|bajao|chalao)\b.*\b(music|song|video|gaana)\b",
             "next": r"\b(next|agla)\s+(track|song|gaana|video)\b",
