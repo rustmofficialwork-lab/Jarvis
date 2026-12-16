@@ -1786,7 +1786,7 @@ def _build_system_prompt(active_win: str, proc_name: str, clip_text: str, screen
     )
 
 
-def _action_is_explicitly_negated(action_type: str, user_text: str) -> bool:
+def _action_is_explicitly_negated(action_type: str, payload: str, user_text: str) -> bool:
     """Reject an action when the user explicitly says not to perform it."""
     text = (user_text or "").casefold()
     action_verbs = {
@@ -1800,27 +1800,21 @@ def _action_is_explicitly_negated(action_type: str, user_text: str) -> bool:
         "CLICK": r"(?:click|press|tap|select|choose|dabao)",
         "REMEMBER": r"(?:remember|yaad\s+rakh|note\s+that|store\s+in\s+memory)",
     }
-    if action_type == "SYS":
-        sys_verbs = {
-            "vol_up": r"(?:increase|raise|badhao)",
-            "vol_down": r"(?:decrease|lower|kam)",
-            "mute": r"(?:mute|unmute|silent)",
-            "play_pause": r"(?:pause|resume|play|bajao|chalao|roko)",
-            "next": r"(?:next|agla)",
-            "prev": r"(?:previous|pichhla|pichla)",
-            "screenshot": r"(?:screenshot|screen\s*shot)",
-            "minimize": r"(?:minimize|minimise)",
-            "lock": r"(?:lock|secure)",
-            "new_tab": r"(?:new|naya)\s+tab",
-            "close_tab": r"(?:close|band)\s+tab",
-            "scroll_down": r"(?:scroll\s+down|neeche\s+scroll)",
-        }
-        verb = sys_verbs.get((user_text and re.search(r"(vol_up|vol_down|mute|play_pause|next|prev|screenshot|minimize|lock|new_tab|close_tab|scroll_down)", "", re.I) and "") or "")
-        # The SYS payload is checked by the caller's action-specific authorization;
-        # common negation forms are handled against the command verb below.
-        verb = r"(?:volume|awaz|sound|mute|screenshot|tab|scroll|lock|pause|resume|play|next|previous)"
-    else:
-        verb = action_verbs.get(action_type, "")
+    sys_verbs = {
+        "vol_up": r"(?:volume|awaz|sound|increase|raise|badhao)",
+        "vol_down": r"(?:volume|awaz|sound|decrease|lower|kam)",
+        "mute": r"(?:mute|unmute|silent)",
+        "play_pause": r"(?:pause|resume|play|bajao|chalao|roko)",
+        "next": r"(?:next|agla)",
+        "prev": r"(?:previous|pichhla|pichla)",
+        "screenshot": r"(?:screenshot|screen\s*shot)",
+        "minimize": r"(?:minimize|minimise)",
+        "lock": r"(?:lock|secure)",
+        "new_tab": r"(?:new|naya)\s+tab",
+        "close_tab": r"(?:close|band)\s+tab",
+        "scroll_down": r"(?:scroll\s+down|neeche\s+scroll)",
+    }
+    verb = sys_verbs.get((payload or "").strip().casefold(), "") if action_type == "SYS" else action_verbs.get(action_type, "")
     if not verb:
         return False
     negation = r"(?:don't|do\s+not|never|not|mat|nahi|nahin)"
@@ -1831,7 +1825,6 @@ def _action_is_explicitly_negated(action_type: str, user_text: str) -> bool:
     )
     return any(re.search(pattern, text) for pattern in patterns)
 
-
 def _llm_action_authorized(action_type: str, payload: str, user_text: str) -> bool:
     """Only execute model-proposed actions that are clearly requested by the user."""
     text = (user_text or "").casefold().strip()
@@ -1840,7 +1833,7 @@ def _llm_action_authorized(action_type: str, payload: str, user_text: str) -> bo
     # Avoid treating requests for explanations or instructions as commands.
     if re.search(r"\b(how\s+(?:to|do|can)|what\s+is|why\s+(?:does|is)|explain|tell\s+me\s+how|kaise\s+(?:kare|karu|hota))\b", text):
         return False
-    if _action_is_explicitly_negated(action_type, text):
+    if _action_is_explicitly_negated(action_type, payload, text):
         return False
     patterns = {
         "TIMER": r"\b(timer|remind|reminder|alarm|yaad\s+dila|yaad\s+rakhna)\b",
