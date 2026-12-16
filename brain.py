@@ -1925,7 +1925,7 @@ def stream_gemma_sentences(user_text: str):
     gemini_key = (os.environ.get("GEMINI_API_KEY") or str(cfg.get("gemini_api_key", ""))).strip()
     local_model = _resolve_best_local_model(str(cfg.get("ollama_model", "qwen2.5:1.5b")).strip())
 
-    backend_used = f"ollama:{local_model}"
+    backend_used = f"local-llama.cpp:{local_model}"
     if gemini_key and is_online(0.4):
         token_iter = _stream_gemini_flash(gemini_key, system_prompt, history_snapshot, clean_user)
         backend_used = "gemini-2.5-flash"
@@ -1980,7 +1980,7 @@ def stream_gemma_sentences(user_text: str):
         yield from _consume_stream(token_iter)
     except Exception as e:
         if backend_used.startswith("gemini") and ensure_ollama_running(3.0):
-            backend_used = f"ollama:{local_model}"
+            backend_used = f"local-llama.cpp:{local_model}"
             try:
                 yield from _consume_stream(_stream_ollama_tokens(local_model, system_prompt, history_snapshot, clean_user))
             except Exception as e2:
