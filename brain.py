@@ -2029,6 +2029,12 @@ def _stream_ollama_tokens(model: str, system_prompt: str, history_snapshot: list
                 yield tok
 
 
+def _close_stream_iterator(iterator) -> None:
+    close_stream = getattr(iterator, "close", None)
+    if callable(close_stream):
+        close_stream()
+
+
 def stream_gemma_sentences(user_text: str):
     global _LAST_CHAT_TS
     t_start = time.monotonic()
@@ -2116,9 +2122,7 @@ def stream_gemma_sentences(user_text: str):
                         emitted_sentences.append(sent)
                         yield sent
         finally:
-            close_stream = getattr(it, "close", None)
-            if callable(close_stream):
-                close_stream()
+            _close_stream_iterator(it)
 
 
     try:
