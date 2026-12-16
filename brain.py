@@ -1,3 +1,4 @@
+import local_llm
 import os
 import re
 import glob
@@ -176,41 +177,9 @@ def save_config_value(key: str, value) -> None:
 
 
 def ensure_ollama_running(wait_sec: float = 4.0) -> bool:
-    def _port_open() -> bool:
-        try:
-            with socket.create_connection(("127.0.0.1", 11434), timeout=0.2):
-                return True
-        except Exception:
-            return False
+    local_llm.install_hook()
+    return local_llm.model_exists()
 
-    if _port_open():
-        return True
-
-    ollama_exe = shutil.which("ollama")
-    if not ollama_exe:
-        local_candidate = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Ollama", "ollama.exe")
-        if os.path.exists(local_candidate):
-            ollama_exe = local_candidate
-
-    if not ollama_exe:
-        return False
-
-    try:
-        subprocess.Popen(
-            [ollama_exe, "serve"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            creationflags=subprocess.CREATE_NO_WINDOW
-        )
-    except Exception:
-        return False
-
-    deadline = time.monotonic() + wait_sec
-    while time.monotonic() < deadline:
-        if _port_open():
-            return True
-        time.sleep(0.2)
-    return False
 
 
 def _resolve_best_local_model(preferred: str) -> str:
@@ -231,25 +200,10 @@ def _resolve_best_local_model(preferred: str) -> str:
 
 
 def _background_warmup_worker() -> None:
-    time.sleep(1.0)
-    if not ensure_ollama_running(4.0):
-        return
-    cfg = load_config()
-    model = _resolve_best_local_model(str(cfg.get("ollama_model", "qwen2.5:1.5b")).strip())
-    try:
-        requests.post(
-            "http://127.0.0.1:11434/api/chat",
-            json={
-                "model": model,
-                "messages": [{"role": "user", "content": "hi"}],
-                "stream": False,
-                "keep_alive": -1,
-                "options": {"num_predict": 140, "num_ctx": 512, "num_thread": 4}
-            },
-            timeout=15.0
-        )
-    except Exception:
-        pass
+    time.sleep(0.5)
+    local_llm.install_hook()
+    local_llm.warmup()
+
 
 
 def start_background_warmup() -> None:

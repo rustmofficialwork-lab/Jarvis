@@ -1,33 +1,15 @@
 @echo off
-title Jarvis AI Assistant - Setup
+title Jarvis AI Assistant (Standalone)
 cd /d "%~dp0"
-echo === Setting up Jarvis Offline AI Assistant ===
-
-python --version >nul 2>&1
-if errorlevel 1 (
-    echo [ERROR] Python 3.10+ install nahi hai. Pehle Python install karein.
-    pause
-    exit /b 1
+if exist "venv\Scripts\pythonw.exe" (
+    start "" "venv\Scripts\pythonw.exe" "main.py"
+    exit /b 0
 )
-
-if not exist "venv" (
-    echo [1/3] Creating virtual environment...
-    python -m venv venv
-)
-
-echo [2/3] Installing required packages...
+python --version >nul 2>&1 || winget install -e --id Python.Python.3.11 --silent --accept-package-agreements --accept-source-agreements
+python -m venv venv
 call venv\Scripts\activate.bat
-python -m pip install --upgrade pip
+pip install llama-cpp-python==0.2.90 --prefer-binary --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
 pip install -r requirements.txt
-
-echo [3/3] Checking Ollama local model (qwen2.5:1.5b)...
-ollama --version >nul 2>&1
-if not errorlevel 1 (
-    ollama pull qwen2.5:1.5b
-) else (
-    echo [WARN] Ollama install nahi mila. https://ollama.com se install karein.
-)
-
-echo Setup complete! Starting Jarvis...
+python ensure_models.py
 start "" "venv\Scripts\pythonw.exe" "main.py"
 exit /b 0
