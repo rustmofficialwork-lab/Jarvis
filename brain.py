@@ -1724,6 +1724,25 @@ def _try_single_reflex(raw: str, is_chained_step: bool = False) -> str | None:
     return None
 
 
+def _run_reflex_chain(parts: list[str]) -> dict | None:
+    """Run recognized chain steps once; never retry a partially executed chain."""
+    replies = []
+    for idx, part in enumerate(parts):
+        step_reply = _try_single_reflex(part, is_chained_step=(idx > 0))
+        if step_reply is None:
+            if not replies:
+                return None
+            unique_replies = list(dict.fromkeys(replies))
+            completed = " ".join(unique_replies)
+            return {
+                "reply": f"{completed} Remaining step was not recognized, so I did not retry the full command."
+            }
+        replies.append(step_reply)
+    if not replies:
+        return None
+    return {"reply": " ".join(dict.fromkeys(replies))}
+
+
 def try_instant_reflex(user_text: str, online: bool = True) -> dict | None:
     raw = _normalize_hinglish_stt(user_text)
     if not raw:
@@ -1733,20 +1752,9 @@ def try_instant_reflex(user_text: str, online: bool = True) -> dict | None:
         parts = re.split(r"\s*(?:,|\b(?:and|aur|or|phir|then|uske\s+baad|baad\s+mein)\b)\s*", raw, maxsplit=4, flags=re.I)
         parts = [p.strip() for p in parts if p.strip()]
         if len(parts) >= 2:
-            replies = []
-            all_ok = True
-            for idx, part in enumerate(parts):
-                step_reply = _try_single_reflex(part, is_chained_step=(idx > 0))
-                if step_reply is None:
-                    all_ok = False
-                    break
-                replies.append(step_reply)
-            if all_ok and replies:
-                unique_replies = []
-                for r in replies:
-                    if r not in unique_replies:
-                        unique_replies.append(r)
-                return {"reply": " ".join(unique_replies)}
+            chain_result = _run_reflex_chain(parts)
+            if chain_result is not None:
+                return chain_result
 
     single = _try_single_reflex(raw, is_chained_step=False)
     if single is not None:
