@@ -1,0 +1,76 @@
+name: JARVIS Windows download package
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout latest JARVIS
+        uses: actions/checkout@v4
+        with:
+          lfs: false
+
+      - name: Prepare portable setup package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $package = Join-Path $env:RUNNER_TEMP "JARVIS-Windows"
+          New-Item -ItemType Directory -Force -Path $package | Out-Null
+
+          $include = @(
+            "README.md",
+            "Start_Jarvis.bat",
+            "main.py",
+            "brain.py",
+            "local_llm.py",
+            "ensure_models.py",
+            "requirements.txt",
+            "updater.py",
+            "toggle_jarvis.pyw",
+            "toggle_jarvis.vbs",
+            "version.json",
+            "voice_cues",
+            "models"
+          )
+
+          foreach ($item in $include) {
+            if (Test-Path $item) {
+              Copy-Item -Path $item -Destination $package -Recurse -Force
+            }
+          }
+
+          # The repository's Qwen file is a small Git LFS-style placeholder.
+          # Let ensure_models.py download and validate the actual model on first run.
+          $placeholder = Join-Path $package "models/qwen2.5-1.5b-instruct.gguf"
+          if (Test-Path $placeholder) {
+            Remove-Item $placeholder -Force
+          }
+
+          if (-not (Test-Path (Join-Path $package "Start_Jarvis.bat"))) {
+            throw "Start_Jarvis.bat is missing from the package."
+          }
+          if (-not (Test-Path (Join-Path $package "ensure_models.py"))) {
+            throw "ensure_models.py is missing from the package."
+          }
+
+          $version = (Get-Content (Join-Path $package "version.json") -Raw | ConvertFrom-Json).version
+          "JARVIS_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+          $archive = Join-Path $env:RUNNER_TEMP "JARVIS-Windows-v$version.zip"
+          Compress-Archive -Path (Join-Path $package "*") -DestinationPath $archive -CompressionLevel Optimal
+          "PACKAGE_PATH=$archive" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Upload downloadable ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: JARVIS-Windows-v${{ env.JARVIS_VERSION }}
+          path: ${{ env.PACKAGE_PATH }}
+          if-no-files-found: error
+          retention-days: 30
