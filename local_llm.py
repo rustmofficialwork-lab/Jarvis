@@ -1,1 +1,204 @@
-_hooked = False
+import json
+import os
+import threading
+import requests
+from llama_cpp import Llama
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+MODEL_PATHS = (
+    os.path.join(BASE_DIR, "models", "qwen2.5-1.5b-instruct.gguf"),
+    os.path.join(BASE_DIR, "qwen2.5-1.5b-instruct.gguf"),
+)
+_llm = None
+_llm_lock = threading.RLock()
+_orig_post = requests.post
+_orig_get = requests.get
+
+
+def resolve_model_path() -> str | None:
+    for path in MODEL_PATHS:
+        try:
+            if os.path.isfile(path) and os.path.getsize(path) > 100 * 1024 * 1024:
+                return path
+        except OSError:
+            continue
+    return None
+
+
+def model_exists() -> bool:
+    return resolve_model_path() is not None
+
+
+def get_llm():
+    global _llm
+    with _llm_lock:
+        if _llm is None:
+            model_path = resolve_model_path()
+            if not model_path:
+                expected = " or ".join(MODEL_PATHS)
+                raise FileNotFoundError(
+                    f"Local GGUF model missing or incomplete: {expected}. "
+                    "Run ensure_models.py first."
+                )
+            _llm = Llama(
+                model_path=model_path,
+                n_ctx=2048,
+                n_threads=max(2, min(8, (os.cpu_count() or 4) - 1)),
+                verbose=False,
+            )
+        return _llm
+
+
+def warmup() -> bool:
+    try:
+        llm = get_llm()
+        with _llm_lock:
+            llm.create_chat_completion(
+                messages=[{"role": "user", "content": "Reply with OK."}],
+                max_tokens=4,
+                temperature=0.0,
+            )
+        return True
+    except Exception:
+        return False
+
+
+def _ollama_stream(llm, messages, options):
+    max_tokens = int(options.get("num_predict", 140) or 140)
+    temperature = float(options.get("temperature", 0.3) or 0.3)
+    repeat_penalty = float(options.get("repeat_penalty", 1.1) or 1.1)
+    with _llm_lock:
+        stream = llm.create_chat_completion(
+            messages=messages or [],
+            temperature=temperature,
+            max_tokens=max_tokens,
+            repeat_penalty=repeat_penalty,
+            stream=True,
+        )
+        try:
+            for part in stream:
+                choice = (part.get("choices") or [{}])[0]
+                delta = choice.get("delta") or {}
+                token = delta.get("content", "")
+                if token:
+                    chunk = {
+                        "message": {"role": "assistant", "content": token},
+                        "done": False,
+                    }
+                    yield (json.dumps(chunk, ensure_ascii=False) + "\n").encode("utf-8")
+            yield b'{"message":{"role":"assistant","content":""},"done":true}\n'
+        finally:
+            close_stream = getattr(stream, "close", None)
+            if callable(close_stream):
+                close_stream()
+
+
+def chat(model=None, messages=None, stream=False, options=None, **kwargs):
+    opts = options or {}
+    llm = get_llm()
+    if stream:
+        return _ollama_stream(llm, messages or [], opts)
+
+    # llama.cpp model instances are not safe for overlapping completion calls.
+    # Streaming requests use the same lock for the full generator lifetime.
+    with _llm_lock:
+        result = llm.create_chat_completion(
+            messages=messages or [],
+            temperature=float(opts.get("temperature", 0.3) or 0.3),
+            max_tokens=int(opts.get("num_predict", 512) or 512),
+            repeat_penalty=float(opts.get("repeat_penalty", 1.1) or 1.1),
+        )
+    reply = result["choices"][0]["message"]["content"]
+    return {"message": {"role": "assistant", "content": reply}, "done": True}
+
+
+def generate(model=None, prompt="", options=None, **kwargs):
+    result = chat(messages=[{"role": "user", "content": prompt}], options=options)
+    return {"response": result["message"]["content"], "done": True}
+
+
+class _LocalOllamaResponse:
+    def __init__(self, payload, status_code=200, streaming=False):
+        self._payload = payload
+        self.status_code = status_code
+        self.streaming = streaming
+        self.headers = {"content-type": "application/x-ndjson" if streaming else "application/json"}
+        self.url = "http://127.0.0.1:11434"
+        self.reason = "OK"
+        self._closed = False
+        self.text = "" if streaming else json.dumps(payload, ensure_ascii=False)
+        self.content = self.text.encode("utf-8")
+
+    @property
+    def ok(self):
+        return self.status_code < 400
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise requests.HTTPError(f"Local LLM error: {self.status_code}")
+
+    def json(self):
+        if self.streaming:
+            raise ValueError("A streaming local response has no single JSON document.")
+        return self._payload
+
+    def iter_lines(self, decode_unicode=False):
+        if self.streaming:
+            for line in self._payload:
+                if self._closed:
+                    break
+                yield line.decode("utf-8") if decode_unicode and isinstance(line, bytes) else line
+        else:
+            line = json.dumps(self._payload, ensure_ascii=False)
+            yield line if decode_unicode else line.encode("utf-8")
+
+    def close(self):
+        self._closed = True
+        close = getattr(self._payload, "close", None)
+        if callable(close):
+            close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self.close()
+        return False
+
+
+def _is_local_ollama(url) -> bool:
+    value = str(url or "")
+    return "127.0.0.1:11434" in value or "localhost:11434" in value
+
+
+def request_get(url, *args, **kwargs):
+    if _is_local_ollama(url):
+        if "/api/tags" in str(url):
+            return _LocalOllamaResponse({"models": [{"name": "qwen2.5:1.5b"}]})
+        return _LocalOllamaResponse({"status": "ok"})
+    return _orig_get(url, *args, **kwargs)
+
+
+def request_post(url, *args, **kwargs):
+    if _is_local_ollama(url):
+        body = kwargs.get("json") or {}
+        endpoint = str(url)
+        if "/api/chat" in endpoint:
+            wants_stream = bool(body.get("stream", False))
+            payload = chat(
+                model=body.get("model"),
+                messages=body.get("messages", []),
+                stream=wants_stream,
+                options=body.get("options"),
+            )
+            return _LocalOllamaResponse(payload, streaming=wants_stream)
+        if "/api/generate" in endpoint:
+            payload = generate(
+                model=body.get("model"),
+                prompt=body.get("prompt", ""),
+                options=body.get("options"),
+            )
+            return _LocalOllamaResponse(payload)
+        return _LocalOllamaResponse({"status": "ok"})
+    return _orig_post(url, *args, **kwargs)
+
