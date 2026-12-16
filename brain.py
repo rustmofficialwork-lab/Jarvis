@@ -164,6 +164,29 @@ def load_config() -> dict:
                         defaults[k] = data[k]
     except Exception:
         pass
+
+    if not isinstance(defaults.get("gemini_api_key"), str):
+        defaults["gemini_api_key"] = ""
+    if not isinstance(defaults.get("ollama_model"), str) or not defaults["ollama_model"].strip():
+        defaults["ollama_model"] = "qwen2.5:1.5b"
+    else:
+        defaults["ollama_model"] = defaults["ollama_model"].strip()[:100]
+    if not isinstance(defaults.get("kokoro_voice"), str) or not defaults["kokoro_voice"].strip():
+        defaults["kokoro_voice"] = "am_michael"
+    else:
+        defaults["kokoro_voice"] = defaults["kokoro_voice"].strip()[:64]
+    for flag, fallback in (("wake_word_enabled", True), ("autopilot_enabled", True)):
+        if not isinstance(defaults.get(flag), bool):
+            defaults[flag] = fallback
+    pos = defaults.get("orb_pos")
+    if isinstance(pos, (list, tuple)) and len(pos) == 2:
+        try:
+            x, y = int(pos[0]), int(pos[1])
+            defaults["orb_pos"] = [max(-100000, min(100000, x)), max(-100000, min(100000, y))]
+        except (TypeError, ValueError, OverflowError):
+            defaults["orb_pos"] = None
+    elif pos is not None:
+        defaults["orb_pos"] = None
     return defaults
 
 
