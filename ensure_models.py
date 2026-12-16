@@ -56,7 +56,6 @@ def _download(url, destination, minimum_size):
 
 def ensure_all_models():
     os.makedirs(MODELS_DIR, exist_ok=True)
-    missing = []
     for filename, (url, minimum_size) in REQUIRED_MODELS.items():
         destination = os.path.join(MODELS_DIR, filename)
         legacy_destination = os.path.join(BASE_DIR, filename)
@@ -67,7 +66,6 @@ def ensure_all_models():
         print(f"Downloading {filename} ...", flush=True)
         _download(url, destination, minimum_size)
         print(f"Ready: {filename}", flush=True)
-        missing.append(filename)
     return True
 
 
