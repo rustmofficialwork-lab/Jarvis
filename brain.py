@@ -28,9 +28,9 @@ TIMERS_PATH = os.path.join(BASE_DIR, "timers.json")
 HABITS_PATH = os.path.join(BASE_DIR, "habits.json")
 LAST_HEARD_PATH = os.path.join(BASE_DIR, "last_heard.txt")
 
-_CHAT_HISTORY: deque[tuple[str, str]] = deque(maxlen=2)
+_CHAT_HISTORY: deque[tuple[str, str]] = deque(maxlen=12)
 _LAST_CHAT_TS: float = 0.0
-_CHAT_TTL_SEC: float = 150.0
+_CHAT_TTL_SEC: float = 900.0
 _OLLAMA_SUPPORTS_THINK_FLAG: bool = True
 _WARMUP_STARTED: bool = False
 
@@ -167,13 +167,10 @@ def load_config() -> dict:
 
 
 def save_config_value(key: str, value) -> None:
-    cfg = load_config()
-    cfg[key] = value
-    try:
-        with open(CONFIG_PATH, "w", encoding="utf-8") as f:
-            json.dump(cfg, f, indent=2, ensure_ascii=False)
-    except Exception:
-        pass
+    with _JSON_WRITE_LOCK:
+        cfg = load_config()
+        cfg[key] = value
+        _atomic_write_json(CONFIG_PATH, cfg)
 
 
 def ensure_ollama_running(wait_sec: float = 4.0) -> bool:
@@ -1654,7 +1651,7 @@ def _try_single_reflex(raw: str, is_chained_step: bool = False) -> str | None:
         mems = load_long_term_memory()
         if not mems:
             return "You haven't asked me to save any notes yet."
-        return f"Here's what I remember: {'; '.join(mems[-3:])}."
+        return f"Here's what I remember: {'; '.join(mems[-8:])}."
 
     if any(p in low for p in ("read clipboard", "clipboard padho", "what did i copy", "kya copy kiya", "read selected", "selected text padho")):
         txt = get_selected_or_clipboard_text(300)
