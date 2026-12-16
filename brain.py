@@ -337,31 +337,64 @@ def get_custom_workflow(name: str) -> str | None:
     return _load_habits().get("workflows", {}).get(clean_name)
 
 
+_JSON_WRITE_LOCK = threading.RLock()
+
+
+def _atomic_write_json(path: str, data) -> bool:
+    """Write JSON beside the destination, then atomically replace the old file."""
+    directory = os.path.dirname(path) or BASE_DIR
+    temp_path = None
+    try:
+        os.makedirs(directory, exist_ok=True)
+        fd, temp_path = tempfile.mkstemp(prefix=".jarvis-", suffix=".tmp", dir=directory)
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+            json.dump(data, handle, indent=2, ensure_ascii=False)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp_path, path)
+        return True
+    except (OSError, TypeError, ValueError):
+        if temp_path:
+            try:
+                os.remove(temp_path)
+            except OSError:
+                pass
+        return False
+
+
 def load_long_term_memory() -> list[str]:
     try:
-        if os.path.exists(MEMORY_PATH):
-            with open(MEMORY_PATH, "r", encoding="utf-8-sig") as f:
-                data = json.load(f)
-            if isinstance(data, list):
-                return [str(x).strip() for x in data if str(x).strip()]
-    except Exception:
+        with _JSON_WRITE_LOCK:
+            if os.path.exists(MEMORY_PATH):
+                with open(MEMORY_PATH, "r", encoding="utf-8-sig") as handle:
+                    data = json.load(handle)
+            else:
+                return []
+        if isinstance(data, list):
+            clean = []
+            seen = set()
+            for item in data:
+                fact = str(item).strip()
+                key = fact.casefold()
+                if fact and key not in seen:
+                    clean.append(fact[:500])
+                    seen.add(key)
+            return clean[-100:]
+    except (OSError, json.JSONDecodeError, TypeError, ValueError):
         pass
     return []
 
 
-def save_long_term_memory(fact: str) -> None:
-    fact = fact.strip()
+def save_long_term_memory(fact: str) -> bool:
+    fact = str(fact).strip()[:500]
     if not fact:
-        return
-    items = load_long_term_memory()
-    if fact.lower() not in {x.lower() for x in items}:
+        return False
+    with _JSON_WRITE_LOCK:
+        items = load_long_term_memory()
+        if fact.casefold() in {item.casefold() for item in items}:
+            return True
         items.append(fact)
-        items = items[-20:]
-        try:
-            with open(MEMORY_PATH, "w", encoding="utf-8") as f:
-                json.dump(items, f, indent=2, ensure_ascii=False)
-        except Exception:
-            pass
+        return _atomic_write_json(MEMORY_PATH, items[-100:])
 
 
 def _load_persisted_timers() -> list[dict]:
@@ -377,11 +410,7 @@ def _load_persisted_timers() -> list[dict]:
 
 
 def _save_persisted_timers(timers: list[dict]) -> None:
-    try:
-        with open(TIMERS_PATH, "w", encoding="utf-8") as f:
-            json.dump(timers, f, indent=2, ensure_ascii=False)
-    except Exception:
-        pass
+    _atomic_write_json(TIMERS_PATH, timers)
 
 
 def add_timer(seconds: int, label: str = "Timer") -> str:
@@ -2060,21 +2089,40 @@ def _v2_key_combo(*vks):
         u32.keybd_event(vk, 0, 2, 0)
         _v2_time.sleep(0.03)
 
-def _v2_type_text(text: str):
+def _v2_type_text(text: str) -> bool:
+    if not isinstance(text, str) or not text:
+        return False
     try:
         import pyautogui
         pyautogui.write(text, interval=0.02)
-        return
+        return True
     except Exception:
         pass
-    _v2_sub.run(["clip"], input=text.encode("utf-16le"), check=False)
-    _v2_time.sleep(0.08)
-    _v2_key_combo(0x11, 0x56)
+    try:
+        result = _v2_sub.run(
+            ["clip"],
+            input=text.encode("utf-16le"),
+            check=False,
+            creationflags=getattr(_v2_sub, "CREATE_NO_WINDOW", 0),
+        )
+        if result.returncode != 0:
+            return False
+        _v2_time.sleep(0.12)
+        _v2_key_combo(0x11, 0x56)
+        return True
+    except Exception:
+        return False
 
 def _v2_launch_app(target: str) -> bool:
-    t = target.strip().lower()
+    if not isinstance(target, str):
+        return False
+    t = target.strip().casefold()
+    if not t:
+        return False
     app_map = {
         "notepad": "notepad.exe",
+        "word": "winword.exe",
+        "editor": "notepad.exe",
         "calculator": "calc.exe",
         "calc": "calc.exe",
         "paint": "mspaint.exe",
@@ -2098,22 +2146,21 @@ def _v2_launch_app(target: str) -> bool:
         "documents": _v2_os.path.expanduser("~/Documents"),
         "music": _v2_os.path.expanduser("~/Music"),
     }
-    for k, cmd in app_map.items():
-        if k in t:
-            try:
-                if cmd.startswith("http") or cmd.startswith("ms-"):
-                    _v2_wb.open(cmd)
-                elif _v2_os.path.exists(cmd):
-                    _v2_os.startfile(cmd)
-                else:
-                    _v2_sub.Popen(cmd, shell=True)
-                return True
-            except Exception:
-                pass
+    # Match complete aliases, not arbitrary substrings from spoken input.
+    cmd = app_map.get(t)
+    if cmd is None:
+        return False
     try:
-        _v2_sub.Popen(f'start "" "{target.strip()}"', shell=True)
+        if cmd.startswith(("https://", "http://")):
+            return bool(_v2_wb.open(cmd))
+        if cmd.startswith("ms-"):
+            return bool(_v2_os.startfile(cmd))
+        if _v2_os.path.isdir(cmd):
+            _v2_os.startfile(cmd)
+            return True
+        _v2_sub.Popen([cmd], shell=False)
         return True
-    except Exception:
+    except (OSError, ValueError, _v2_sub.SubprocessError):
         return False
 
 def _v2_play_media(query: str) -> str:
@@ -2162,10 +2209,14 @@ def _v2_route(raw_text: str):
         app_name = m_chain_type.group(1)
         msg = _v2_re.sub(r'^.+?(?:usme|isme|me|mein)\s+', '', t, flags=_v2_re.I)
         msg = _v2_re.sub(r'\s*(?:likho|type\s*karo|likh\s*do)\s*$', '', msg, flags=_v2_re.I).strip()
-        _v2_launch_app(app_name)
+        if not msg:
+            return "Kya text likhna hai, woh bataiye."
+        if not _v2_launch_app(app_name):
+            return f"{app_name.capitalize()} open nahi ho paya; text type nahi kiya."
         _v2_time.sleep(1.1)
-        _v2_type_text(msg)
-        return f"{app_name.capitalize()} khol kar likh diya hai."
+        if not _v2_type_text(msg):
+            return f"{app_name.capitalize()} open hua, lekin text type nahi ho paya."
+        return f"{app_name.capitalize()} mein text type kar diya hai."
 
     m_chain_search = _v2_re.search(r'\b(?:browser|chrome|edge|google)\s+(?:khol\s*ke|kholke|open\s+and)\s+(.+?)\s+(?:search|dhundo|chalao|play)\b', tl)
     if m_chain_search:
@@ -2237,8 +2288,9 @@ def _v2_route(raw_text: str):
     # 5. Direct Type & Web Search
     m_type = _v2_re.match(r'^(?:type|likho)\s+(.+)$', t, flags=_v2_re.I)
     if m_type:
-        _v2_type_text(m_type.group(1).strip())
-        return "Type kar diya hai."
+        if _v2_type_text(m_type.group(1).strip()):
+            return "Text type kar diya hai."
+        return "Text type nahi ho paya. Active window aur typing permission check karein."
 
     m_search = _v2_re.search(r'(?:browser|google|chrome)\s*(?:mein|me|par|pe)?\s+(.+?)\s+(?:search|dhundo|khojo)\b', tl)
     if not m_search:
