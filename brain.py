@@ -2273,7 +2273,7 @@ def ask_gemma(prompt, *args, **kwargs):
     routed_reply = _v2_route(prompt) if isinstance(prompt, str) else None
     if routed_reply:
         return {"reply": _v2_sanitize_tts(routed_reply)}
-    result = _ask_gemma_base(prompt, *args, **kwargs)
+    result = _ask_gemma_base(prompt)
     if isinstance(result, dict) and "reply" in result:
         result["reply"] = _v2_sanitize_tts(result["reply"])
     elif isinstance(result, str):
