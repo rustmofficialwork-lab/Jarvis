@@ -21,8 +21,8 @@ def _safe_update_target(fname: str) -> str:
     parts = fname.split("/")
     if (
         fname.startswith("/")
-        or ":" in parts[0]
         or any(part in ("", ".", "..") for part in parts)
+        or any(any(char in '<>:"|?*' for char in part) or part.endswith((" ", ".")) for part in parts)
     ):
         raise ValueError(f"Unsafe update path: {fname}")
     root = os.path.realpath(BASE_DIR)
@@ -104,6 +104,7 @@ def check_and_apply_update() -> str:
         return "Update manifest contains an unsafe file path."
 
     tmp_dir = tempfile.mkdtemp(prefix="jarvis_upd_", dir=BASE_DIR)
+    update_applied = False
 
     try:
         download_root = os.path.join(tmp_dir, "download")
@@ -120,6 +121,7 @@ def check_and_apply_update() -> str:
             raise RuntimeError("Downloaded version manifest does not match the update.")
 
         _apply_staged_update(tmp_dir, files_to_update)
+        update_applied = True
 
         pyw = os.path.join(BASE_DIR, ".venv", "Scripts", "pythonw.exe")
         if not os.path.isfile(pyw):
@@ -131,6 +133,8 @@ def check_and_apply_update() -> str:
 
         return f"Jarvis version {remote_ver} par update ho gaya hai."
     except Exception as e:
+        if update_applied:
+            return f"Update files install ho gayi hain, lekin restart fail hua: {e}"
         return f"Update fail ho gaya, purana version safe hai: {e}"
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
