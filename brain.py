@@ -2076,11 +2076,13 @@ def stream_gemma_sentences(user_text: str):
             first_sent_ms = int((time.monotonic() - t_start) * 1000)
         emitted_sentences.append(tail)
         yield tail
-    elif not emitted_sentences and pending_confirm:
-        if first_sent_ms is None:
-            first_sent_ms = int((time.monotonic() - t_start) * 1000)
-        emitted_sentences.append(pending_confirm)
-        yield pending_confirm
+    if pending_confirm:
+        confirmation = clean_for_speech(pending_confirm)
+        if confirmation:
+            if first_sent_ms is None:
+                first_sent_ms = int((time.monotonic() - t_start) * 1000)
+            emitted_sentences.append(confirmation)
+            yield confirmation
 
     final_reply = " ".join(emitted_sentences).strip() or "Done."
     log_heard_event(user_text, f"[{backend_used} | vision={wants_vision} | 1st_sent={first_sent_ms or 0}ms] {final_reply}")
