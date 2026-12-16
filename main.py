@@ -37,8 +37,9 @@ os.makedirs(PHRASE_CACHE_DIR, exist_ok=True)
 CHIME_WAV_PATH = os.path.join(PHRASE_CACHE_DIR, "thinking_chime.wav")
 
 WHISPER_CONTEXT_PROMPT = (
-    "Jarvis, open browser, Chrome, VS Code, Notepad, YouTube se song play kar, "
-    "gaana chalao, kholo, band karo, close karo, screen dekho, click karo, likho, what is, explain."
+    "JARVIS voice assistant commands in English, Hindi, and Hinglish. "
+    "Examples: Jarvis, open browser; Chrome kholo; YouTube par gaana chalao; "
+    "screen dekho; click karo; text likho; kya hai; samjhao; band karo."
 )
 END_SPEECH_SILENCE_SEC = 1.65
 SHORT_STARTER_SILENCE_SEC = 6.0
@@ -463,7 +464,7 @@ class JarvisOrb(QWidget):
                 return
             segments, _ = self.whisper_model.transcribe(
                 audio_16k,
-                language="en",
+                language=None,
                 beam_size=1,
                 best_of=1,
                 vad_filter=False,
@@ -481,7 +482,7 @@ class JarvisOrb(QWidget):
             return
         if not text or len(text) < 2:
             self.state = "idle"
-        self._is_followup_listen = False
+            self._is_followup_listen = False
             return
         self.abort_speech_event.clear()
         self.brain_worker = BrainWorker(text, self.kokoro_engine, PHRASE_CACHE_DIR, self.abort_speech_event, tid)
@@ -502,14 +503,14 @@ class JarvisOrb(QWidget):
         self._is_followup_listen = False
 
     def _mic_loop(self):
-        dev = sd.query_devices(kind="input")
-        self._mic_sr = int(dev.get("default_samplerate", 16000))
-        block = max(512, int(self._mic_sr * 0.04))
-        pre_blocks = max(4, int(0.85 / 0.04))
-        self._pre_buffer = deque(maxlen=pre_blocks)
+        self._mic_sr = 16000
         oww_buf = np.zeros(0, dtype=np.int16)
-
         try:
+            dev = sd.query_devices(kind="input")
+            self._mic_sr = int(dev.get("default_samplerate", 16000))
+            block = max(512, int(self._mic_sr * 0.04))
+            pre_blocks = max(4, int(0.85 / 0.04))
+            self._pre_buffer = deque(maxlen=pre_blocks)
             with sd.InputStream(samplerate=self._mic_sr, channels=1, dtype="int16", blocksize=block) as stream:
                 while not self._stop_mic.is_set():
                     data, _ = stream.read(block)
