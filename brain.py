@@ -230,11 +230,7 @@ def _load_habits() -> dict:
 
 
 def _save_habits(data: dict) -> None:
-    try:
-        with open(HABITS_PATH, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2, ensure_ascii=False)
-    except Exception:
-        pass
+    _atomic_write_json(HABITS_PATH, data)
 
 
 def record_path_habit(path: str) -> None:
@@ -2117,6 +2113,8 @@ def _v2_launch_app(target: str) -> bool:
     if not isinstance(target, str):
         return False
     t = target.strip().casefold()
+    t = re.sub(r"^(?:the|my)\\s+", "", t)
+    t = re.sub(r"\\s+app$", "", t)
     if not t:
         return False
     app_map = {
@@ -2154,7 +2152,8 @@ def _v2_launch_app(target: str) -> bool:
         if cmd.startswith(("https://", "http://")):
             return bool(_v2_wb.open(cmd))
         if cmd.startswith("ms-"):
-            return bool(_v2_os.startfile(cmd))
+            _v2_os.startfile(cmd)
+            return True
         if _v2_os.path.isdir(cmd):
             _v2_os.startfile(cmd)
             return True
@@ -2162,6 +2161,23 @@ def _v2_launch_app(target: str) -> bool:
         return True
     except (OSError, ValueError, _v2_sub.SubprocessError):
         return False
+
+def _v2_wait_for_foreground_app(app_name: str, timeout: float = 5.0) -> bool:
+    expected = {
+        "notepad": ("notepad.exe", "notepad"),
+        "word": ("winword.exe", "word"),
+        "editor": ("notepad.exe", "notepad"),
+    }.get(app_name.casefold(), ())
+    if not expected:
+        return False
+    deadline = _v2_time.monotonic() + max(0.5, timeout)
+    while _v2_time.monotonic() < deadline:
+        title, process_name = get_active_window_info()
+        if process_name.casefold() == expected[0] or expected[1] in title.casefold():
+            return True
+        _v2_time.sleep(0.15)
+    return False
+
 
 def _v2_play_media(query: str) -> str:
     q_clean = query.strip()
@@ -2213,7 +2229,8 @@ def _v2_route(raw_text: str):
             return "Kya text likhna hai, woh bataiye."
         if not _v2_launch_app(app_name):
             return f"{app_name.capitalize()} open nahi ho paya; text type nahi kiya."
-        _v2_time.sleep(1.1)
+        if not _v2_wait_for_foreground_app(app_name):
+            return f"{app_name.capitalize()} start hua, lekin active window confirm nahi hui; text type nahi kiya."
         if not _v2_type_text(msg):
             return f"{app_name.capitalize()} open hua, lekin text type nahi ho paya."
         return f"{app_name.capitalize()} mein text type kar diya hai."
