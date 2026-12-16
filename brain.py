@@ -175,14 +175,13 @@ def save_config_value(key: str, value) -> None:
 
 
 def ensure_ollama_running(wait_sec: float = 4.0) -> bool:
-    local_llm.install_hook()
     return local_llm.model_exists()
 
 
 
 def _resolve_best_local_model(preferred: str) -> str:
     try:
-        r = requests.get("http://127.0.0.1:11434/api/tags", timeout=0.8)
+        r = local_llm.request_get("http://127.0.0.1:11434/api/tags", timeout=0.8)
         if r.status_code == 200:
             installed = [m.get("name", "") for m in r.json().get("models", []) if m.get("name")]
             if installed:
@@ -199,7 +198,6 @@ def _resolve_best_local_model(preferred: str) -> str:
 
 def _background_warmup_worker() -> None:
     time.sleep(0.5)
-    local_llm.install_hook()
     local_llm.warmup()
 
 
@@ -2026,7 +2024,7 @@ def _stream_ollama_tokens(model: str, system_prompt: str, history_snapshot: list
         }
         if use_think:
             payload["think"] = False
-        return requests.post("http://127.0.0.1:11434/api/chat", json=payload, stream=True, timeout=18.0)
+        return local_llm.request_post("http://127.0.0.1:11434/api/chat", json=payload, stream=True, timeout=18.0)
 
     resp = _open_req(_OLLAMA_SUPPORTS_THINK_FLAG)
     if resp.status_code == 400 and _OLLAMA_SUPPORTS_THINK_FLAG:
