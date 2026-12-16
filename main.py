@@ -157,13 +157,14 @@ def synthesize_kokoro_wav(engine_tuple, text: str, out_wav: str) -> float:
         return 0.0
     voice = str(load_config().get("kokoro_voice", "am_michael")).strip() or "am_michael"
     mode, eng = engine_tuple if isinstance(engine_tuple, tuple) else ("sapi", None)
+    has_devanagari = bool(re.search(r"[\\u0900-\\u097F]", clean_txt))
 
     try:
-        if mode == "onnx" and eng is not None:
+        if not has_devanagari and mode == "onnx" and eng is not None:
             samples, sr = eng.create(clean_txt, voice=voice, speed=1.12, lang="en-us")
             return _write_wav_f32(out_wav, np.asarray(samples, dtype=np.float32), int(sr))
 
-        if mode == "torch" and eng is not None:
+        if not has_devanagari and mode == "torch" and eng is not None:
             chunks = []
             for _, _, audio in eng(clean_txt, voice=voice, speed=1.12):
                 chunks.append(np.asarray(audio, dtype=np.float32))
@@ -178,6 +179,8 @@ def synthesize_kokoro_wav(engine_tuple, text: str, out_wav: str) -> float:
         ps = (
             "Add-Type -AssemblyName System.Speech; "
             "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+            "$v = $s.GetInstalledVoices() | Where-Object { $_.VoiceInfo.Culture.Name -like 'hi-*' } | Select-Object -First 1; "
+            "if ($v) { $s.SelectVoice($v.VoiceInfo.Name) }; "
             "$s.Rate = 2; "
             f"$s.SetOutputToWaveFile('{safe_wav}'); "
             f"$s.Speak('{safe_txt}'); "
