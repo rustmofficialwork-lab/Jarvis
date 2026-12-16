@@ -1,0 +1,2332 @@
+import os
+import re
+import glob
+import json
+import time
+import ctypes
+import shutil
+import socket
+import tempfile
+import threading
+import urllib.parse
+import webbrowser
+import subprocess
+from datetime import datetime
+from collections import deque
+import requests
+
+try:
+    import psutil
+except Exception:
+    psutil = None
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+CONFIG_PATH = os.path.join(BASE_DIR, "config.json")
+MEMORY_PATH = os.path.join(BASE_DIR, "memory.json")
+TIMERS_PATH = os.path.join(BASE_DIR, "timers.json")
+HABITS_PATH = os.path.join(BASE_DIR, "habits.json")
+LAST_HEARD_PATH = os.path.join(BASE_DIR, "last_heard.txt")
+
+_CHAT_HISTORY: deque[tuple[str, str]] = deque(maxlen=2)
+_LAST_CHAT_TS: float = 0.0
+_CHAT_TTL_SEC: float = 150.0
+_OLLAMA_SUPPORTS_THINK_FLAG: bool = True
+_WARMUP_STARTED: bool = False
+
+_user32 = ctypes.windll.user32
+_kernel32 = ctypes.windll.kernel32
+_user32.OpenClipboard.argtypes = [ctypes.c_void_p]
+_user32.OpenClipboard.restype = ctypes.c_bool
+_user32.CloseClipboard.argtypes = []
+_user32.CloseClipboard.restype = ctypes.c_bool
+_user32.EmptyClipboard.argtypes = []
+_user32.EmptyClipboard.restype = ctypes.c_bool
+_user32.GetClipboardData.argtypes = [ctypes.c_uint]
+_user32.GetClipboardData.restype = ctypes.c_void_p
+_user32.SetClipboardData.argtypes = [ctypes.c_uint, ctypes.c_void_p]
+_user32.SetClipboardData.restype = ctypes.c_void_p
+_user32.MapVirtualKeyW.argtypes = [ctypes.c_uint, ctypes.c_uint]
+_user32.MapVirtualKeyW.restype = ctypes.c_uint
+_user32.PostMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
+_user32.PostMessageW.restype = ctypes.c_bool
+_user32.GetWindowThreadProcessId.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong)]
+_user32.GetWindowThreadProcessId.restype = ctypes.c_ulong
+_user32.FindWindowW.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p]
+_user32.FindWindowW.restype = ctypes.c_void_p
+_user32.IsWindowVisible.argtypes = [ctypes.c_void_p]
+_user32.IsWindowVisible.restype = ctypes.c_bool
+_user32.GetWindowTextLengthW.argtypes = [ctypes.c_void_p]
+_user32.GetWindowTextLengthW.restype = ctypes.c_int
+_user32.GetWindowTextW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_int]
+_user32.GetWindowTextW.restype = ctypes.c_int
+_kernel32.GlobalAlloc.argtypes = [ctypes.c_uint, ctypes.c_size_t]
+_kernel32.GlobalAlloc.restype = ctypes.c_void_p
+_kernel32.GlobalLock.argtypes = [ctypes.c_void_p]
+_kernel32.GlobalLock.restype = ctypes.c_void_p
+_kernel32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+_kernel32.GlobalUnlock.restype = ctypes.c_bool
+_kernel32.GlobalFree.argtypes = [ctypes.c_void_p]
+_kernel32.GlobalFree.restype = ctypes.c_void_p
+
+
+class _MEMORYSTATUSEX(ctypes.Structure):
+    _fields_ = [
+        ("dwLength", ctypes.c_ulong),
+        ("dwMemoryLoad", ctypes.c_ulong),
+        ("ullTotalPhys", ctypes.c_ulonglong),
+        ("ullAvailPhys", ctypes.c_ulonglong),
+        ("ullTotalPageFile", ctypes.c_ulonglong),
+        ("ullAvailPageFile", ctypes.c_ulonglong),
+        ("ullTotalVirtual", ctypes.c_ulonglong),
+        ("ullAvailVirtual", ctypes.c_ulonglong),
+        ("sullAvailExtendedVirtual", ctypes.c_ulonglong),
+    ]
+
+
+class _SYSTEM_POWER_STATUS(ctypes.Structure):
+    _fields_ = [
+        ("ACLineStatus", ctypes.c_byte),
+        ("BatteryFlag", ctypes.c_byte),
+        ("BatteryLifePercent", ctypes.c_byte),
+        ("SystemStatusFlag", ctypes.c_byte),
+        ("BatteryLifeTime", ctypes.c_ulong),
+        ("BatteryFullLifeTime", ctypes.c_ulong),
+    ]
+
+
+def log_heard_event(heard: str, action_reply: str) -> None:
+    try:
+        with open(LAST_HEARD_PATH, "w", encoding="utf-8") as f:
+            f.write(f"[{time.strftime('%H:%M:%S')}] HEARD: {heard}\nREPLY: {action_reply}\n")
+    except Exception:
+        pass
+
+
+def _get_system_metrics() -> dict:
+    info = {"ram_pct": None, "ram_used_gb": None, "ram_total_gb": None, "cpu_pct": None, "bat_pct": None, "charging": None}
+    if psutil is not None:
+        try:
+            vm = psutil.virtual_memory()
+            info["ram_pct"] = float(vm.percent)
+            info["ram_used_gb"] = vm.used / (1024 ** 3)
+            info["ram_total_gb"] = vm.total / (1024 ** 3)
+            info["cpu_pct"] = float(psutil.cpu_percent(interval=0.04))
+            bat = psutil.sensors_battery()
+            if bat:
+                info["bat_pct"] = float(bat.percent)
+                info["charging"] = bool(bat.power_plugged)
+            return info
+        except Exception:
+            pass
+
+    try:
+        ms = _MEMORYSTATUSEX()
+        ms.dwLength = ctypes.sizeof(_MEMORYSTATUSEX)
+        if _kernel32.GlobalMemoryStatusEx(ctypes.byref(ms)):
+            info["ram_pct"] = float(ms.dwMemoryLoad)
+            info["ram_used_gb"] = (ms.ullTotalPhys - ms.ullAvailPhys) / (1024 ** 3)
+            info["ram_total_gb"] = ms.ullTotalPhys / (1024 ** 3)
+    except Exception:
+        pass
+
+    try:
+        sps = _SYSTEM_POWER_STATUS()
+        if _kernel32.GetSystemPowerStatus(ctypes.byref(sps)) and sps.BatteryLifePercent <= 100:
+            info["bat_pct"] = float(sps.BatteryLifePercent)
+            info["charging"] = (sps.ACLineStatus == 1)
+    except Exception:
+        pass
+    return info
+
+
+def clear_chat_history() -> None:
+    _CHAT_HISTORY.clear()
+
+
+def load_config() -> dict:
+    defaults = {
+        "ollama_model": "qwen2.5:1.5b",
+        "gemini_api_key": "",
+        "kokoro_voice": "am_michael",
+        "wake_word_enabled": True,
+        "autopilot_enabled": True,
+        "orb_pos": None
+    }
+    try:
+        if os.path.exists(CONFIG_PATH):
+            with open(CONFIG_PATH, "r", encoding="utf-8-sig") as f:
+                data = json.load(f)
+            if isinstance(data, dict):
+                for k in defaults:
+                    if k in data:
+                        defaults[k] = data[k]
+    except Exception:
+        pass
+    return defaults
+
+
+def save_config_value(key: str, value) -> None:
+    cfg = load_config()
+    cfg[key] = value
+    try:
+        with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, indent=2, ensure_ascii=False)
+    except Exception:
+        pass
+
+
+def ensure_ollama_running(wait_sec: float = 4.0) -> bool:
+    def _port_open() -> bool:
+        try:
+            with socket.create_connection(("127.0.0.1", 11434), timeout=0.2):
+                return True
+        except Exception:
+            return False
+
+    if _port_open():
+        return True
+
+    ollama_exe = shutil.which("ollama")
+    if not ollama_exe:
+        local_candidate = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Ollama", "ollama.exe")
+        if os.path.exists(local_candidate):
+            ollama_exe = local_candidate
+
+    if not ollama_exe:
+        return False
+
+    try:
+        subprocess.Popen(
+            [ollama_exe, "serve"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=subprocess.CREATE_NO_WINDOW
+        )
+    except Exception:
+        return False
+
+    deadline = time.monotonic() + wait_sec
+    while time.monotonic() < deadline:
+        if _port_open():
+            return True
+        time.sleep(0.2)
+    return False
+
+
+def _resolve_best_local_model(preferred: str) -> str:
+    try:
+        r = requests.get("http://127.0.0.1:11434/api/tags", timeout=0.8)
+        if r.status_code == 200:
+            installed = [m.get("name", "") for m in r.json().get("models", []) if m.get("name")]
+            if installed:
+                if preferred in installed:
+                    return preferred
+                for fast_candidate in ("qwen2.5:1.5b", "qwen3:1.7b", "gemma3:1b", "llama3.2:1b"):
+                    if fast_candidate in installed:
+                        return fast_candidate
+                return installed[0]
+    except Exception:
+        pass
+    return preferred or "qwen2.5:1.5b"
+
+
+def _background_warmup_worker() -> None:
+    time.sleep(1.0)
+    if not ensure_ollama_running(4.0):
+        return
+    cfg = load_config()
+    model = _resolve_best_local_model(str(cfg.get("ollama_model", "qwen2.5:1.5b")).strip())
+    try:
+        requests.post(
+            "http://127.0.0.1:11434/api/chat",
+            json={
+                "model": model,
+                "messages": [{"role": "user", "content": "hi"}],
+                "stream": False,
+                "keep_alive": -1,
+                "options": {"num_predict": 140, "num_ctx": 512, "num_thread": 4}
+            },
+            timeout=15.0
+        )
+    except Exception:
+        pass
+
+
+def start_background_warmup() -> None:
+    global _WARMUP_STARTED
+    if _WARMUP_STARTED:
+        return
+    _WARMUP_STARTED = True
+    threading.Thread(target=_background_warmup_worker, daemon=True).start()
+
+
+def _load_habits() -> dict:
+    try:
+        if os.path.exists(HABITS_PATH):
+            with open(HABITS_PATH, "r", encoding="utf-8-sig") as f:
+                data = json.load(f)
+            if isinstance(data, dict):
+                data.setdefault("paths", {})
+                data.setdefault("apps", {})
+                data.setdefault("workflows", {})
+                return data
+    except Exception:
+        pass
+    return {"paths": {}, "apps": {}, "workflows": {}}
+
+
+def _save_habits(data: dict) -> None:
+    try:
+        with open(HABITS_PATH, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+    except Exception:
+        pass
+
+
+def record_path_habit(path: str) -> None:
+    if not path or not os.path.exists(path):
+        return
+    data = _load_habits()
+    paths = data.setdefault("paths", {})
+    norm = os.path.abspath(path)
+    entry = paths.get(norm, {"name": os.path.basename(norm).lower(), "count": 0, "ts": 0.0, "hour": datetime.now().hour})
+    entry["count"] = int(entry.get("count", 0)) + 1
+    entry["ts"] = time.time()
+    entry["hour"] = datetime.now().hour
+    paths[norm] = entry
+    if len(paths) > 40:
+        sorted_items = sorted(paths.items(), key=lambda kv: (kv[1].get("count", 0), kv[1].get("ts", 0.0)), reverse=True)[:40]
+        data["paths"] = dict(sorted_items)
+    _save_habits(data)
+
+
+def record_app_habit(app_label: str) -> None:
+    clean = re.sub(r"\s+", " ", app_label.lower().strip())
+    if not clean or len(clean) > 45:
+        return
+    data = _load_habits()
+    apps = data.setdefault("apps", {})
+    entry = apps.get(clean, {"count": 0, "ts": 0.0})
+    entry["count"] = int(entry.get("count", 0)) + 1
+    entry["ts"] = time.time()
+    apps[clean] = entry
+    if len(apps) > 30:
+        sorted_apps = sorted(apps.items(), key=lambda kv: (kv[1].get("count", 0), kv[1].get("ts", 0.0)), reverse=True)[:30]
+        data["apps"] = dict(sorted_apps)
+    _save_habits(data)
+
+
+def lookup_habit_path(query: str) -> str | None:
+    data = _load_habits()
+    paths = data.get("paths", {})
+    if not paths:
+        return None
+    q = query.lower().strip()
+    if q in ("last", "recent", "frequent", "favorite", "mera project", "my project", "mera folder", "my folder"):
+        valid = [(p, meta) for p, meta in paths.items() if os.path.exists(p)]
+        if not valid:
+            return None
+        valid.sort(key=lambda kv: (kv[1].get("count", 0), kv[1].get("ts", 0.0)), reverse=True)
+        return valid[0][0]
+    tokens = [t for t in re.findall(r"[a-z0-9]+", q) if len(t) >= 2]
+    if not tokens:
+        return None
+    best_p, best_sc = None, (0, 0)
+    for p, meta in paths.items():
+        if not os.path.exists(p):
+            continue
+        name = meta.get("name", os.path.basename(p).lower())
+        hits = sum(1 for tok in tokens if tok in name)
+        if hits >= 1:
+            sc = (hits, int(meta.get("count", 1)))
+            if sc > best_sc:
+                best_sc = sc
+                best_p = p
+    return best_p
+
+
+def get_top_habits_summary() -> str:
+    data = _load_habits()
+    apps = sorted(data.get("apps", {}).items(), key=lambda kv: kv[1].get("count", 0), reverse=True)[:2]
+    paths = sorted(
+        [(os.path.basename(p), m.get("count", 0)) for p, m in data.get("paths", {}).items() if os.path.exists(p)],
+        key=lambda x: x[1],
+        reverse=True
+    )[:2]
+    parts = []
+    if apps:
+        parts.append("top apps: " + ", ".join(f"{name} ({cnt} times)" for name, cnt in apps))
+    if paths:
+        parts.append("top folders or files: " + ", ".join(f"{name} ({cnt} times)" for name, cnt in paths))
+    if not parts:
+        return "I am still learning your workspace habits. Open a few apps or folders first."
+    return "Your learned habits include " + " and ".join(parts) + "."
+
+
+def clear_habits() -> str:
+    _save_habits({"paths": {}, "apps": {}, "workflows": {}})
+    return "Workspace habits cleared."
+
+
+def save_custom_workflow(name: str, steps_text: str) -> str:
+    clean_name = re.sub(r"[^\w\s]", "", name.lower()).strip()
+    if not clean_name or not steps_text.strip():
+        return "Please specify a workflow name and steps."
+    data = _load_habits()
+    data.setdefault("workflows", {})[clean_name] = steps_text.strip()
+    _save_habits(data)
+    return f"Saved workflow {clean_name}."
+
+
+def get_custom_workflow(name: str) -> str | None:
+    clean_name = re.sub(r"[^\w\s]", "", name.lower()).strip()
+    return _load_habits().get("workflows", {}).get(clean_name)
+
+
+def load_long_term_memory() -> list[str]:
+    try:
+        if os.path.exists(MEMORY_PATH):
+            with open(MEMORY_PATH, "r", encoding="utf-8-sig") as f:
+                data = json.load(f)
+            if isinstance(data, list):
+                return [str(x).strip() for x in data if str(x).strip()]
+    except Exception:
+        pass
+    return []
+
+
+def save_long_term_memory(fact: str) -> None:
+    fact = fact.strip()
+    if not fact:
+        return
+    items = load_long_term_memory()
+    if fact.lower() not in {x.lower() for x in items}:
+        items.append(fact)
+        items = items[-20:]
+        try:
+            with open(MEMORY_PATH, "w", encoding="utf-8") as f:
+                json.dump(items, f, indent=2, ensure_ascii=False)
+        except Exception:
+            pass
+
+
+def _load_persisted_timers() -> list[dict]:
+    try:
+        if os.path.exists(TIMERS_PATH):
+            with open(TIMERS_PATH, "r", encoding="utf-8-sig") as f:
+                data = json.load(f)
+            if isinstance(data, list):
+                return [t for t in data if isinstance(t, dict) and "end_ts" in t]
+    except Exception:
+        pass
+    return []
+
+
+def _save_persisted_timers(timers: list[dict]) -> None:
+    try:
+        with open(TIMERS_PATH, "w", encoding="utf-8") as f:
+            json.dump(timers, f, indent=2, ensure_ascii=False)
+    except Exception:
+        pass
+
+
+def add_timer(seconds: int, label: str = "Timer") -> str:
+    seconds = max(3, int(seconds))
+    clean_label = label.strip() or "Timer"
+    timers = _load_persisted_timers()
+    timers.append({"end_ts": time.time() + seconds, "label": clean_label})
+    _save_persisted_timers(timers)
+    if seconds >= 60:
+        mins, rem = divmod(seconds, 60)
+        dur_str = f"{mins} minute" + ("s" if mins > 1 else "") + (f" and {rem} seconds" if rem else "")
+    else:
+        dur_str = f"{seconds} seconds"
+    return f"Timer set for {dur_str} for {clean_label}."
+
+
+def clear_all_timers() -> None:
+    _save_persisted_timers([])
+
+
+def get_next_timer_status() -> str:
+    now = time.time()
+    timers = [t for t in _load_persisted_timers() if float(t.get("end_ts", 0)) > now]
+    if not timers:
+        return "No active timers right now."
+    timers.sort(key=lambda x: float(x["end_ts"]))
+    rem = max(1, int(float(timers[0]["end_ts"]) - now))
+    if rem >= 60:
+        mins, secs = divmod(rem, 60)
+        return f"{mins} minutes and {secs} seconds left on your timer for {timers[0].get('label', 'Timer')}."
+    return f"{rem} seconds left on your timer for {timers[0].get('label', 'Timer')}."
+
+
+def pop_due_timers() -> list[str]:
+    now = time.time()
+    timers = _load_persisted_timers()
+    if not timers:
+        return []
+    due_msgs, remaining = [], []
+    changed = False
+    for t in timers:
+        if now >= float(t.get("end_ts", 0)):
+            due_msgs.append(f"Time is up for {t.get('label', 'Timer')}!")
+            changed = True
+        else:
+            remaining.append(t)
+    if changed:
+        _save_persisted_timers(remaining)
+    return due_msgs
+
+
+def is_online(timeout: float = 0.45) -> bool:
+    for host in ("1.1.1.1", "8.8.8.8"):
+        try:
+            with socket.create_connection((host, 53), timeout=timeout):
+                return True
+        except Exception:
+            continue
+    return False
+
+
+def play_youtube_query(raw_query: str, auto_play: bool = True) -> str:
+    q = raw_query.strip()
+    generic_words = {
+        "koi song", "koi gaana", "any song", "song", "songs", "gaana",
+        "music", "koi music", "a song", "koi bhi song", "koi bhi gaana", "play song"
+    }
+    if not q or q.lower() in generic_words:
+        q = "trending hindi songs"
+        spoken_label = "songs on YouTube"
+    else:
+        spoken_label = q
+
+    record_app_habit("youtube")
+    encoded = urllib.parse.quote_plus(q)
+    search_url = f"https://www.youtube.com/results?search_query={encoded}"
+    if auto_play:
+        try:
+            resp = requests.get(
+                search_url,
+                headers={
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+                    "Cookie": "CONSENT=YES+cb.20210328-17-p0.en+FX+100"
+                },
+                timeout=1.6
+            )
+            m = re.search(r'"videoId":"([a-zA-Z0-9_-]{11})"', resp.text)
+            if m:
+                vid_id = m.group(1)
+                webbrowser.open(f"https://www.youtube.com/watch?v={vid_id}&autoplay=1")
+                return f"Playing {spoken_label}."
+        except Exception:
+            pass
+
+    webbrowser.open(search_url)
+    return f"Opening YouTube for {spoken_label}."
+
+
+def deduplicate_speech(text: str) -> str:
+    words = text.strip().split()
+    if len(words) >= 4:
+        half = len(words) // 2
+        if words[:half] == words[half:half * 2]:
+            words = words[:half] + words[half * 2:]
+    return " ".join(words).strip()
+
+
+def clean_for_speech(text: str) -> str:
+    if not text:
+        return ""
+    s = re.sub(r"<think>[\s\S]*?</think>", " ", text, flags=re.I)
+    s = re.sub(r"```[\s\S]*?```", " code snippet ", s)
+    s = re.sub(r"`([^`]+)`", r"\1", s)
+    s = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", s)
+    s = re.sub(r"https?://\S+", "", s)
+    s = s.replace("%", " percent ").replace("&", " and ")
+    s = re.sub(r"[#*_~>|]+", " ", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    return s
+
+
+def get_active_window_info() -> tuple[str, str]:
+    try:
+        hwnd = _user32.GetForegroundWindow()
+        if not hwnd:
+            return "", ""
+        length = _user32.GetWindowTextLengthW(hwnd)
+        title = ""
+        if length > 0:
+            buf = ctypes.create_unicode_buffer(length + 1)
+            _user32.GetWindowTextW(hwnd, buf, length + 1)
+            title = buf.value.strip()
+        if title.lower() in ("", "program manager", "jarvis", "task switching"):
+            return "", ""
+        proc_name = ""
+        pid = ctypes.c_ulong(0)
+        _user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        if pid.value and psutil is not None:
+            try:
+                proc_name = psutil.Process(pid.value).name()
+            except Exception:
+                pass
+        return title[:110], proc_name
+    except Exception:
+        return "", ""
+
+
+def get_active_window_title() -> str:
+    title, _ = get_active_window_info()
+    return title
+
+
+def _open_clipboard_retry(retries: int = 5) -> bool:
+    for _ in range(retries):
+        if _user32.OpenClipboard(None):
+            return True
+        time.sleep(0.012)
+    return False
+
+
+def get_clipboard_text(max_chars: int = 1500) -> str:
+    CF_UNICODETEXT = 13
+    try:
+        if not _open_clipboard_retry():
+            return ""
+        try:
+            handle = _user32.GetClipboardData(CF_UNICODETEXT)
+            if not handle:
+                return ""
+            ptr = _kernel32.GlobalLock(handle)
+            if not ptr:
+                return ""
+            try:
+                return ctypes.wstring_at(ptr).strip()[:max_chars]
+            finally:
+                _kernel32.GlobalUnlock(handle)
+        finally:
+            _user32.CloseClipboard()
+    except Exception:
+        return ""
+
+
+def _set_clipboard_text(text: str) -> bool:
+    CF_UNICODETEXT = 13
+    GMEM_MOVEABLE = 0x0002
+    if not text:
+        return False
+    h_mem = None
+    try:
+        data = text.encode("utf-16-le") + b"\x00\x00"
+        h_mem = _kernel32.GlobalAlloc(GMEM_MOVEABLE, len(data))
+        if not h_mem:
+            return False
+        ptr = _kernel32.GlobalLock(h_mem)
+        if not ptr:
+            _kernel32.GlobalFree(h_mem)
+            return False
+        ctypes.memmove(ptr, data, len(data))
+        _kernel32.GlobalUnlock(h_mem)
+        if _open_clipboard_retry():
+            _user32.EmptyClipboard()
+            res = _user32.SetClipboardData(CF_UNICODETEXT, h_mem)
+            _user32.CloseClipboard()
+            if res:
+                return True
+        _kernel32.GlobalFree(h_mem)
+        return False
+    except Exception:
+        if h_mem:
+            try:
+                _kernel32.GlobalFree(h_mem)
+            except Exception:
+                pass
+        return False
+
+
+def _send_key(vk_code: int, presses: int = 1) -> None:
+    scan = _user32.MapVirtualKeyW(vk_code, 0)
+    for _ in range(presses):
+        _user32.keybd_event(vk_code, scan, 0, 0)
+        _user32.keybd_event(vk_code, scan, 0x0002, 0)
+        time.sleep(0.02)
+
+
+def _send_combo(vk1: int, vk2: int) -> None:
+    s1 = _user32.MapVirtualKeyW(vk1, 0)
+    s2 = _user32.MapVirtualKeyW(vk2, 0)
+    _user32.keybd_event(vk1, s1, 0, 0)
+    _user32.keybd_event(vk2, s2, 0, 0)
+    time.sleep(0.025)
+    _user32.keybd_event(vk2, s2, 0x0002, 0)
+    _user32.keybd_event(vk1, s1, 0x0002, 0)
+
+
+def dictate_text_into_active_window(text: str, focus_delay: float = 0.0, press_enter: bool = False) -> str:
+    if focus_delay > 0.0:
+        time.sleep(focus_delay)
+    prev_clip = get_clipboard_text(2000)
+    if not _set_clipboard_text(text):
+        return "Clipboard busy, could not type text."
+    time.sleep(0.04)
+    _send_combo(0x11, 0x56)
+    time.sleep(0.15)
+    if press_enter:
+        _send_key(0x0D, 1)
+    if prev_clip:
+        _set_clipboard_text(prev_clip)
+    return "Done."
+
+
+def get_selected_or_clipboard_text(max_chars: int = 1500) -> str:
+    prev_clip = get_clipboard_text(max_chars)
+    try:
+        if _open_clipboard_retry():
+            _user32.EmptyClipboard()
+            _user32.CloseClipboard()
+        _send_combo(0x11, 0x43)
+        time.sleep(0.18)
+        grabbed = get_clipboard_text(max_chars)
+        if grabbed:
+            return grabbed
+        if prev_clip:
+            _set_clipboard_text(prev_clip)
+            return prev_clip
+    except Exception:
+        pass
+    return prev_clip
+
+
+def inspect_screen_context(include_ocr: bool = True, include_ui: bool = True, max_ocr_chars: int = 850) -> dict:
+    win_title, proc_name = get_active_window_info()
+    ctx = {
+        "window_title": win_title,
+        "process_name": proc_name,
+        "ocr_text": "",
+        "ui_elements": []
+    }
+    if not include_ocr and not include_ui:
+        return ctx
+
+    tmp_png = os.path.join(tempfile.gettempdir(), f"jarvis_ocr_{os.getpid()}.png")
+    safe_png = tmp_png.replace("'", "''")
+
+    ocr_ps = ""
+    if include_ocr:
+        ocr_ps = (
+            "Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Runtime.WindowsRuntime; "
+            "$bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; "
+            "$bmp = New-Object System.Drawing.Bitmap($bounds.Width, $bounds.Height); "
+            "$g = [System.Drawing.Graphics]::FromImage($bmp); "
+            "$g.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size); "
+            f"$bmp.Save('{safe_png}', [System.Drawing.Imaging.ImageFormat]::Png); "
+            "$g.Dispose(); $bmp.Dispose(); "
+            "[void][Windows.Storage.StorageFile, Windows.Storage, ContentType=WindowsRuntime]; "
+            "[void][Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics.Imaging, ContentType=WindowsRuntime]; "
+            "[void][Windows.Graphics.Imaging.SoftwareBitmap, Windows.Graphics.Imaging, ContentType=WindowsRuntime]; "
+            "[void][Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType=WindowsRuntime]; "
+            "$ocr = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages(); "
+            "if ($null -ne $ocr) { "
+            "  $asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]; "
+            "  function Await($WinRtTask, $ResultType) { $netTask = $asTaskGeneric.MakeGenericMethod($ResultType).Invoke($null, @($WinRtTask)); $netTask.Wait(-1) | Out-Null; $netTask.Result }; "
+            f"  $file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync('{safe_png}')) ([Windows.Storage.StorageFile]); "
+            "  $stream = Await ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream]); "
+            "  $decoder = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder]); "
+            "  $softBmp = Await ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap]); "
+            "  $bgraBmp = [Windows.Graphics.Imaging.SoftwareBitmap]::Convert($softBmp, [Windows.Graphics.Imaging.BitmapPixelFormat]::Bgra8, [Windows.Graphics.Imaging.BitmapAlphaMode]::Premultiplied); "
+            "  $res = Await ($ocr.RecognizeAsync($bgraBmp)) ([Windows.Media.Ocr.OcrResult]); "
+            "  $bgraBmp.Dispose(); $softBmp.Dispose(); $stream.Dispose(); "
+            "  $ocrOut = $res.Text; "
+            "} "
+        )
+
+    ui_ps = ""
+    if include_ui:
+        ui_ps = (
+            "Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes; "
+            "$root = [System.Windows.Automation.AutomationElement]::FocusedElement; "
+            "if ($null -eq $root) { $root = [System.Windows.Automation.AutomationElement]::RootElement }; "
+            "$walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker; "
+            "while ($null -ne $root) { "
+            "  $parent = $walker.GetParent($root); "
+            "  if ($null -eq $parent -or $parent -eq [System.Windows.Automation.AutomationElement]::RootElement) { break }; "
+            "  $root = $parent; "
+            "} "
+            "if ($null -ne $root) { "
+            "  $all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition); "
+            "  $limit = [Math]::Min($all.Count, 180); "
+            "  for ($i = 0; $i -lt $limit; $i++) { "
+            "    $el = $all.Item($i); "
+            "    $nm = $el.Current.Name; "
+            "    if (-not [string]::IsNullOrWhiteSpace($nm) -and -not $el.Current.IsOffscreen) { "
+            "      $ct = $el.Current.ControlType.ProgrammaticName -replace '^ControlType\\.',''; "
+            "      if ($ct -in @('Button','Hyperlink','MenuItem','TabItem','Edit','ComboBox','CheckBox','RadioButton','ListItem')) { "
+            "        $cleanNm = ($nm -replace '\\s+',' ').Trim(); "
+            "        if ($cleanNm.Length -ge 2 -and $cleanNm.Length -le 60 -and -not $uiList.Contains(\"$ct:$cleanNm\")) { "
+            "          $uiList.Add(\"$ct:$cleanNm\") | Out-Null; "
+            "          if ($uiList.Count -ge 22) { break }; "
+            "        } "
+            "      } "
+            "    } "
+            "  } "
+            "} "
+        )
+
+    ps_script = (
+        "$ErrorActionPreference = 'SilentlyContinue'; "
+        "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
+        "$ocrOut = ''; "
+        "$uiList = New-Object System.Collections.Generic.List[string]; "
+        f"{ocr_ps} {ui_ps} "
+        "$obj = @{ ocr = $ocrOut; ui = @($uiList) }; "
+        "$obj | ConvertTo-Json -Compress"
+    )
+
+    try:
+        proc = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", ps_script],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="ignore",
+            timeout=5.5,
+            creationflags=subprocess.CREATE_NO_WINDOW
+        )
+        raw_out = (proc.stdout or "").strip()
+        if raw_out.startswith("{"):
+            parsed = json.loads(raw_out)
+            ctx["ocr_text"] = re.sub(r"\s+", " ", str(parsed.get("ocr", ""))).strip()[:max_ocr_chars]
+            ui_raw = parsed.get("ui", [])
+            if isinstance(ui_raw, list):
+                ctx["ui_elements"] = [str(x) for x in ui_raw[:20]]
+    except Exception:
+        pass
+    finally:
+        try:
+            if os.path.exists(tmp_png):
+                os.remove(tmp_png)
+        except Exception:
+            pass
+    return ctx
+
+
+def _parse_ordinal_target(target_name: str) -> tuple[int, str]:
+    t = target_name.lower().strip()
+    ordinals = [
+        (r"^(?:first|1st|pehla|pehli|pehle)\s+(.+)$", 1),
+        (r"^(?:second|2nd|doosra|doosri|doosre)\s+(.+)$", 2),
+        (r"^(?:third|3rd|teesra|teesri|teesre)\s+(.+)$", 3),
+    ]
+    for pat, idx in ordinals:
+        m = re.match(pat, t)
+        if m:
+            return idx, m.group(1).strip()
+    return 0, t
+
+
+def ui_automate_element(action: str, target_name: str, text_to_type: str = "", press_enter: bool = True) -> str:
+    ordinal_idx, parsed_target = _parse_ordinal_target(target_name)
+    clean_target = parsed_target.replace("'", "''")
+    is_type_action = (action.lower() == "type")
+    type_mode_flag = "$true" if is_type_action else "$false"
+
+    ps_script = (
+        "$ErrorActionPreference = 'SilentlyContinue'; "
+        "Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing; "
+        "$sig = '[DllImport(\"user32.dll\")] public static extern void mouse_event(int flags, int dx, int dy, int cButtons, int info);'; "
+        "$u32 = Add-Type -MemberDefinition $sig -Name 'JarvisMouse' -Namespace 'Win32' -PassThru; "
+        f"$query = '{clean_target}'.ToLower(); "
+        f"$ordinal = {ordinal_idx}; "
+        f"$wantEdit = {type_mode_flag}; "
+        "$fg = [System.Windows.Automation.AutomationElement]::FocusedElement; "
+        "$walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker; "
+        "$win = $fg; "
+        "while ($null -ne $win) { "
+        "  $p = $walker.GetParent($win); "
+        "  if ($null -eq $p -or $p -eq [System.Windows.Automation.AutomationElement]::RootElement) { break }; "
+        "  $win = $p; "
+        "} "
+        "if ($null -eq $win) { $win = [System.Windows.Automation.AutomationElement]::RootElement }; "
+        "$all = $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition); "
+        "$best = $null; $bestScore = 0; $ordCount = 0; "
+        "$limit = [Math]::Min($all.Count, 380); "
+        "for ($i = 0; $i -lt $limit; $i++) { "
+        "  $el = $all.Item($i); "
+        "  if ($el.Current.IsOffscreen) { continue }; "
+        "  $rect = $el.Current.BoundingRectangle; "
+        "  if ($rect.Width -le 4 -or $rect.Height -le 4 -or $rect.Top -lt 0 -or $rect.Left -lt 0) { continue }; "
+        "  $ct = $el.Current.ControlType.ProgrammaticName -replace '^ControlType\\.',''; "
+        "  $nm = ($el.Current.Name -replace '\\s+',' ').Trim().ToLower(); "
+        "  if ($ordinal -gt 0 -and -not $wantEdit) { "
+        "    if ($ct -in @('Hyperlink','Button','ListItem','TabItem','MenuItem') -and $nm.Length -ge 4 -and $rect.Top -gt 90) { "
+        "      $isMatchType = ($query -in @('link','video','result','item','option','button')) -or $nm.Contains($query); "
+        "      if ($isMatchType) { "
+        "        $ordCount++; "
+        "        if ($ordCount -eq $ordinal) { $best = $el; break }; "
+        "      } "
+        "    } "
+        "    continue; "
+        "  } "
+        "  if ($wantEdit -and $query -in @('search','search box','input','box','text box','address bar') -and $ct -in @('Edit','ComboBox')) { "
+        "    $best = $el; $bestScore = 95; break; "
+        "  } "
+        "  if (-not [string]::IsNullOrWhiteSpace($nm) -and $nm.Contains($query)) { "
+        "    $sc = 40; "
+        "    if ($nm -eq $query) { $sc += 40 }; "
+        "    if ($wantEdit -and $ct -in @('Edit','ComboBox','Document')) { $sc += 35 }; "
+        "    if (-not $wantEdit -and $ct -in @('Button','Hyperlink','MenuItem','TabItem','ListItem','CheckBox','RadioButton')) { $sc += 25 }; "
+        "    if ($sc -gt $bestScore) { $bestScore = $sc; $best = $el }; "
+        "  } "
+        "} "
+        "if ($null -eq $best) { Write-Output 'NOT_FOUND'; exit }; "
+        "$r = $best.Current.BoundingRectangle; "
+        "$cx = [int]($r.Left + ($r.Width / 2)); "
+        "$cy = [int]($r.Top + ($r.Height / 2)); "
+        "[System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point($cx, $cy); "
+        "Start-Sleep -Milliseconds 35; "
+        "$u32::mouse_event(0x0002, 0, 0, 0, 0); "
+        "Start-Sleep -Milliseconds 25; "
+        "$u32::mouse_event(0x0004, 0, 0, 0, 0); "
+        "Write-Output ('OK:' + $best.Current.Name)"
+    )
+
+    try:
+        proc = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", ps_script],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="ignore",
+            timeout=4.5,
+            creationflags=subprocess.CREATE_NO_WINDOW
+        )
+        out = (proc.stdout or "").strip()
+        if out.startswith("OK:"):
+            matched_label = (out[3:].strip() or target_name)[:45]
+            if is_type_action and text_to_type:
+                time.sleep(0.12)
+                _send_combo(0x11, 0x41)
+                time.sleep(0.05)
+                dictate_text_into_active_window(text_to_type, focus_delay=0.0, press_enter=press_enter)
+                return f"Typed {text_to_type} into {matched_label}."
+            return f"Clicked {matched_label}."
+    except Exception:
+        pass
+
+    if is_type_action and text_to_type:
+        dictate_text_into_active_window(text_to_type, focus_delay=0.0, press_enter=press_enter)
+        return f"Typed {text_to_type}."
+    return f"Could not find {target_name} on screen."
+
+
+def find_and_open_local_item(
+    query: str,
+    latest_ext: str | None = None,
+    prefer_folder: bool = False,
+    downloads_only: bool = False,
+    only_root: str | None = None
+) -> str | None:
+    if not latest_ext and not downloads_only and not only_root:
+        habit_hit = lookup_habit_path(query)
+        if habit_hit and os.path.exists(habit_hit):
+            try:
+                os.startfile(habit_hit)
+                record_path_habit(habit_hit)
+                return f"Opening {os.path.basename(habit_hit)}."
+            except Exception:
+                pass
+
+    home = os.path.expanduser("~")
+    if only_root and os.path.exists(only_root):
+        roots = [only_root]
+    elif downloads_only:
+        roots = [os.path.join(home, "Downloads")]
+    else:
+        roots = [
+            os.path.join(home, "Desktop"),
+            os.path.join(home, "Documents"),
+            os.path.join(home, "Downloads"),
+        ]
+        if os.path.exists("D:\\"):
+            roots.append("D:\\")
+
+    skip_dirs = {
+        "venv", ".venv", "env", "node_modules", ".git", "__pycache__",
+        "windows", "program files", "program files (x86)", "programdata",
+        "$recycle.bin", "system volume information", "appdata", "models",
+        "gemmaassistant", "voice_cues"
+    }
+    skip_files = {"desktop.ini", "thumbs.db"}
+    skip_exts = {".tmp", ".crdownload", ".part"}
+
+    stop_words = {"my", "the", "file", "folder", "project", "in", "on", "drive", "mein", "ka", "ki", "ko", "mera", "meri"}
+    tokens = [t for t in re.findall(r"[a-z0-9]+", query.lower()) if t not in stop_words]
+    best_path = None
+    best_score = (0, 0.0)
+    deadline = time.monotonic() + 0.8
+
+    for root in roots:
+        if time.monotonic() > deadline:
+            break
+        if not os.path.exists(root):
+            continue
+        base_depth = root.rstrip("\\").count("\\")
+        for cur_dir, dirs, files in os.walk(root):
+            if time.monotonic() > deadline:
+                break
+            depth = cur_dir.rstrip("\\").count("\\") - base_depth
+            dirs[:] = [d for d in dirs if d.lower() not in skip_dirs and not d.startswith(".")]
+            if depth >= 3:
+                dirs[:] = []
+
+            if latest_ext:
+                for fn in files:
+                    fl = fn.lower()
+                    if fl in skip_files or os.path.splitext(fl)[1] in skip_exts:
+                        continue
+                    if latest_ext == "*" or fl.endswith(latest_ext.lower()):
+                        fp = os.path.join(cur_dir, fn)
+                        try:
+                            mt = os.path.getmtime(fp)
+                            if mt > best_score[1]:
+                                best_score = (10, mt)
+                                best_path = fp
+                        except Exception:
+                            pass
+                continue
+
+            if not tokens:
+                continue
+
+            for d in dirs:
+                dl = d.lower()
+                matched = sum(1 for tok in tokens if tok in dl)
+                if matched >= 1:
+                    dp = os.path.join(cur_dir, d)
+                    try:
+                        mt = os.path.getmtime(dp)
+                    except Exception:
+                        mt = 0.0
+                    full_bonus = 15 if matched == len(tokens) else 0
+                    exact_bonus = 6 if dl == " ".join(tokens) else 0
+                    sc = (matched * 10 + full_bonus + exact_bonus + (6 if prefer_folder else 2), mt)
+                    if sc > best_score:
+                        best_score = sc
+                        best_path = dp
+
+            if not prefer_folder:
+                for fn in files:
+                    fl = fn.lower()
+                    if fl in skip_files or os.path.splitext(fl)[1] in skip_exts:
+                        continue
+                    matched = sum(1 for tok in tokens if tok in fl)
+                    if matched >= 1:
+                        fp = os.path.join(cur_dir, fn)
+                        try:
+                            mt = os.path.getmtime(fp)
+                        except Exception:
+                            mt = 0.0
+                        stem = os.path.splitext(fl)[0]
+                        full_bonus = 15 if matched == len(tokens) else 0
+                        exact_bonus = 6 if stem == " ".join(tokens) else 0
+                        sc = (matched * 10 + full_bonus + exact_bonus + 4, mt)
+                        if sc > best_score:
+                            best_score = sc
+                            best_path = fp
+
+    if best_path and os.path.exists(best_path):
+        try:
+            os.startfile(best_path)
+            record_path_habit(best_path)
+            return f"Opening {os.path.basename(best_path)}."
+        except Exception:
+            pass
+    return None
+
+
+def _launch_executable_safe(candidates: list[str], fallback_cmd: str | None = None) -> bool:
+    for item in candidates:
+        if not item:
+            continue
+        if "*" in item:
+            hits = sorted(glob.glob(item), reverse=True)
+            if hits and os.path.exists(hits[0]):
+                os.startfile(hits[0])
+                return True
+        elif os.path.exists(item):
+            os.startfile(item)
+            return True
+        else:
+            found = shutil.which(item)
+            if found:
+                subprocess.Popen([found], creationflags=subprocess.CREATE_NO_WINDOW)
+                return True
+    if fallback_cmd:
+        try:
+            subprocess.Popen(fallback_cmd, shell=True, creationflags=subprocess.CREATE_NO_WINDOW)
+            return True
+        except Exception:
+            pass
+    return False
+
+
+def _enum_visible_windows() -> list[tuple[int, str, int, str]]:
+    results = []
+    WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_ssize_t)
+
+    def _cb(hwnd, _lparam):
+        try:
+            if not _user32.IsWindowVisible(hwnd):
+                return True
+            length = _user32.GetWindowTextLengthW(hwnd)
+            if length <= 0:
+                return True
+            buf = ctypes.create_unicode_buffer(length + 1)
+            _user32.GetWindowTextW(hwnd, buf, length + 1)
+            title = buf.value.strip()
+            if not title or title.lower() in ("program manager", "jarvis", "task switching"):
+                return True
+            pid = ctypes.c_ulong(0)
+            _user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            if not pid.value or pid.value == os.getpid():
+                return True
+            proc_name = ""
+            if psutil is not None:
+                try:
+                    proc_name = psutil.Process(pid.value).name().lower()
+                except Exception:
+                    pass
+            results.append((hwnd, title, int(pid.value), proc_name))
+        except Exception:
+            pass
+        return True
+
+    _user32.EnumWindows(WNDENUMPROC(_cb), 0)
+    return results
+
+
+def _window_exists(keywords: list[str]) -> bool:
+    kw_low = [k.lower() for k in keywords if k]
+    for _hwnd, title, _pid, pname in _enum_visible_windows():
+        hay = f"{title.lower()} {pname}"
+        if any(k in hay for k in kw_low):
+            return True
+    return False
+
+
+def _verify_window_state(keywords: list[str], should_exist: bool, timeout_sec: float = 1.3) -> bool:
+    deadline = time.monotonic() + timeout_sec
+    while time.monotonic() < deadline:
+        present = _window_exists(keywords)
+        if present == should_exist:
+            return True
+        time.sleep(0.15)
+    return _window_exists(keywords) == should_exist
+
+
+def _observe_act_verify_launch(
+    friendly_name: str,
+    verify_keywords: list[str],
+    primary_fn,
+    fallback_fn=None
+) -> str:
+    already_open = _window_exists(verify_keywords)
+    ok = primary_fn()
+    if not ok and fallback_fn is not None:
+        ok = fallback_fn()
+    if not ok:
+        return f"Could not open {friendly_name}."
+    if already_open or _verify_window_state(verify_keywords, should_exist=True, timeout_sec=1.3):
+        record_app_habit(friendly_name)
+        return f"Opening {friendly_name}."
+    if fallback_fn is not None and fallback_fn():
+        _verify_window_state(verify_keywords, should_exist=True, timeout_sec=1.0)
+    record_app_habit(friendly_name)
+    return f"Opening {friendly_name}."
+
+
+def _close_foreground_window_safe() -> str:
+    WM_CLOSE = 0x0010
+    try:
+        hwnd = _user32.GetForegroundWindow()
+        if hwnd:
+            pid = ctypes.c_ulong(0)
+            _user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            if pid.value and pid.value != os.getpid():
+                title = get_active_window_title()
+                if title:
+                    _user32.PostMessageW(hwnd, WM_CLOSE, 0, 0)
+                    return "Closed active window."
+    except Exception:
+        pass
+    _send_combo(0x12, 0x73)
+    return "Closed window."
+
+
+def _kill_process_by_names(proc_names: list[str], friendly_name: str) -> str:
+    WM_CLOSE = 0x0010
+    target_set = {p.lower() for p in proc_names}
+    matching_hwnds = [hwnd for hwnd, _title, _pid, pname in _enum_visible_windows() if pname in target_set]
+    closed_any = bool(matching_hwnds)
+
+    for hwnd in matching_hwnds:
+        _user32.PostMessageW(hwnd, WM_CLOSE, 0, 0)
+
+    if matching_hwnds:
+        _verify_window_state(proc_names, should_exist=False, timeout_sec=0.55)
+
+    for proc in proc_names:
+        try:
+            res = subprocess.run(
+                ["taskkill", "/IM", proc, "/T"],
+                capture_output=True,
+                text=True,
+                timeout=1.4,
+                creationflags=subprocess.CREATE_NO_WINDOW
+            )
+            if res.returncode == 0:
+                closed_any = True
+            else:
+                res_f = subprocess.run(
+                    ["taskkill", "/F", "/IM", proc, "/T"],
+                    capture_output=True,
+                    text=True,
+                    timeout=1.4,
+                    creationflags=subprocess.CREATE_NO_WINDOW
+                )
+                if res_f.returncode == 0:
+                    closed_any = True
+        except Exception:
+            pass
+
+    if closed_any:
+        return f"Closed {friendly_name}."
+    return f"{friendly_name} is not open."
+
+
+def close_target_app(target: str) -> str:
+    WM_CLOSE = 0x0010
+    t = re.sub(r"^(?:the|this|my|a|an)\s+", "", target.lower().strip()).strip()
+    if not t or t in ("it", "this", "that", "window", "app", "application", "active window", "current window", "ye", "isko", "all"):
+        if t == "all":
+            _send_combo(0x5B, 0x44)
+            return "Minimized all windows."
+        return _close_foreground_window_safe()
+
+    if t.endswith(" tab") or t in ("tab", "this tab", "current tab", "youtube", "gmail", "github", "google", "leetcode", "chatgpt", "gemini"):
+        _send_combo(0x11, 0x57)
+        return f"Closed {t}."
+
+    if any(k in t for k in ("file explorer", "explorer", "this pc", "folder", "downloads", "documents", "desktop")) or re.match(r"^[a-z]\s*drive$", t):
+        closed_count = 0
+        for _ in range(8):
+            hwnd = _user32.FindWindowW("CabinetWClass", None)
+            if not hwnd:
+                break
+            _user32.PostMessageW(hwnd, WM_CLOSE, 0, 0)
+            closed_count += 1
+            time.sleep(0.05)
+        return "Closed File Explorer." if closed_count else "File Explorer is not open."
+
+    app_proc_map = [
+        (("chrome", "google chrome", "browser", "web browser"), ["chrome.exe"], "Chrome"),
+        (("edge", "microsoft edge"), ["msedge.exe"], "Microsoft Edge"),
+        (("brave",), ["brave.exe"], "Brave"),
+        (("vs code", "vscode", "visual studio code", "code"), ["Code.exe"], "VS Code"),
+        (("intellij", "idea"), ["idea64.exe"], "IntelliJ IDEA"),
+        (("notepad",), ["notepad.exe", "Notepad.exe"], "Notepad"),
+        (("calculator", "calc"), ["CalculatorApp.exe", "calc.exe"], "Calculator"),
+        (("spotify",), ["Spotify.exe"], "Spotify"),
+        (("whatsapp",), ["WhatsApp.exe"], "WhatsApp"),
+        (("paint",), ["mspaint.exe"], "Paint"),
+        (("terminal", "windows terminal"), ["WindowsTerminal.exe"], "Terminal"),
+        (("powershell",), ["powershell.exe", "pwsh.exe"], "PowerShell"),
+        (("cmd", "command prompt"), ["cmd.exe"], "Command Prompt"),
+        (("task manager",), ["Taskmgr.exe"], "Task Manager"),
+        (("vlc",), ["vlc.exe"], "VLC"),
+        (("settings",), ["SystemSettings.exe"], "Settings"),
+        (("word", "ms word"), ["WINWORD.EXE"], "Microsoft Word"),
+        (("excel", "ms excel"), ["EXCEL.EXE"], "Microsoft Excel"),
+        (("powerpoint",), ["POWERPNT.EXE"], "PowerPoint"),
+    ]
+    for aliases, procs, friendly in app_proc_map:
+        if any(a == t or a in t for a in aliases):
+            return _kill_process_by_names(procs, friendly)
+
+    tokens = [tok for tok in re.findall(r"[a-z0-9]+", t) if len(tok) >= 2]
+    if tokens:
+        matched_windows = []
+        for hwnd, title, _pid, pname in _enum_visible_windows():
+            haystack = f"{title.lower()} {pname}"
+            if all(tok in haystack for tok in tokens):
+                matched_windows.append((hwnd, title))
+        if matched_windows:
+            for hwnd, _title in matched_windows:
+                _user32.PostMessageW(hwnd, WM_CLOSE, 0, 0)
+            return f"Closed {target}."
+
+    return f"Could not find an open app named {target}."
+
+
+def open_target_app_or_site(target: str) -> str:
+    t = target.lower().strip()
+    m_drv = re.match(r"^([a-z])\s*(?:drive|:)$", t)
+    if m_drv:
+        drv_path = f"{m_drv.group(1).upper()}:\\"
+        if os.path.exists(drv_path):
+            os.startfile(drv_path)
+            record_path_habit(drv_path)
+            return f"Opening {m_drv.group(1).upper()} drive."
+        return f"{m_drv.group(1).upper()} drive was not found."
+
+    home = os.path.expanduser("~")
+    known_dirs = {
+        "downloads": (os.path.join(home, "Downloads"), "Opening Downloads."),
+        "download": (os.path.join(home, "Downloads"), "Opening Downloads."),
+        "desktop": (os.path.join(home, "Desktop"), "Opening Desktop."),
+        "documents": (os.path.join(home, "Documents"), "Opening Documents."),
+        "document": (os.path.join(home, "Documents"), "Opening Documents."),
+    }
+    if t in known_dirs and os.path.exists(known_dirs[t][0]):
+        os.startfile(known_dirs[t][0])
+        record_path_habit(known_dirs[t][0])
+        return known_dirs[t][1]
+
+    local_app = os.environ.get("LOCALAPPDATA", "")
+    prog_files = os.environ.get("PROGRAMFILES", "C:\\Program Files")
+    prog_x86 = os.environ.get("PROGRAMFILES(X86)", "C:\\Program Files (x86)")
+
+    if any(k in t for k in ("chrome", "google chrome", "browser", "web browser")):
+        return _observe_act_verify_launch(
+            "Chrome",
+            ["chrome", "msedge", "brave"],
+            lambda: _launch_executable_safe([
+                os.path.join(prog_files, "Google", "Chrome", "Application", "chrome.exe"),
+                os.path.join(prog_x86, "Google", "Chrome", "Application", "chrome.exe"),
+                os.path.join(local_app, "Google", "Chrome", "Application", "chrome.exe"),
+                "chrome.exe"
+            ]),
+            lambda: _launch_executable_safe([], "start https://www.google.com")
+        )
+
+    if any(k in t for k in ("vs code", "vscode", "visual studio code")):
+        return _observe_act_verify_launch(
+            "VS Code",
+            ["visual studio code", "code.exe"],
+            lambda: _launch_executable_safe([
+                os.path.join(local_app, "Programs", "Microsoft VS Code", "Code.exe"),
+                os.path.join(prog_files, "Microsoft VS Code", "Code.exe"),
+                "code.cmd",
+                "code"
+            ])
+        )
+
+    if "intellij" in t:
+        return _observe_act_verify_launch(
+            "IntelliJ IDEA",
+            ["intellij", "idea64.exe"],
+            lambda: _launch_executable_safe([
+                os.path.join(prog_files, "JetBrains", "IntelliJ IDEA*", "bin", "idea64.exe"),
+                os.path.join(local_app, "Programs", "IntelliJ IDEA*", "bin", "idea64.exe"),
+                "idea64.exe"
+            ])
+        )
+
+    simple_apps = {
+        "notepad": ("notepad.exe", "Notepad", ["notepad"]),
+        "calculator": ("calc.exe", "Calculator", ["calculator", "calc"]),
+        "calc": ("calc.exe", "Calculator", ["calculator", "calc"]),
+        "file explorer": ("explorer.exe", "File Explorer", ["explorer"]),
+        "explorer": ("explorer.exe", "File Explorer", ["explorer"]),
+        "this pc": ("explorer.exe", "File Explorer", ["explorer"]),
+        "terminal": ("wt.exe", "Terminal", ["windowsterminal", "terminal"]),
+        "powershell": ("powershell.exe", "PowerShell", ["powershell"]),
+        "cmd": ("cmd.exe", "Command Prompt", ["cmd"]),
+        "task manager": ("taskmgr.exe", "Task Manager", ["taskmgr", "task manager"]),
+        "paint": ("mspaint.exe", "Paint", ["mspaint", "paint"]),
+    }
+    for key, (exe_name, friendly, kws) in simple_apps.items():
+        if key in t:
+            return _observe_act_verify_launch(
+                friendly,
+                kws,
+                lambda e=exe_name: _launch_executable_safe([e], f"start {e}")
+            )
+
+    uri_apps = {
+        "wifi": ("ms-settings:network-wifi", "Wi-Fi Settings"),
+        "wi-fi": ("ms-settings:network-wifi", "Wi-Fi Settings"),
+        "bluetooth": ("ms-settings:bluetooth", "Bluetooth Settings"),
+        "settings": ("ms-settings:", "Windows Settings"),
+        "spotify": ("spotify:", "Spotify"),
+        "whatsapp": ("whatsapp:", "WhatsApp"),
+        "recycle bin": ("shell:RecycleBinFolder", "Recycle Bin"),
+    }
+    for key, (uri, friendly) in uri_apps.items():
+        if key in t:
+            try:
+                os.startfile(uri)
+                record_app_habit(friendly)
+                return f"Opening {friendly}."
+            except Exception:
+                return f"Could not open {friendly}."
+
+    web_map = {
+        "youtube": ("https://www.youtube.com", "YouTube"),
+        "gmail": ("https://mail.google.com", "Gmail"),
+        "github": ("https://github.com", "GitHub"),
+        "chatgpt": ("https://chatgpt.com", "ChatGPT"),
+        "gemini": ("https://gemini.google.com", "Gemini"),
+        "google": ("https://www.google.com", "Google"),
+        "leetcode": ("https://leetcode.com", "LeetCode"),
+    }
+    for key, (url, friendly) in web_map.items():
+        if key in t:
+            webbrowser.open(url)
+            record_app_habit(friendly)
+            return f"Opening {friendly}."
+
+    local_hit = find_and_open_local_item(t, prefer_folder=("folder" in t))
+    if local_hit:
+        return local_hit
+
+    webbrowser.open(f"https://www.google.com/search?q={urllib.parse.quote_plus(target)}")
+    return f"Searching Google for {target}."
+
+
+def execute_system_command(cmd_key: str) -> str:
+    k = cmd_key.lower().strip()
+    if k == "vol_up":
+        _send_key(0xAF, 5)
+        return "Volume increased."
+    if k == "vol_down":
+        _send_key(0xAE, 5)
+        return "Volume decreased."
+    if k == "mute":
+        _send_key(0xAD, 1)
+        return "Audio toggled."
+    if k == "play_pause":
+        _send_key(0xB3, 1)
+        return "Toggled playback."
+    if k == "next":
+        _send_key(0xB0, 1)
+        return "Skipped to next track."
+    if k == "prev":
+        _send_key(0xB1, 1)
+        return "Playing previous track."
+    if k == "screenshot":
+        _send_combo(0x5B, 0x2C)
+        return "Screenshot captured."
+    if k == "minimize":
+        _send_combo(0x5B, 0x44)
+        return "Minimized all windows."
+    if k == "maximize_win":
+        _send_combo(0x5B, 0x26)
+        return "Maximized window."
+    if k == "minimize_win":
+        _send_combo(0x5B, 0x28)
+        return "Minimized window."
+    if k == "lock":
+        _user32.LockWorkStation()
+        return "Locking workstation."
+    if k == "new_tab":
+        _send_combo(0x11, 0x54)
+        return "Opened new tab."
+    if k == "close_tab":
+        _send_combo(0x11, 0x57)
+        return "Closed tab."
+    if k == "next_tab":
+        _send_combo(0x11, 0x09)
+        return "Switched tab."
+    if k == "scroll_down":
+        _send_key(0x22, 1)
+        return "Scrolled down."
+    if k == "scroll_up":
+        _send_key(0x21, 1)
+        return "Scrolled up."
+    if k == "press_enter":
+        _send_key(0x0D, 1)
+        return "Pressed Enter."
+    return "Done."
+
+
+def run_automation_routine(routine_name: str) -> str:
+    r = routine_name.lower().strip()
+    saved_wf = get_custom_workflow(r)
+    if saved_wf:
+        chained = try_instant_reflex(saved_wf, True)
+        if chained:
+            return chained["reply"]
+
+    if "coding" in r or "work" in r or "dev" in r:
+        open_target_app_or_site("vs code")
+        webbrowser.open("https://github.com")
+        add_timer(45 * 60, "coding focus")
+        return "Coding mode activated. VS Code and GitHub are open, and a 45-minute focus timer is set."
+
+    if "study" in r or "dsa" in r or "practice" in r:
+        webbrowser.open("https://leetcode.com/problemset/")
+        add_timer(45 * 60, "DSA practice")
+        return "Study mode activated. LeetCode is open with a 45-minute focus timer."
+
+    if "chill" in r or "relax" in r or "break" in r:
+        clear_all_timers()
+        webbrowser.open("https://www.youtube.com")
+        return "Break mode activated. Focus timers cleared and YouTube is open."
+
+    parts = [
+        f"It's {datetime.now().strftime('%I:%M %p').lstrip('0')} on {datetime.now().strftime('%A, %d %B')}."
+    ]
+    metrics = _get_system_metrics()
+    if metrics["ram_pct"] is not None:
+        bat_str = f"Battery is at {metrics['bat_pct']:.0f} percent." if metrics["bat_pct"] is not None else ""
+        parts.append(f"RAM usage is {metrics['ram_pct']:.0f} percent. {bat_str}".strip())
+    t_stat = get_next_timer_status()
+    if not t_stat.startswith("No active"):
+        parts.append(t_stat)
+    return " ".join(parts)
+
+
+def _normalize_hinglish_stt(text: str) -> str:
+    s = text.strip()
+    s = re.sub(
+        r"^(?:(?:please|pls|kindly|can\s+you|could\s+you|would\s+you|will\s+you|zara|bhai|yaar|ek\s+kaam\s+karo|sun|suno|achha|ok|okay)\s+)+",
+        "",
+        s,
+        flags=re.I
+    )
+    s = re.sub(r"\bbund\b", "band", s, flags=re.I)
+    s = re.sub(r"\b(?:khol\s+do|call\s+do|khol\s+de)\b", "kholo", s, flags=re.I)
+    s = re.sub(r"\b(?:band\s+kar\s+do|band\s+kardo|band\s+kar\s+de|band\s+karde)\b", "band karo", s, flags=re.I)
+    s = re.sub(r"\b(?:close\s+kar\s+do|close\s+kardo|close\s+kar\s+de)\b", "close karo", s, flags=re.I)
+    s = re.sub(r"\s+(?:please|pls|kar\s+do|kar\s+de|kardo|karde|kar)$", "", s, flags=re.I)
+    return s.strip()
+
+
+def _try_single_reflex(raw: str, is_chained_step: bool = False) -> str | None:
+    cleaned_raw = _normalize_hinglish_stt(raw)
+    low = re.sub(r"[^\w\s:]", "", cleaned_raw.lower()).strip()
+    if not low:
+        return None
+
+    if any(p in low for p in ("meri habits", "my habits", "show habits", "favorite folder", "frequent apps", "kya use karta")):
+        return get_top_habits_summary()
+
+    if any(p in low for p in ("reset habits", "clear habits", "habits clear")):
+        return clear_habits()
+
+    m_wf_save = re.match(r"^(?:save|create)\s+(?:workflow|routine)\s+([a-z0-9\s]+?)\s+(?:as|to)\s+(.+)$", cleaned_raw, re.I)
+    if m_wf_save:
+        return save_custom_workflow(m_wf_save.group(1), m_wf_save.group(2))
+
+    m_wf_run = re.match(r"^(?:run|start|activate)\s+(?:workflow|routine)\s+(.+)$", low)
+    if m_wf_run:
+        return run_automation_routine(m_wf_run.group(1).strip())
+
+    if any(p in low for p in ("coding mode", "work mode", "dev mode", "start coding")):
+        return run_automation_routine("coding")
+
+    if any(p in low for p in ("study mode", "dsa mode", "practice mode", "start studying")):
+        return run_automation_routine("study")
+
+    if any(p in low for p in ("chill mode", "break mode", "relax mode")):
+        return run_automation_routine("chill")
+
+    if any(p in low for p in ("morning briefing", "daily briefing", "good morning jarvis", "status report")):
+        return run_automation_routine("briefing")
+
+    m_ui_type_en = re.match(r"^(?:type|write|enter)\s+(.+?)\s+(?:in|into|on)\s+(?:the\s+)?(.+)$", cleaned_raw, re.I)
+    if m_ui_type_en:
+        return ui_automate_element("type", m_ui_type_en.group(2).strip(), m_ui_type_en.group(1).strip(), press_enter=True)
+
+    m_ui_type_hi = re.match(r"^(.+?)\s+(?:mein|me|par|pe)\s+(.+?)\s+(?:likho|type|daalo)$", cleaned_raw, re.I)
+    if m_ui_type_hi and m_ui_type_hi.group(1).lower().strip() not in ("youtube", "google", "d drive", "c drive"):
+        return ui_automate_element("type", m_ui_type_hi.group(1).strip(), m_ui_type_hi.group(2).strip(), press_enter=True)
+
+    m_type = re.match(r"^(?:type|dictate|likho|write\s+text)\s+(.+)$", cleaned_raw, re.I)
+    if m_type and m_type.group(1).strip():
+        return dictate_text_into_active_window(m_type.group(1).strip(), focus_delay=(0.65 if is_chained_step else 0.0))
+
+    m_click_pre = re.match(r"^(?:click\s+(?:on\s+)?(?:the\s+)?|press\s+(?:the\s+)?|tap\s+(?:on\s+)?)(.+)$", low)
+    if m_click_pre and m_click_pre.group(1).strip() != "enter":
+        if is_chained_step:
+            time.sleep(0.55)
+        return ui_automate_element("click", m_click_pre.group(1).strip())
+
+    m_click_post = re.match(r"^(.+?)\s+(?:par\s+click|pe\s+click|click\s+karo|click|dabao)$", low)
+    if m_click_post and m_click_post.group(1).strip() != "enter":
+        if is_chained_step:
+            time.sleep(0.55)
+        return ui_automate_element("click", m_click_post.group(1).strip())
+
+    if any(p in low for p in ("new tab", "naya tab")):
+        if is_chained_step:
+            time.sleep(0.45)
+        return execute_system_command("new_tab")
+
+    if low in ("close tab", "tab band", "close this tab", "ye tab band"):
+        return execute_system_command("close_tab")
+
+    if any(p in low for p in ("next tab", "switch tab", "doosra tab")):
+        return execute_system_command("next_tab")
+
+    if any(p in low for p in ("scroll down", "neeche scroll")):
+        if is_chained_step:
+            time.sleep(0.45)
+        return execute_system_command("scroll_down")
+
+    if any(p in low for p in ("scroll up", "upar scroll")):
+        return execute_system_command("scroll_up")
+
+    if low in ("press enter", "enter dabao", "hit enter"):
+        return execute_system_command("press_enter")
+
+    if any(p in low for p in ("maximize window", "full screen", "window bada karo")):
+        return execute_system_command("maximize_win")
+
+    if any(p in low for p in ("minimize window", "window chhota karo")):
+        return execute_system_command("minimize_win")
+
+    if any(p in low for p in ("what time", "current time", "time kya", "kitna baja", "kitne baje", "tell me the time")):
+        return f"It's {datetime.now().strftime('%I:%M %p').lstrip('0')}."
+
+    if any(p in low for p in ("what date", "todays date", "today date", "aaj ki date", "aaj kya tarikh", "kaun sa din")):
+        return f"Today is {datetime.now().strftime('%A, %d %B %Y')}."
+
+    if any(p in low for p in ("ram usage", "ram kitni", "memory usage", "cpu usage", "system status", "battery")):
+        metrics = _get_system_metrics()
+        parts = []
+        if metrics["ram_pct"] is not None:
+            parts.append(
+                f"RAM is at {metrics['ram_pct']:.0f} percent, "
+                f"{metrics['ram_used_gb']:.1f} of {metrics['ram_total_gb']:.1f} GB used."
+            )
+        if ("cpu" in low or "system status" in low) and metrics["cpu_pct"] is not None:
+            parts.append(f"CPU load is {metrics['cpu_pct']:.0f} percent.")
+        if ("battery" in low or "system status" in low) and metrics["bat_pct"] is not None:
+            parts.append(f"Battery is {metrics['bat_pct']:.0f} percent and {'charging' if metrics['charging'] else 'on battery'}.")
+        if parts:
+            return " ".join(parts)
+
+    if any(p in low for p in ("volume up", "increase volume", "awaz badhao", "sound badhao", "volume badhao")):
+        return execute_system_command("vol_up")
+
+    if any(p in low for p in ("volume down", "decrease volume", "awaz kam", "sound kam", "volume kam")):
+        return execute_system_command("vol_down")
+
+    if low in ("mute", "unmute", "mute volume", "awaz band karo", "sound mute"):
+        return execute_system_command("mute")
+
+    if any(p in low for p in ("pause music", "play music", "pause song", "resume music", "play pause", "gaana roko", "gaana chalao", "pause video", "resume video")):
+        return execute_system_command("play_pause")
+
+    if any(p in low for p in ("next song", "next track", "skip song", "agla gaana")):
+        return execute_system_command("next")
+
+    if any(p in low for p in ("previous song", "previous track", "pichhla gaana")):
+        return execute_system_command("prev")
+
+    if any(p in low for p in ("minimize all", "show desktop", "sab minimize", "desktop dikhao")):
+        return execute_system_command("minimize")
+
+    if any(p in low for p in ("switch window", "next window", "window change", "doosri window")):
+        _send_combo(0x12, 0x09)
+        return "Switched window."
+
+    if any(p in low for p in ("lock screen", "lock laptop", "lock pc", "lock computer", "screen lock")):
+        return execute_system_command("lock")
+
+    if "screenshot" in low:
+        return execute_system_command("screenshot")
+
+    if "cancel timer" in low or "stop timer" in low or "timer band" in low:
+        clear_all_timers()
+        return "All timers cancelled."
+
+    if "timer status" in low or "kitna time bacha" in low:
+        return get_next_timer_status()
+
+    timer_low = low
+    for w_num, d_num in (
+        ("one", "1"), ("ek", "1"), ("two", "2"), ("do", "2"), ("three", "3"), ("teen", "3"),
+        ("four", "4"), ("char", "4"), ("five", "5"), ("paanch", "5"), ("panch", "5"),
+        ("ten", "10"), ("das", "10"), ("fifteen", "15"), ("twenty", "20"), ("thirty", "30"), ("forty five", "45")
+    ):
+        timer_low = re.sub(rf"\b{w_num}\b(?=\s*(?:minute|minutes|min|mins|second|seconds|sec|secs|ghanta|hour|hours)\b)", d_num, timer_low)
+
+    m_timer = re.search(
+        r"(?:set\s+(?:a\s+)?timer\s+(?:for\s+)?|timer\s+lagao\s+|remind\s+me\s+in\s+|yaad\s+dilana\s+)?(\d+)\s*(minute|minutes|min|mins|second|seconds|sec|secs|ghanta|hour|hours)(?:\s+(?:for|ka|ke\s+liye)\s+(.+))?",
+        timer_low
+    )
+    if m_timer and any(k in timer_low for k in ("timer", "remind", "yaad", "alarm")):
+        val = int(m_timer.group(1))
+        unit = m_timer.group(2)
+        lbl = (m_timer.group(3) or "your reminder").strip()
+        mult = 3600 if unit.startswith(("hour", "ghanta")) else (60 if unit.startswith("min") else 1)
+        return add_timer(val * mult, lbl)
+
+    m_rem = re.match(r"^(?:remember\s+(?:that\s+)?|yaad\s+rakhna\s+(?:ki\s+)?|note\s+kar\s+lo\s+)(.+)$", cleaned_raw, re.I)
+    if m_rem:
+        fact = m_rem.group(1).strip()
+        save_long_term_memory(fact)
+        return f"Got it, I'll remember that {fact}."
+
+    if any(p in low for p in ("what do you remember", "show memory", "kya yaad hai", "meri memory")):
+        mems = load_long_term_memory()
+        if not mems:
+            return "You haven't asked me to save any notes yet."
+        return f"Here's what I remember: {'; '.join(mems[-3:])}."
+
+    if any(p in low for p in ("read clipboard", "clipboard padho", "what did i copy", "kya copy kiya", "read selected", "selected text padho")):
+        txt = get_selected_or_clipboard_text(300)
+        if not txt:
+            return "Nothing is selected or copied right now."
+        return f"It says: {clean_for_speech(txt)}"
+
+    if any(p in low for p in ("latest pdf", "recent pdf", "naya pdf")):
+        return find_and_open_local_item("", latest_ext=".pdf") or "I couldn't find any PDF files in your folders."
+
+    if any(p in low for p in ("recent download", "latest download", "naya download")):
+        return find_and_open_local_item("", latest_ext="*", downloads_only=True) or "I couldn't find any recent downloads."
+
+    m_find = re.match(r"^(?:find|locate|search\s+file|dhundo)\s+(?:my\s+)?(.+)$", low)
+    if m_find:
+        q = m_find.group(1).strip()
+        res = find_and_open_local_item(q, prefer_folder=("folder" in q))
+        if res:
+            return res
+
+    m_drive = re.search(r"\b([a-z])\s+drive\s+(?:mein|me|par|in|on)\s+(.+?)(?:\s+(?:folder|file))?(?:\s+(?:kholo|open|dikhao))?$", low)
+    if m_drive:
+        drv = f"{m_drive.group(1).upper()}:\\"
+        q = m_drive.group(2).strip()
+        res = find_and_open_local_item(q, prefer_folder=("folder" in low), only_root=drv)
+        if res:
+            return res
+
+    if low in ("close", "band karo", "band", "isko band karo", "ye band karo", "close window", "close app"):
+        return _close_foreground_window_safe()
+
+    m_close_pre = re.match(r"^(?:close|quit|exit|kill|stop|band\s+karo|band\s+kar|hatao)\s+(.+)$", low)
+    if m_close_pre:
+        return close_target_app(m_close_pre.group(1).strip())
+
+    m_close_post = re.match(r"^(.+?)\s+(?:close\s+karo|close\s+kar|close|band\s+karo|band\s+kar|band|hatao)$", low)
+    if m_close_post:
+        target = m_close_post.group(1).strip()
+        if len(target.split()) <= 4 and "timer" not in target and "awaz" not in target and "sound" not in target:
+            return close_target_app(target)
+
+    if "youtube" in low:
+        m_yt = re.search(
+            r"(?:youtube\s+(?:par|pe|se|mein|me|on|from)\s+(.+?)(?:\s+(?:search|play|chalao|chala|kholo|kar|karo))?$"
+            r"|(?:play|chalao|chala)\s+(.+?)\s+(?:on|from|se|par|pe)\s+youtube$)",
+            low
+        )
+        if m_yt:
+            query = (m_yt.group(1) or m_yt.group(2) or "").strip()
+            wants_play = any(w in low for w in ("play", "chalao", "chala", "song", "gaana", "music"))
+            return play_youtube_query(query, auto_play=wants_play)
+
+    m_google = re.search(r"(?:google\s+(?:par|pe|on)\s+(.+?)(?:\s+(?:search|kholo|dikhao))?$|search\s+(?:for\s+)?(.+?)(?:\s+on\s+google)?$)", low)
+    if m_google:
+        query = (m_google.group(1) or m_google.group(2) or "").strip()
+        if query and not query.startswith("file "):
+            webbrowser.open(f"https://www.google.com/search?q={urllib.parse.quote_plus(query)}")
+            return f"Searching Google for {query}."
+
+    m_open = re.match(r"^(?:open|launch|start|kholo|chalao)\s+(.+)$", low)
+    if m_open and m_open.group(1).strip() not in ("it", "this", "that"):
+        return open_target_app_or_site(m_open.group(1).strip())
+
+    m_open_post = re.match(r"^(.+?)\s+(?:kholo|open|chalao)$", low)
+    if m_open_post:
+        target = m_open_post.group(1).strip()
+        if len(target.split()) <= 5 and "youtube" not in target and "google" not in target:
+            return open_target_app_or_site(target)
+
+    return None
+
+
+def try_instant_reflex(user_text: str, online: bool = True) -> dict | None:
+    raw = _normalize_hinglish_stt(user_text)
+    if not raw:
+        return None
+
+    if not re.match(r"^(?:type|dictate|likho|write\s+text|remember|yaad\s+rakhna|save\s+workflow|create\s+workflow)\b", raw, re.I):
+        parts = re.split(r"\s*(?:,|\b(?:and|aur|or|phir|then|uske\s+baad|baad\s+mein)\b)\s*", raw, maxsplit=4, flags=re.I)
+        parts = [p.strip() for p in parts if p.strip()]
+        if len(parts) >= 2:
+            replies = []
+            all_ok = True
+            for idx, part in enumerate(parts):
+                step_reply = _try_single_reflex(part, is_chained_step=(idx > 0))
+                if step_reply is None:
+                    all_ok = False
+                    break
+                replies.append(step_reply)
+            if all_ok and replies:
+                unique_replies = []
+                for r in replies:
+                    if r not in unique_replies:
+                        unique_replies.append(r)
+                return {"reply": " ".join(unique_replies)}
+
+    single = _try_single_reflex(raw, is_chained_step=False)
+    if single is not None:
+        return {"reply": single}
+    return None
+
+
+def _build_system_prompt(active_win: str, proc_name: str, clip_text: str, screen_ctx: dict | None) -> str:
+    mems = load_long_term_memory()
+    mem_block = ("\nFacts: " + " | ".join(mems[-3:])) if mems else ""
+    ctx_block = ""
+    if active_win:
+        app_tag = f" ({proc_name})" if proc_name else ""
+        ctx_block += f"\nActive Window: {active_win}{app_tag}"
+    if clip_text:
+        ctx_block += f"\nSelected Text:\n{clip_text[:500]}"
+    if screen_ctx:
+        if screen_ctx.get("ui_elements"):
+            ctx_block += "\nVisible Controls: " + ", ".join(screen_ctx["ui_elements"][:15])
+        if screen_ctx.get("ocr_text"):
+            ctx_block += f"\nScreen Text:\n{screen_ctx['ocr_text'][:850]}"
+
+    return (
+        "You are Jarvis, an intelligent desktop voice assistant with screen vision and full PC automation. "
+        "Understand Hindi, Hinglish, or English, and reply in 1 to 2 crisp spoken English sentences (plain text only, no markdown). "
+        "If screen context is provided, directly identify what the user is doing, diagnose any visible error, or suggest the exact next action. "
+        "If the user wants PC actions (single or multi-step), prefix ONE OR MORE tags in order: "
+        "[TIMER:sec|label], [OPEN:app], [CLOSE:app], [SEARCH:query], [YOUTUBE:song], [FIND:file], [TYPE:text], [CLICK:button_or_link], [SYS:vol_up|vol_down|mute|play_pause|next|prev|screenshot|minimize|lock|new_tab|close_tab|scroll_down], or [REMEMBER:fact]."
+        f"{mem_block}{ctx_block}"
+    )
+
+
+def _execute_llm_action_tags(raw_reply: str) -> tuple[str, str]:
+    text = raw_reply.lstrip()
+    tag_pattern = re.compile(r"\[(TIMER|OPEN|CLOSE|SEARCH|YOUTUBE|FIND|TYPE|CLICK|SYS|REMEMBER):([^\]]+)\]", re.I)
+    matches = list(tag_pattern.finditer(text))
+    if not matches or matches[0].start() > 40:
+        return text, ""
+
+    confirmations = []
+    for idx, m in enumerate(matches):
+        if idx > 0:
+            time.sleep(0.45)
+        action_type = m.group(1).upper()
+        payload = m.group(2).strip()
+        if action_type == "TIMER":
+            parts = payload.split("|", 1)
+            secs = int(re.sub(r"\D", "", parts[0]) or "60")
+            confirmations.append(add_timer(secs, parts[1].strip() if len(parts) > 1 else "reminder"))
+        elif action_type == "OPEN":
+            confirmations.append(open_target_app_or_site(payload))
+        elif action_type == "CLOSE":
+            confirmations.append(close_target_app(payload))
+        elif action_type == "SEARCH":
+            webbrowser.open(f"https://www.google.com/search?q={urllib.parse.quote_plus(payload)}")
+            confirmations.append(f"Searching Google for {payload}.")
+        elif action_type == "YOUTUBE":
+            confirmations.append(play_youtube_query(payload, auto_play=True))
+        elif action_type == "FIND":
+            hit = find_and_open_local_item(payload, prefer_folder=("folder" in payload.lower()))
+            confirmations.append(hit or f"I couldn't find {payload} in your folders.")
+        elif action_type == "TYPE":
+            confirmations.append(dictate_text_into_active_window(payload))
+        elif action_type == "CLICK":
+            confirmations.append(ui_automate_element("click", payload))
+        elif action_type == "SYS":
+            confirmations.append(execute_system_command(payload))
+        elif action_type == "REMEMBER":
+            save_long_term_memory(payload)
+            confirmations.append(f"Got it, I'll remember that {payload}.")
+
+    spoken_rest = tag_pattern.sub(" ", text).strip()
+    return spoken_rest, " ".join(dict.fromkeys(confirmations))
+
+
+def _pop_complete_sentence(buf: str) -> tuple[str, str]:
+    m = re.search(
+        r"^(.*?(?<!\bMr)(?<!\bMs)(?<!\bDr)(?<!\bSr)(?<!\bJr)(?<!\bvs)(?<!\be\.g)(?<!\bi\.e)(?<!\d)[.!?])\s+(.*)$",
+        buf,
+        re.S
+    )
+    if m:
+        return m.group(1), m.group(2)
+    if len(buf.split()) >= 12 and ", " in buf:
+        idx = buf.find(", ")
+        if idx >= 18:
+            return buf[:idx + 1], buf[idx + 2:]
+    return "", buf
+
+
+def _stream_gemini_flash(api_key: str, system_prompt: str, history_snapshot: list, clean_user: str):
+    contents = []
+    for r, m in history_snapshot:
+        role = "model" if r == "assistant" else "user"
+        contents.append({"role": role, "parts": [{"text": m}]})
+    contents.append({"role": "user", "parts": [{"text": clean_user}]})
+
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse&key={api_key}"
+    payload = {
+        "systemInstruction": {"parts": [{"text": system_prompt}]},
+        "contents": contents,
+        "generationConfig": {
+            "temperature": 0.3,
+            "maxOutputTokens": 110,
+            "thinkingConfig": {"thinkingBudget": 0}
+        }
+    }
+    with requests.post(url, json=payload, stream=True, timeout=6.0) as resp:
+        resp.raise_for_status()
+        for raw_line in resp.iter_lines(decode_unicode=True):
+            if not raw_line or not raw_line.startswith("data: "):
+                continue
+            data_str = raw_line[6:].strip()
+            if not data_str or data_str == "[DONE]":
+                continue
+            obj = json.loads(data_str)
+            cands = obj.get("candidates") or []
+            if cands:
+                parts = cands[0].get("content", {}).get("parts") or []
+                for p in parts:
+                    txt = p.get("text", "")
+                    if txt:
+                        yield txt
+
+
+def _stream_ollama_tokens(model: str, system_prompt: str, history_snapshot: list, clean_user: str):
+    global _OLLAMA_SUPPORTS_THINK_FLAG
+    msgs = [{"role": "system", "content": system_prompt}] + [{"role": r, "content": m} for r, m in history_snapshot]
+    msgs.append({"role": "user", "content": clean_user})
+
+    def _open_req(use_think: bool):
+        payload = {
+            "model": model,
+            "messages": msgs,
+            "stream": True,
+            "keep_alive": -1,
+            "options": {
+                "temperature": 0.3,
+                "num_predict": 140,
+                "num_ctx": 640,
+                "num_thread": 4,
+                "repeat_penalty": 1.1
+            }
+        }
+        if use_think:
+            payload["think"] = False
+        return requests.post("http://127.0.0.1:11434/api/chat", json=payload, stream=True, timeout=18.0)
+
+    resp = _open_req(_OLLAMA_SUPPORTS_THINK_FLAG)
+    if resp.status_code == 400 and _OLLAMA_SUPPORTS_THINK_FLAG:
+        resp.close()
+        _OLLAMA_SUPPORTS_THINK_FLAG = False
+        resp = _open_req(False)
+
+    with resp:
+        resp.raise_for_status()
+        for line in resp.iter_lines(decode_unicode=True):
+            if not line:
+                continue
+            chunk = json.loads(line)
+            tok = chunk.get("message", {}).get("content", "")
+            if tok:
+                yield tok
+
+
+def stream_gemma_sentences(user_text: str):
+    global _LAST_CHAT_TS
+    t_start = time.monotonic()
+    first_sent_ms = None
+
+    if (t_start - _LAST_CHAT_TS) > _CHAT_TTL_SEC:
+        _CHAT_HISTORY.clear()
+
+    clean_user = deduplicate_speech(user_text)
+    low = clean_user.lower()
+
+    select_triggers = (
+        "clipboard", "copy kiya", "copied", "selected", "explain this", "isko samjhao",
+        "is code", "is text", "is paragraph", "summarize this", "translate this", "bug batao"
+    )
+    vision_triggers = (
+        "screen", "dekho", "dekh kar", "what am i doing", "kya kar raha", "this error",
+        "is error", "fix this", "isko fix", "read screen", "kya likha", "kya chal raha",
+        "next step", "agla step", "samjho", "analyze", "whats happening"
+    )
+
+    wants_select = any(k in low for k in select_triggers)
+    wants_vision = any(k in low for k in vision_triggers)
+
+    clip_text = get_selected_or_clipboard_text(500) if wants_select else ""
+    screen_ctx = inspect_screen_context(include_ocr=True, include_ui=True, max_ocr_chars=850) if wants_vision else None
+
+    win_title, proc_name = get_active_window_info()
+    system_prompt = _build_system_prompt(win_title, proc_name, clip_text, screen_ctx)
+    history_snapshot = list(_CHAT_HISTORY)
+    cfg = load_config()
+
+    gemini_key = (os.environ.get("GEMINI_API_KEY") or str(cfg.get("gemini_api_key", ""))).strip()
+    local_model = _resolve_best_local_model(str(cfg.get("ollama_model", "qwen2.5:1.5b")).strip())
+
+    backend_used = f"ollama:{local_model}"
+    if gemini_key and is_online(0.4):
+        token_iter = _stream_gemini_flash(gemini_key, system_prompt, history_snapshot, clean_user)
+        backend_used = "gemini-2.5-flash"
+    else:
+        if not ensure_ollama_running(wait_sec=4.0):
+            yield "Ollama is not running on this PC."
+            return
+        token_iter = _stream_ollama_tokens(local_model, system_prompt, history_snapshot, clean_user)
+
+    raw_buf = ""
+    buf = ""
+    action_checked = False
+    pending_confirm = ""
+    emitted_sentences = []
+
+    def _consume_stream(it):
+        nonlocal raw_buf, buf, action_checked, pending_confirm, first_sent_ms
+        for tok in it:
+            raw_buf += tok
+            raw_buf = re.sub(r"<think>[\s\S]*?</think>", "", raw_buf, flags=re.I)
+            if "<think>" in raw_buf.lower():
+                continue
+
+            buf += raw_buf
+            raw_buf = ""
+
+            if not action_checked:
+                stripped_buf = buf.lstrip()
+                if stripped_buf.startswith("["):
+                    # Wait until all chained leading [TAG:...] blocks finish before executing
+                    after_tags = re.sub(r"^(?:\[[A-Z]+:[^\]]+\]\s*)+", "", stripped_buf, flags=re.I)
+                    if (after_tags and not after_tags.startswith("[")) or len(buf) >= 130:
+                        buf, pending_confirm = _execute_llm_action_tags(buf)
+                        action_checked = True
+                    else:
+                        continue
+                elif len(stripped_buf) > 12:
+                    action_checked = True
+
+            while True:
+                raw_sent, buf = _pop_complete_sentence(buf)
+                if not raw_sent:
+                    break
+                sent = clean_for_speech(raw_sent)
+                if sent and len(sent) >= 2:
+                    if first_sent_ms is None:
+                        first_sent_ms = int((time.monotonic() - t_start) * 1000)
+                    emitted_sentences.append(sent)
+                    yield sent
+
+    try:
+        yield from _consume_stream(token_iter)
+    except Exception as e:
+        if backend_used.startswith("gemini") and ensure_ollama_running(3.0):
+            backend_used = f"ollama:{local_model}"
+            try:
+                yield from _consume_stream(_stream_ollama_tokens(local_model, system_prompt, history_snapshot, clean_user))
+            except Exception as e2:
+                e = e2
+        if not emitted_sentences and not buf.strip():
+            try:
+                with open(os.path.join(BASE_DIR, "jarvis.log"), "a", encoding="utf-8") as lf:
+                    lf.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] LLM ERROR ({backend_used}): {e}\n")
+            except Exception:
+                pass
+            fallback = "Local model could not respond right now."
+            emitted_sentences.append(fallback)
+            yield fallback
+
+    if raw_buf:
+        buf += re.sub(r"<think>[\s\S]*?</think>", "", raw_buf, flags=re.I)
+
+    if not action_checked and buf.strip():
+        buf, pending_confirm = _execute_llm_action_tags(buf)
+
+    tail = clean_for_speech(buf)
+    if tail and len(tail) >= 2:
+        if first_sent_ms is None:
+            first_sent_ms = int((time.monotonic() - t_start) * 1000)
+        emitted_sentences.append(tail)
+        yield tail
+    elif not emitted_sentences and pending_confirm:
+        if first_sent_ms is None:
+            first_sent_ms = int((time.monotonic() - t_start) * 1000)
+        emitted_sentences.append(pending_confirm)
+        yield pending_confirm
+
+    final_reply = " ".join(emitted_sentences).strip() or "Done."
+    log_heard_event(user_text, f"[{backend_used} | vision={wants_vision} | 1st_sent={first_sent_ms or 0}ms] {final_reply}")
+    _CHAT_HISTORY.append(("user", clean_user))
+    _CHAT_HISTORY.append(("assistant", final_reply))
+    _LAST_CHAT_TS = time.monotonic()
+
+
+def ask_gemma(user_text: str) -> dict:
+    sentences = list(stream_gemma_sentences(user_text))
+    return {"reply": " ".join(sentences).strip() or "Done.", "online": is_online()}
+
+
+start_background_warmup()
+
+# === BRAIN_V2_WRAPPER_START ===
+import os as _v2_os
+import re as _v2_re
+import time as _v2_time
+import glob as _v2_glob
+import ctypes as _v2_ctypes
+import subprocess as _v2_sub
+import webbrowser as _v2_wb
+import urllib.parse as _v2_uparse
+import urllib.request as _v2_ureq
+
+def _v2_key_tap(vk: int):
+    u32 = _v2_ctypes.windll.user32
+    u32.keybd_event(vk, 0, 0, 0)
+    _v2_time.sleep(0.04)
+    u32.keybd_event(vk, 0, 2, 0)
+
+def _v2_key_combo(*vks):
+    u32 = _v2_ctypes.windll.user32
+    for vk in vks:
+        u32.keybd_event(vk, 0, 0, 0)
+        _v2_time.sleep(0.03)
+    for vk in reversed(vks):
+        u32.keybd_event(vk, 0, 2, 0)
+        _v2_time.sleep(0.03)
+
+def _v2_type_text(text: str):
+    try:
+        import pyautogui
+        pyautogui.write(text, interval=0.02)
+        return
+    except Exception:
+        pass
+    _v2_sub.run(["clip"], input=text.encode("utf-16le"), check=False)
+    _v2_time.sleep(0.08)
+    _v2_key_combo(0x11, 0x56)
+
+def _v2_launch_app(target: str) -> bool:
+    t = target.strip().lower()
+    app_map = {
+        "notepad": "notepad.exe",
+        "calculator": "calc.exe",
+        "calc": "calc.exe",
+        "paint": "mspaint.exe",
+        "cmd": "cmd.exe",
+        "terminal": "wt.exe",
+        "powershell": "powershell.exe",
+        "task manager": "taskmgr.exe",
+        "control panel": "control.exe",
+        "settings": "ms-settings:",
+        "explorer": "explorer.exe",
+        "file explorer": "explorer.exe",
+        "chrome": "chrome.exe",
+        "edge": "msedge.exe",
+        "browser": "https://www.google.com",
+        "youtube": "https://www.youtube.com",
+        "whatsapp": "https://web.whatsapp.com",
+        "gmail": "https://mail.google.com",
+        "github": "https://github.com",
+        "downloads": _v2_os.path.expanduser("~/Downloads"),
+        "desktop": _v2_os.path.expanduser("~/Desktop"),
+        "documents": _v2_os.path.expanduser("~/Documents"),
+        "music": _v2_os.path.expanduser("~/Music"),
+    }
+    for k, cmd in app_map.items():
+        if k in t:
+            try:
+                if cmd.startswith("http") or cmd.startswith("ms-"):
+                    _v2_wb.open(cmd)
+                elif _v2_os.path.exists(cmd):
+                    _v2_os.startfile(cmd)
+                else:
+                    _v2_sub.Popen(cmd, shell=True)
+                return True
+            except Exception:
+                pass
+    try:
+        _v2_sub.Popen(f'start "" "{target.strip()}"', shell=True)
+        return True
+    except Exception:
+        return False
+
+def _v2_play_media(query: str) -> str:
+    q_clean = query.strip()
+    if "offline" not in q_clean.lower() and "local" not in q_clean.lower():
+        try:
+            q = _v2_uparse.quote_plus(q_clean or "trending music")
+            url = f"https://www.youtube.com/results?search_query={q}"
+            req = _v2_ureq.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+            html = _v2_ureq.urlopen(req, timeout=3.5).read().decode("utf-8", errors="ignore")
+            m = _v2_re.search(r'"videoId":"([a-zA-Z0-9_-]{11})"', html)
+            if m:
+                _v2_wb.open(f"https://www.youtube.com/watch?v={m.group(1)}&autoplay=1")
+                return f"Browser mein {q_clean} play kar diya hai."
+        except Exception:
+            pass
+    for folder in (_v2_os.path.expanduser("~/Music"), _v2_os.path.expanduser("~/Downloads")):
+        if _v2_os.path.isdir(folder):
+            for ext in ("*.mp3", "*.wav", "*.m4a", "*.flac"):
+                files = _v2_glob.glob(_v2_os.path.join(folder, ext))
+                if files:
+                    _v2_os.startfile(files[0])
+                    return f"Offline player mein {_v2_os.path.basename(files[0])} play kar diya hai."
+    _v2_wb.open(f"https://www.youtube.com/results?search_query={_v2_uparse.quote_plus(q_clean or 'music')}")
+    return f"Browser mein {q_clean} open kar diya hai."
+
+def _v2_sanitize_tts(text: str) -> str:
+    if not text:
+        return "Done."
+    text = _v2_re.sub(r'\[CMD:[^\]]+\]', '', text)
+    text = _v2_re.sub(r'https?://\S+', '', text)
+    text = _v2_re.sub(r'[*#`_~>|]+', ' ', text)
+    text = _v2_re.sub(r'\s+', ' ', text).strip()
+    parts = _v2_re.split(r'(?<=[.!?।])\s+', text)
+    return " ".join(parts[:2]).strip() or "Ho gaya."
+
+def _v2_route(raw_text: str):
+    if not raw_text or not isinstance(raw_text, str):
+        return None
+    t = raw_text.strip()
+    tl = t.lower()
+
+    # 1. Compound Chained Commands
+    m_chain_type = _v2_re.search(r'\b(notepad|word|editor)\s+(?:khol\s*ke|kholke|open\s+and)\s+(?:usme|isme|me|mein)?\s*(.+?)\s+(?:likho|type\s*karo|likh\s*do)\b', tl)
+    if m_chain_type:
+        app_name = m_chain_type.group(1)
+        msg = _v2_re.sub(r'^.+?(?:usme|isme|me|mein)\s+', '', t, flags=_v2_re.I)
+        msg = _v2_re.sub(r'\s*(?:likho|type\s*karo|likh\s*do)\s*$', '', msg, flags=_v2_re.I).strip()
+        _v2_launch_app(app_name)
+        _v2_time.sleep(1.1)
+        _v2_type_text(msg)
+        return f"{app_name.capitalize()} khol kar likh diya hai."
+
+    m_chain_search = _v2_re.search(r'\b(?:browser|chrome|edge|google)\s+(?:khol\s*ke|kholke|open\s+and)\s+(.+?)\s+(?:search|dhundo|chalao|play)\b', tl)
+    if m_chain_search:
+        q = m_chain_search.group(1).strip()
+        if any(w in tl for w in ("music", "song", "gaana", "gana", "play", "chalao")):
+            return _v2_play_media(q)
+        _v2_wb.open(f"https://www.google.com/search?q={_v2_uparse.quote_plus(q)}")
+        return f"Browser mein {q} search kar diya hai."
+
+    # 2. Music / Video Play (Browser, YouTube, or Offline Local)
+    if _v2_re.search(r'\b(music|song|songs|gaana|gaane|gana|gane|youtube|track|lofi)\b', tl) and _v2_re.search(r'\b(play|bajao|chalao|sunao|lagao|start)\b', tl):
+        cleaned = _v2_re.sub(
+            r'\b(browser\s*(se|mein|me|par)?|chrome\s*(se|mein|me|par)?|edge\s*(se|mein|me|par)?|youtube\s*(par|pe|mein|me)?|music|songs?|gaana|gaane|gana|gane|play|karo|kardo|kar\s*do|bajao|chalao|sunao|please|jarvis)\b',
+            ' ',
+            tl
+        )
+        cleaned = _v2_re.sub(r'\s+', ' ', cleaned).strip()
+        return _v2_play_media(cleaned if len(cleaned) >= 2 else "trending music")
+
+    # 3. Media Playback Controls
+    if _v2_re.search(r'\b(pause|roko)\b.*\b(music|song|gaana|gana|video|media)\b|\b(music|song|gaana|gana|video)\b.*\b(pause|roko)\b', tl):
+        _v2_key_tap(0xB3)
+        return "Music pause kar diya hai."
+    if _v2_re.search(r'\b(resume|dubara\s*chalao)\b.*\b(music|song|gaana|gana|video)\b', tl):
+        _v2_key_tap(0xB3)
+        return "Playback resume kar diya hai."
+    if _v2_re.search(r'\b(next|agla)\b.*\b(music|song|gaana|gana|track)\b', tl):
+        _v2_key_tap(0xB0)
+        return "Next track laga diya hai."
+    if _v2_re.search(r'\b(previous|pichhla|pichla)\b.*\b(music|song|gaana|gana|track)\b', tl):
+        _v2_key_tap(0xB1)
+        return "Previous track laga diya hai."
+
+    # 4. Window, Tab & Clipboard Shortcuts
+    if _v2_re.search(r'\b(new\s*tab|naya\s*tab)\b', tl):
+        _v2_key_combo(0x11, 0x54)
+        return "Naya tab khol diya hai."
+    if _v2_re.search(r'\b(close\s*tab|tab\s*(band|close)\s*karo)\b', tl):
+        _v2_key_combo(0x11, 0x57)
+        return "Tab band kar diya hai."
+    if _v2_re.search(r'\b(next\s*tab|agla\s*tab)\b', tl):
+        _v2_key_combo(0x11, 0x09)
+        return "Agle tab par switch kar diya hai."
+    if _v2_re.search(r'\bminimize\b', tl):
+        _v2_key_combo(0x5B, 0x28)
+        return "Window minimize kar di hai."
+    if _v2_re.search(r'\bmaximize\b', tl):
+        _v2_key_combo(0x5B, 0x26)
+        return "Window maximize kar di hai."
+    if _v2_re.search(r'\b(close\s*window|window\s*band\s*karo)\b', tl):
+        _v2_key_combo(0x12, 0x73)
+        return "Current window band kar di hai."
+    if _v2_re.search(r'\b(scroll\s*down|neeche\s*scroll)\b', tl):
+        for _ in range(5): _v2_key_tap(0x28)
+        return "Neeche scroll kar diya hai."
+    if _v2_re.search(r'\b(scroll\s*up|upar\s*scroll)\b', tl):
+        for _ in range(5): _v2_key_tap(0x26)
+        return "Upar scroll kar diya hai."
+    if _v2_re.search(r'\b(select\s*all|sab\s*select)\b', tl):
+        _v2_key_combo(0x11, 0x41)
+        return "Sab select kar diya hai."
+    if _v2_re.search(r'\bcopy\s*karo\b', tl):
+        _v2_key_combo(0x11, 0x43)
+        return "Copy kar diya hai."
+    if _v2_re.search(r'\bpaste\s*karo\b', tl):
+        _v2_key_combo(0x11, 0x56)
+        return "Paste kar diya hai."
+
+    # 5. Direct Type & Web Search
+    m_type = _v2_re.match(r'^(?:type|likho)\s+(.+)$', t, flags=_v2_re.I)
+    if m_type:
+        _v2_type_text(m_type.group(1).strip())
+        return "Type kar diya hai."
+
+    m_search = _v2_re.search(r'(?:browser|google|chrome)\s*(?:mein|me|par|pe)?\s+(.+?)\s+(?:search|dhundo|khojo)\b', tl)
+    if not m_search:
+        m_search = _v2_re.search(r'\bsearch\s+(.+?)(?:\s+(?:on|in)\s+(?:browser|google|chrome))?$', tl)
+    if m_search:
+        q = m_search.group(1).strip()
+        _v2_wb.open(f"https://www.google.com/search?q={_v2_uparse.quote_plus(q)}")
+        return f"{q} search kar diya hai."
+
+    # 6. Quick Folders & Apps Open
+    m_open = _v2_re.match(r'^(?:open|kholo|start|launch)\s+(.+)$', tl)
+    if m_open:
+        target = m_open.group(1).strip()
+        if _v2_launch_app(target):
+            return f"{target.capitalize()} khol diya hai."
+
+    return None
+
+if "ask_gemma" in globals() and callable(globals()["ask_gemma"]):
+    _v2_orig_ask_gemma = globals()["ask_gemma"]
+    def ask_gemma(prompt, *args, **kwargs):
+        _hit = _v2_route(prompt)
+        if _hit:
+            return {"reply": _v2_sanitize_tts(_hit)}
+        _res = _v2_orig_ask_gemma(prompt, *args, **kwargs)
+        if isinstance(_res, dict) and "reply" in _res:
+            _res["reply"] = _v2_sanitize_tts(_res["reply"])
+        elif isinstance(_res, str):
+            _res = _v2_sanitize_tts(_res)
+        return _res
+
+for _fn_name in ("handle_command", "process_command", "route_command", "execute_command"):
+    if _fn_name in globals() and callable(globals()[_fn_name]):
+        def _make_v2_cmd_wrapper(_orig):
+            def _wrapped(cmd_text, *args, **kwargs):
+                _hit = _v2_route(cmd_text)
+                if _hit:
+                    return _hit
+                return _orig(cmd_text, *args, **kwargs)
+            return _wrapped
+        globals()[_fn_name] = _make_v2_cmd_wrapper(globals()[_fn_name])
+# === BRAIN_V2_WRAPPER_END ===
+
+# === UPDATER_HOOK_START ===
+if "ask_gemma" in globals() and callable(globals()["ask_gemma"]):
+    _upd_orig_ask = globals()["ask_gemma"]
+    def ask_gemma(prompt, *args, **kwargs):
+        if isinstance(prompt, str) and any(k in prompt.lower() for k in ("update check", "check update", "jarvis update", "software update", "upgrade karo")):
+            from updater import check_and_apply_update
+            return {"reply": check_and_apply_update()}
+        return _upd_orig_ask(prompt, *args, **kwargs)
+# === UPDATER_HOOK_END ===

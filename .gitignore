@@ -1,0 +1,14 @@
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.bak
+*.log
+memory.json
+timers.json
+habits.json
+config.json
+models/
+dist/
+build/
+*.spec
