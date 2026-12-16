@@ -409,9 +409,10 @@ def _save_persisted_timers(timers: list[dict]) -> None:
 def add_timer(seconds: int, label: str = "Timer") -> str:
     seconds = max(3, int(seconds))
     clean_label = label.strip() or "Timer"
-    timers = _load_persisted_timers()
-    timers.append({"end_ts": time.time() + seconds, "label": clean_label})
-    _save_persisted_timers(timers)
+    with _JSON_WRITE_LOCK:
+        timers = _load_persisted_timers()
+        timers.append({"end_ts": time.time() + seconds, "label": clean_label})
+        _save_persisted_timers(timers)
     if seconds >= 60:
         mins, rem = divmod(seconds, 60)
         dur_str = f"{mins} minute" + ("s" if mins > 1 else "") + (f" and {rem} seconds" if rem else "")
@@ -421,12 +422,14 @@ def add_timer(seconds: int, label: str = "Timer") -> str:
 
 
 def clear_all_timers() -> None:
-    _save_persisted_timers([])
+    with _JSON_WRITE_LOCK:
+        _save_persisted_timers([])
 
 
 def get_next_timer_status() -> str:
     now = time.time()
-    timers = [t for t in _load_persisted_timers() if float(t.get("end_ts", 0)) > now]
+    with _JSON_WRITE_LOCK:
+        timers = [t for t in _load_persisted_timers() if float(t.get("end_ts", 0)) > now]
     if not timers:
         return "No active timers right now."
     timers.sort(key=lambda x: float(x["end_ts"]))
@@ -439,20 +442,21 @@ def get_next_timer_status() -> str:
 
 def pop_due_timers() -> list[str]:
     now = time.time()
-    timers = _load_persisted_timers()
-    if not timers:
-        return []
-    due_msgs, remaining = [], []
-    changed = False
-    for t in timers:
-        if now >= float(t.get("end_ts", 0)):
-            due_msgs.append(f"Time is up for {t.get('label', 'Timer')}!")
-            changed = True
-        else:
-            remaining.append(t)
-    if changed:
-        _save_persisted_timers(remaining)
-    return due_msgs
+    with _JSON_WRITE_LOCK:
+        timers = _load_persisted_timers()
+        if not timers:
+            return []
+        due_msgs, remaining = [], []
+        changed = False
+        for t in timers:
+            if now >= float(t.get("end_ts", 0)):
+                due_msgs.append(f"Time is up for {t.get('label', 'Timer')}!")
+                changed = True
+            else:
+                remaining.append(t)
+        if changed:
+            _save_persisted_timers(remaining)
+        return due_msgs
 
 
 def is_online(timeout: float = 0.45) -> bool:
