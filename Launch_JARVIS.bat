@@ -14,6 +14,7 @@ echo Python 3.11 was not found. Installing it for the current Windows user...
 winget install --id Python.Python.3.11 --exact --scope user --silent --accept-package-agreements --accept-source-agreements
 if errorlevel 1 goto :python_help
 
+set "PATH=%LOCALAPPDATA%\Programs\Python\Launcher;%LOCALAPPDATA%\Programs\Python\Python311;%PATH%"
 py -3.11 --version >nul 2>&1
 if errorlevel 1 goto :python_help
 
