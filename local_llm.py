@@ -69,23 +69,29 @@ def _ollama_stream(llm, messages, options):
     temperature = float(options.get("temperature", 0.3) or 0.3)
     repeat_penalty = float(options.get("repeat_penalty", 1.1) or 1.1)
     with _llm_lock:
-        for part in llm.create_chat_completion(
+        stream = llm.create_chat_completion(
             messages=messages or [],
             temperature=temperature,
             max_tokens=max_tokens,
             repeat_penalty=repeat_penalty,
             stream=True,
-        ):
-            choice = (part.get("choices") or [{}])[0]
-            delta = choice.get("delta") or {}
-            token = delta.get("content", "")
-            if token:
-                chunk = {
-                    "message": {"role": "assistant", "content": token},
-                    "done": False,
-                }
-                yield (json.dumps(chunk, ensure_ascii=False) + "\n").encode("utf-8")
-        yield b'{"message":{"role":"assistant","content":""},"done":true}\n'
+        )
+        try:
+            for part in stream:
+                choice = (part.get("choices") or [{}])[0]
+                delta = choice.get("delta") or {}
+                token = delta.get("content", "")
+                if token:
+                    chunk = {
+                        "message": {"role": "assistant", "content": token},
+                        "done": False,
+                    }
+                    yield (json.dumps(chunk, ensure_ascii=False) + "\\n").encode("utf-8")
+            yield b'{"message":{"role":"assistant","content":""},"done":true}\\n'
+        finally:
+            close_stream = getattr(stream, "close", None)
+            if callable(close_stream):
+                close_stream()
 
 
 def chat(model=None, messages=None, stream=False, options=None, **kwargs):
