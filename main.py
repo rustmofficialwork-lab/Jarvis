@@ -31,7 +31,13 @@ from brain import (
     is_online,
 )
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+RESOURCE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+if getattr(sys, "frozen", False):
+    APP_DATA_DIR = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "JARVIS")
+else:
+    APP_DATA_DIR = os.path.dirname(os.path.abspath(__file__))
+BASE_DIR = APP_DATA_DIR
+os.makedirs(BASE_DIR, exist_ok=True)
 LOG_PATH = os.path.join(BASE_DIR, "jarvis.log")
 PHRASE_CACHE_DIR = os.path.join(BASE_DIR, "voice_cues")
 os.makedirs(PHRASE_CACHE_DIR, exist_ok=True)
@@ -124,8 +130,8 @@ def resample_to_16k(audio_f32: np.ndarray, src_sr: int) -> np.ndarray:
 def init_kokoro_engine():
     try:
         from kokoro_onnx import Kokoro
-        onnx_hits = glob.glob(os.path.join(BASE_DIR, "**", "kokoro*.onnx"), recursive=True)
-        bin_hits = glob.glob(os.path.join(BASE_DIR, "**", "voices*.bin"), recursive=True)
+        onnx_hits = glob.glob(os.path.join(RESOURCE_DIR, "**", "kokoro*.onnx"), recursive=True)
+        bin_hits = glob.glob(os.path.join(RESOURCE_DIR, "**", "voices*.bin"), recursive=True)
         if onnx_hits and bin_hits:
             return ("onnx", Kokoro(onnx_hits[0], bin_hits[0]))
     except Exception as e:
@@ -399,7 +405,9 @@ class JarvisOrb(QWidget):
         self.whisper_model = None
         self.asr_error = ""
         try:
-            self.whisper_model = WhisperModel("tiny", device="cpu", compute_type="int8", cpu_threads=4)
+            whisper_path = os.path.join(RESOURCE_DIR, "models", "whisper-tiny")
+            whisper_source = whisper_path if os.path.isdir(whisper_path) else "tiny"
+            self.whisper_model = WhisperModel(whisper_source, device="cpu", compute_type="int8", cpu_threads=4)
         except Exception as e:
             self.asr_error = str(e)
             log_err(f"Whisper initialization failed; voice transcription unavailable: {e}")
