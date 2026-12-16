@@ -1825,8 +1825,10 @@ def _execute_llm_action_tags(raw_reply: str) -> tuple[str, str]:
         elif action_type == "SYS":
             confirmations.append(execute_system_command(payload))
         elif action_type == "REMEMBER":
-            save_long_term_memory(payload)
-            confirmations.append(f"Got it, I'll remember that {payload}.")
+            if save_long_term_memory(payload):
+                confirmations.append(f"Got it, I'll remember that {payload}.")
+            else:
+                confirmations.append("I couldn't save that memory right now.")
 
     spoken_rest = tag_pattern.sub(" ", text).strip()
     return spoken_rest, " ".join(dict.fromkeys(confirmations))
@@ -2113,8 +2115,8 @@ def _v2_launch_app(target: str) -> bool:
     if not isinstance(target, str):
         return False
     t = target.strip().casefold()
-    t = re.sub(r"^(?:the|my)\\s+", "", t)
-    t = re.sub(r"\\s+app$", "", t)
+    t = re.sub(r"^(?:the|my)\s+", "", t)
+    t = re.sub(r"\s+app$", "", t)
     if not t:
         return False
     app_map = {
