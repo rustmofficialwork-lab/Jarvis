@@ -2310,10 +2310,18 @@ def _v2_is_explanatory_request(raw_text: str) -> bool:
     )
     return any(re.search(pattern, text) for pattern in patterns)
 
+def _v2_has_negated_action_request(raw_text: str) -> bool:
+    action_types = ("TIMER", "OPEN", "CLOSE", "SEARCH", "YOUTUBE", "FIND", "TYPE", "CLICK", "REMEMBER")
+    if any(_action_is_explicitly_negated(kind, "", raw_text) for kind in action_types):
+        return True
+    sys_actions = ("vol_up", "vol_down", "mute", "play_pause", "next", "prev", "screenshot", "minimize", "lock", "new_tab", "close_tab", "scroll_down")
+    return any(_action_is_explicitly_negated("SYS", kind, raw_text) for kind in sys_actions)
+
+
 def _v2_route(raw_text: str):
     if not raw_text or not isinstance(raw_text, str):
         return None
-    if _v2_is_explanatory_request(raw_text):
+    if _v2_is_explanatory_request(raw_text) or _v2_has_negated_action_request(raw_text):
         return None
     t = raw_text.strip()
     tl = t.lower()
