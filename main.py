@@ -355,7 +355,8 @@ class JarvisOrb(QWidget):
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
-        self.resize(96, 96)
+        # Larger floating orb; keep the same single-orb interface and interactions.
+        self.resize(144, 144)
 
         self.cfg = load_config()
         pos = self.cfg.get("orb_pos")
@@ -616,107 +617,125 @@ class JarvisOrb(QWidget):
     def paintEvent(self, _event):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        cx, cy = self.width() / 2.0, self.height() / 2.0
+        # Draw in the original 96px design coordinate system on a larger canvas.
+        p.scale(1.45, 1.45)
+        cx, cy = self.width() / 2.9, self.height() / 2.9
 
-        primary = QColor(0, 215, 255)
-        secondary = QColor(0, 115, 235)
-        core_bg = QColor(6, 20, 44, 240)
+        primary = QColor(0, 225, 255)
+        secondary = QColor(0, 105, 245)
+        core_bg = QColor(3, 13, 31, 248)
 
-        is_listening = (self.state == "listening")
-        is_speaking = (self.state == "speaking")
-        is_thinking = (self.state == "thinking")
+        is_listening = self.state == "listening"
+        is_speaking = self.state == "speaking"
+        is_thinking = self.state == "thinking"
+        is_active = is_listening or is_speaking or is_thinking or self.state == "alert"
 
-        # Smooth audio envelope
+        # Smooth audio envelope and breathing motion.
         lvl = min(1.0, self.audio_level * 1.45) if (is_listening or is_speaking) else 0.0
         breath = math.sin(self.phase * (1.35 if is_listening else 0.8)) * (2.2 if is_listening else 1.5)
         outer_r = min(46.0, 28.0 + breath + (lvl * 12.0))
 
-        # 1. Ambient cyan-blue radial glow
-        aura = QRadialGradient(cx, cy, outer_r)
-        c0 = QColor(primary); c0.setAlpha(175 if is_listening else 140)
-        c1 = QColor(secondary); c1.setAlpha(75 if is_listening else 55)
+        # Deep cyan/blue atmospheric glow.
+        aura = QRadialGradient(cx, cy, outer_r + 5.0)
+        c0 = QColor(primary); c0.setAlpha(185 if is_active else 145)
+        c1 = QColor(secondary); c1.setAlpha(82 if is_active else 62)
         aura.setColorAt(0.0, c0)
-        aura.setColorAt(0.60, c1)
+        aura.setColorAt(0.58, c1)
         aura.setColorAt(1.0, QColor(0, 0, 0, 0))
         p.setBrush(QBrush(aura))
         p.setPen(Qt.PenStyle.NoPen)
-        p.drawEllipse(int(cx - outer_r), int(cy - outer_r), int(outer_r * 2), int(outer_r * 2))
+        p.drawEllipse(QPointF(cx, cy), outer_r + 5.0, outer_r + 5.0)
 
-        # 2. Listening state: smooth organic harmonic voice-wave ring + soft expanding halo
-        if is_listening:
-            # Soft single sonar ring with smooth sine fade-in/fade-out
-            prog = (self.phase * 0.28) % 1.0
-            halo_r = 17.5 + (prog * 26.0)
-            halo_alpha = int(math.sin(prog * math.pi) * (135 + lvl * 95))
+        # Fine holographic orbital tracks with moving energy nodes.
+        orbit_speed = 2.4 if is_thinking else (1.8 if is_listening else 1.25)
+        for ring_index, (rx, ry, phase_offset) in enumerate(((39.0, 15.0, 0.0), (34.0, 23.0, 2.1), (43.0, 10.0, 4.2))):
+            ring_alpha = 105 if is_active else 72
+            ring_pen = QPen(QColor(0, 205, 255, ring_alpha), 0.85 if ring_index != 1 else 1.0)
+            ring_pen.setStyle(Qt.PenStyle.DotLine if ring_index == 1 else Qt.PenStyle.SolidLine)
+            p.setPen(ring_pen)
             p.setBrush(Qt.BrushStyle.NoBrush)
-            p.setPen(QPen(QColor(80, 235, 255, max(0, min(255, halo_alpha))), 1.5))
-            p.drawEllipse(int(cx - halo_r), int(cy - halo_r), int(halo_r * 2), int(halo_r * 2))
+            p.save()
+            p.translate(cx, cy)
+            p.rotate(math.degrees(self.phase * orbit_speed + phase_offset))
+            p.drawEllipse(QPointF(0, 0), rx, ry)
+            # Bright node travels around each orbit.
+            node_angle = self.phase * (orbit_speed * (1.0 + ring_index * 0.17)) + phase_offset
+            nx = math.cos(node_angle) * rx
+            ny = math.sin(node_angle) * ry
+            node = QColor(175, 250, 255, 230 if is_active else 170)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QBrush(node))
+            p.drawEllipse(QPointF(nx, ny), 1.55 if ring_index == 0 else 1.15, 1.55 if ring_index == 0 else 1.15)
+            p.restore()
 
-            # Smooth closed organic waveform ring (no jagged sticks)
+        # State-responsive sonar pulse.
+        if is_listening or is_thinking:
+            prog = (self.phase * (0.28 if is_listening else 0.38)) % 1.0
+            halo_r = 18.0 + prog * 27.0
+            halo_alpha = int(math.sin(prog * math.pi) * (150 + lvl * 85))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(QColor(80, 235, 255, max(0, min(255, halo_alpha))), 1.35))
+            p.drawEllipse(QPointF(cx, cy), halo_r, halo_r)
+
+        # Listening waveform: smooth, closed, audio-reactive energy ring.
+        if is_listening:
             pts = []
-            steps = 72
+            steps = 84
             base_wave_r = 19.5 + (lvl * 3.5)
             amp = 1.6 + (lvl * 7.5)
             for i in range(steps):
                 theta = (i / float(steps)) * 2.0 * math.pi
                 w1 = math.sin(theta * 3.0 + self.phase * 1.9)
                 w2 = math.cos(theta * 5.0 - self.phase * 2.4) * 0.55
-                r = base_wave_r + amp * (w1 + w2) * 0.65
-                pts.append(QPointF(cx + math.cos(theta) * r, cy + math.sin(theta) * r))
-
+                radius = base_wave_r + amp * (w1 + w2) * 0.65
+                pts.append(QPointF(cx + math.cos(theta) * radius, cy + math.sin(theta) * radius))
             poly = QPolygonF(pts)
-            glow_wave_pen = QPen(QColor(0, 210, 255, 95), 4.2)
-            glow_wave_pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-            p.setPen(glow_wave_pen)
+            glow_pen = QPen(QColor(0, 210, 255, 105), 4.0)
+            glow_pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            p.setPen(glow_pen)
+            p.drawPolygon(poly)
+            crisp_pen = QPen(QColor(190, 250, 255, 240), 1.45)
+            crisp_pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            p.setPen(crisp_pen)
             p.drawPolygon(poly)
 
-            crisp_wave_pen = QPen(QColor(175, 248, 255, 235), 1.6)
-            crisp_wave_pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-            p.setPen(crisp_wave_pen)
-            p.drawPolygon(poly)
-
-        # 3. Sleek rotating energy arcs (subtle during listening so wave shines cleanly)
-        speed = 3.0 if is_thinking else (1.5 if is_listening else (2.0 if is_speaking else 1.0))
+        # Rotating segmented energy rings.
+        speed = 3.2 if is_thinking else (1.8 if is_listening else (2.2 if is_speaking else 1.0))
         deg_cw = int((self.phase * 26.0 * speed) % 360)
         deg_ccw = int((-self.phase * 38.0 * speed) % 360)
-
         arc_r1 = 25.0 + (lvl * 3.5)
-        arc_col1 = QColor(primary); arc_col1.setAlpha(120 if is_listening else 225)
+        arc_col1 = QColor(primary); arc_col1.setAlpha(145 if is_listening else 225)
         pen1 = QPen(arc_col1, 1.8)
         pen1.setCapStyle(Qt.PenCapStyle.RoundCap)
         p.setPen(pen1)
         p.setBrush(Qt.BrushStyle.NoBrush)
         for offset in (0, 120, 240):
-            p.drawArc(
-                int(cx - arc_r1), int(cy - arc_r1),
-                int(arc_r1 * 2), int(arc_r1 * 2),
-                (deg_cw + offset) * 16, 70 * 16
-            )
+            p.drawArc(int(cx - arc_r1), int(cy - arc_r1), int(arc_r1 * 2), int(arc_r1 * 2), (deg_cw + offset) * 16, 70 * 16)
 
         arc_r2 = 20.5 + (lvl * 2.0)
-        arc_col2 = QColor(secondary); arc_col2.setAlpha(110 if is_listening else 200)
-        pen2 = QPen(arc_col2, 1.4)
+        pen2 = QPen(QColor(30, 125, 255, 205), 1.35)
         pen2.setCapStyle(Qt.PenCapStyle.RoundCap)
         p.setPen(pen2)
         for offset in (45, 225):
-            p.drawArc(
-                int(cx - arc_r2), int(cy - arc_r2),
-                int(arc_r2 * 2), int(arc_r2 * 2),
-                (deg_ccw + offset) * 16, 105 * 16
-            )
+            p.drawArc(int(cx - arc_r2), int(cy - arc_r2), int(arc_r2 * 2), int(arc_r2 * 2), (deg_ccw + offset) * 16, 105 * 16)
 
-        # 4. Luminous 3D blue glass core
+        # Luminous glass-energy core with a crisp outer rim.
         core_r = 14.5 + (breath * 0.3) + (lvl * 2.2)
-        core_grad = QRadialGradient(cx - 2.5, cy - 2.5, core_r)
-        hot = QColor(255, 255, 255, 235 if is_listening else (200 if is_speaking else 145))
-        mid = QColor(primary); mid.setAlpha(235 if is_listening else 215)
+        core_grad = QRadialGradient(cx - 3.0, cy - 3.0, core_r + 1.5)
+        hot = QColor(255, 255, 255, 245 if is_listening else (220 if is_speaking else 175))
+        mid = QColor(primary); mid.setAlpha(245 if is_active else 225)
         core_grad.setColorAt(0.0, hot)
-        core_grad.setColorAt(0.42, mid)
+        core_grad.setColorAt(0.38, mid)
+        core_grad.setColorAt(0.76, QColor(0, 105, 205, 245))
         core_grad.setColorAt(1.0, core_bg)
-
         p.setBrush(QBrush(core_grad))
-        p.setPen(QPen(QColor(140, 240, 255, 230) if is_listening else primary, 1.5))
-        p.drawEllipse(int(cx - core_r), int(cy - core_r), int(core_r * 2), int(core_r * 2))
+        p.setPen(QPen(QColor(160, 245, 255, 235), 1.35))
+        p.drawEllipse(QPointF(cx, cy), core_r, core_r)
+
+        # Tiny specular highlight gives the core a glass-like finish.
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(QColor(255, 255, 255, 145)))
+        p.drawEllipse(QPointF(cx - 4.0, cy - 5.0), 2.0, 1.15)
 
     def mousePressEvent(self, event):
         self._is_followup_listen = False
