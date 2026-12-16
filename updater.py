@@ -16,21 +16,21 @@ def _parse_ver(v: str):
 
 def _safe_update_target(fname: str) -> str:
     """Resolve a manifest path and reject absolute paths or traversal."""
-    if not isinstance(fname, str) or not fname.strip() or "\\x00" in fname:
+    if not isinstance(fname, str) or not fname.strip() or "\x00" in fname or "\\" in fname:
         raise ValueError("Invalid update path.")
-    normalized = fname.replace("\\\\", "/")
-    parts = normalized.split("/")
+    parts = fname.split("/")
     if (
-        normalized.startswith("/")
+        fname.startswith("/")
         or ":" in parts[0]
         or any(part in ("", ".", "..") for part in parts)
     ):
         raise ValueError(f"Unsafe update path: {fname}")
-    target = os.path.abspath(os.path.join(BASE_DIR, *parts))
-    if os.path.commonpath((os.path.abspath(BASE_DIR), target)) != os.path.abspath(BASE_DIR):
+    root = os.path.realpath(BASE_DIR)
+    target = os.path.abspath(os.path.join(root, *parts))
+    resolved_target = os.path.realpath(target)
+    if os.path.commonpath((root, resolved_target)) != root:
         raise ValueError(f"Unsafe update path: {fname}")
     return target
-
 
 def _stage_update_file(url: str, destination: str) -> None:
     os.makedirs(os.path.dirname(destination), exist_ok=True)
