@@ -2020,7 +2020,7 @@ def stream_gemma_sentences(user_text: str):
     _LAST_CHAT_TS = time.monotonic()
 
 
-def ask_gemma(user_text: str) -> dict:
+def _ask_gemma_base(user_text: str) -> dict:
     sentences = list(stream_gemma_sentences(user_text))
     return {"reply": " ".join(sentences).strip() or "Done.", "online": is_online()}
 
@@ -2250,19 +2250,6 @@ def _v2_route(raw_text: str):
 
     return None
 
-if "ask_gemma" in globals() and callable(globals()["ask_gemma"]):
-    _v2_orig_ask_gemma = globals()["ask_gemma"]
-    def ask_gemma(prompt, *args, **kwargs):
-        _hit = _v2_route(prompt)
-        if _hit:
-            return {"reply": _v2_sanitize_tts(_hit)}
-        _res = _v2_orig_ask_gemma(prompt, *args, **kwargs)
-        if isinstance(_res, dict) and "reply" in _res:
-            _res["reply"] = _v2_sanitize_tts(_res["reply"])
-        elif isinstance(_res, str):
-            _res = _v2_sanitize_tts(_res)
-        return _res
-
 for _fn_name in ("handle_command", "process_command", "route_command", "execute_command"):
     if _fn_name in globals() and callable(globals()[_fn_name]):
         def _make_v2_cmd_wrapper(_orig):
@@ -2275,12 +2262,20 @@ for _fn_name in ("handle_command", "process_command", "route_command", "execute_
         globals()[_fn_name] = _make_v2_cmd_wrapper(globals()[_fn_name])
 # === BRAIN_V2_WRAPPER_END ===
 
-# === UPDATER_HOOK_START ===
-if "ask_gemma" in globals() and callable(globals()["ask_gemma"]):
-    _upd_orig_ask = globals()["ask_gemma"]
-    def ask_gemma(prompt, *args, **kwargs):
-        if isinstance(prompt, str) and any(k in prompt.lower() for k in ("update check", "check update", "jarvis update", "software update", "upgrade karo")):
-            from updater import check_and_apply_update
-            return {"reply": check_and_apply_update()}
-        return _upd_orig_ask(prompt, *args, **kwargs)
-# === UPDATER_HOOK_END ===
+
+def ask_gemma(prompt, *args, **kwargs):
+    if isinstance(prompt, str) and any(
+        phrase in prompt.lower()
+        for phrase in ("update check", "check update", "jarvis update", "software update", "upgrade karo")
+    ):
+        from updater import check_and_apply_update
+        return {"reply": check_and_apply_update()}
+    routed_reply = _v2_route(prompt) if isinstance(prompt, str) else None
+    if routed_reply:
+        return {"reply": _v2_sanitize_tts(routed_reply)}
+    result = _ask_gemma_base(prompt, *args, **kwargs)
+    if isinstance(result, dict) and "reply" in result:
+        result["reply"] = _v2_sanitize_tts(result["reply"])
+    elif isinstance(result, str):
+        result = _v2_sanitize_tts(result)
+    return result
