@@ -2147,7 +2147,7 @@ def stream_gemma_sentences(user_text: str):
         if not has_partial_output and not emitted_sentences and not buf.strip():
             try:
                 with open(os.path.join(BASE_DIR, "jarvis.log"), "a", encoding="utf-8") as lf:
-                    lf.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] LLM ERROR ({backend_used}): {e}\\n")
+                    lf.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] LLM ERROR ({backend_used}): {e}\n")
             except Exception:
                 pass
             fallback = "Local model could not respond right now."
