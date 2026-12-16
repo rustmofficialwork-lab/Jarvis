@@ -3,33 +3,31 @@ setlocal
 title Jarvis AI Assistant
 cd /d "%~dp0"
 
-set "PY=venv\Scripts\python.exe"
+rem Use a dedicated Python 3.11 environment for the pinned llama.cpp build.
+set "PY=.venv\Scripts\python.exe"
+set "PYW=.venv\Scripts\pythonw.exe"
+
 if not exist "%PY%" (
-    where python >nul 2>&1
+    py -3.11 --version >nul 2>&1
     if errorlevel 1 (
-        echo Python 3.11 is required. Installing with winget...
-        winget install -e --id Python.Python.3.11 --silent --accept-package-agreements --accept-source-agreements
-        if errorlevel 1 (
-            echo Python installation failed. Install Python 3.11 and run this file again.
-            pause
-            exit /b 1
-        )
-    )
-    python -m venv venv
-    if errorlevel 1 (
-        echo Could not create the virtual environment.
+        echo Python 3.11 is required for this build.
+        echo Install Python 3.11, reopen this terminal, then run Start_Jarvis.bat again.
         pause
         exit /b 1
     )
+    py -3.11 -m venv .venv
+    if errorlevel 1 goto :failed
 )
 
-if not exist "%PY%" (
-    echo Virtual environment Python was not created.
+"%PY%" -c "import sys; raise SystemExit(0 if sys.version_info[:2] == (3,11) else 1)" >nul 2>&1
+if errorlevel 1 (
+    echo The .venv folder is not using Python 3.11.
+    echo Rename or remove .venv, then run this file again.
     pause
     exit /b 1
 )
 
-"%PY%" -c "import PyQt6, sounddevice, faster_whisper, llama_cpp, kokoro_onnx, openwakeword" >nul 2>&1
+"%PY%" -c "import PyQt6, sounddevice, faster_whisper, llama_cpp, kokoro_onnx, openwakeword, requests" >nul 2>&1
 if errorlevel 1 (
     echo Installing JARVIS dependencies. This may take several minutes...
     "%PY%" -m pip install --upgrade pip
@@ -45,7 +43,7 @@ echo Checking and preparing AI models...
 if errorlevel 1 goto :failed
 
 echo Starting JARVIS...
-start "" "venv\Scripts\pythonw.exe" "main.py"
+start "" "%PYW%" "main.py"
 exit /b 0
 
 :failed
