@@ -38,7 +38,9 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           python -m pip install --upgrade pip
-          python -m pip install --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu -r requirements.txt
+          Get-Content requirements.txt | Where-Object { $_ -notmatch '^llama-cpp-python==' } | Set-Content requirements-build.txt
+          python -m pip install --prefer-binary --retries 3 --timeout 60 -r requirements-build.txt
+          python -m pip install --only-binary=:all: --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu llama-cpp-python==0.2.90
           python -m pip install pyinstaller==6.19.0
 
       - name: Download all offline models
