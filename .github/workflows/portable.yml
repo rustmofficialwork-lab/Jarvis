@@ -47,7 +47,7 @@ jobs:
           $ErrorActionPreference = "Stop"
           python ensure_models.py
           python -c "from faster_whisper.utils import download_model; download_model('tiny', output_dir='models/whisper-tiny')"
-          python -c "from openwakeword.utils import download_models; download_models(models=['hey_jarvis'])"
+          python -c "from openwakeword.utils import download_models; download_models(model_names=['hey_jarvis'])"
           if (-not (Test-Path 'models\kokoro-v1.0.onnx')) { throw 'Kokoro ONNX model is missing.' }
           if (-not (Test-Path 'models\voices-v1.0.bin')) { throw 'Kokoro voices file is missing.' }
           if (-not (Test-Path 'models\whisper-tiny\model.bin')) { throw 'Whisper Tiny model is missing.' }
