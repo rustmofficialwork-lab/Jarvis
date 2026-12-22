@@ -1446,7 +1446,7 @@ def open_target_app_or_site(target: str) -> str:
         ),
     }
     for key, (friendly, candidates, verify_names) in office_apps.items():
-        if t == key or t in ({"word": ("ms word",), "excel": ("ms excel",), "powerpoint": ("power point",)}.get(key, ()):
+        if t == key or t in {"word": ("ms word",), "excel": ("ms excel",), "powerpoint": ("power point",)}.get(key, ()):
             return _observe_act_verify_launch(
                 friendly,
                 verify_names,
