@@ -93,7 +93,7 @@ def _ollama_stream(llm, messages, options):
                 close_stream()
 
 
-def chat(model=None, messages=None, stream=False, options=None, **kwargs):
+def chat(model=None, messages=None, stream=False, options=None, response_format=None, **kwargs):
     opts = options or {}
     llm = get_llm()
     if stream:
@@ -101,13 +101,16 @@ def chat(model=None, messages=None, stream=False, options=None, **kwargs):
 
     # llama.cpp model instances are not safe for overlapping completion calls.
     # Streaming requests use the same lock for the full generator lifetime.
+    completion_args = {
+        "messages": messages or [],
+        "temperature": float(opts.get("temperature", 0.3) or 0.3),
+        "max_tokens": int(opts.get("num_predict", 512) or 512),
+        "repeat_penalty": float(opts.get("repeat_penalty", 1.1) or 1.1),
+    }
+    if response_format is not None:
+        completion_args["response_format"] = response_format
     with _llm_lock:
-        result = llm.create_chat_completion(
-            messages=messages or [],
-            temperature=float(opts.get("temperature", 0.3) or 0.3),
-            max_tokens=int(opts.get("num_predict", 512) or 512),
-            repeat_penalty=float(opts.get("repeat_penalty", 1.1) or 1.1),
-        )
+        result = llm.create_chat_completion(**completion_args)
     reply = result["choices"][0]["message"]["content"]
     return {"message": {"role": "assistant", "content": reply}, "done": True}
 
