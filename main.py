@@ -19,6 +19,8 @@ from PyQt6.QtCore import Qt, QTimer, QThread, pyqtSignal, QPoint, QPointF
 from PyQt6.QtGui import QPainter, QColor, QBrush, QPen, QRadialGradient, QAction, QCursor, QPolygonF
 from PyQt6.QtWidgets import QApplication, QWidget, QMenu
 
+from agent_engine import run_reflex_route
+
 from brain import (
     try_instant_reflex,
     stream_gemma_sentences,
@@ -280,7 +282,12 @@ class BrainWorker(QThread):
         online_now = False
         try:
             cleaned = deduplicate_speech(self.user_text)
-            instant_result = try_instant_reflex(cleaned, True)
+            route_outcome = run_reflex_route(
+                cleaned, lambda text: try_instant_reflex(text, True)
+            )
+            instant_result = route_outcome.get("result") if route_outcome.get("status") == "handled" else None
+            if route_outcome.get("status") == "error":
+                log_err(f"Agent route error: {route_outcome.get('error', 'unknown error')}")
             if instant_result is not None:
                 rep = instant_result.get("reply", "Done.")
                 log_heard_event(self.user_text, f"[INSTANT] {rep}")
