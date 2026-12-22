@@ -13,7 +13,7 @@ if (-not (Test-Path $pyExe)) {
 }
 
 # Verify Python syntax before publishing.
-& $pyExe -m py_compile main.py brain.py local_llm.py ensure_models.py updater.py toggle_jarvis.pyw
+& $pyExe -m py_compile main.py brain.py local_llm.py agent_engine.py ensure_models.py updater.py toggle_jarvis.pyw
 if ($LASTEXITCODE -ne 0) { throw "Python syntax validation failed." }
 
 # Auto-increment patch version.
@@ -27,7 +27,7 @@ $cfg.version = $newVer
 # Stage the single supported launcher and runtime files.
 $publicFiles = @(
     ".gitignore", "README.md", "version.json", "requirements.txt",
-    "Start_Jarvis.bat", "ensure_models.py", "local_llm.py",
+    "Start_Jarvis.bat", "ensure_models.py", "local_llm.py", "agent_engine.py",
     "release.ps1", "main.py", "brain.py", "toggle_jarvis.pyw",
     "toggle_jarvis.vbs", "updater.py", "voice_cues"
 ) | Where-Object { Test-Path $_ }
