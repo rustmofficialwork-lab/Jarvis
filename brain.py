@@ -2221,7 +2221,7 @@ def stream_gemma_sentences(user_text: str):
         # Mixing a partial Gemini answer with a fresh local answer can repeat
         # or contradict information already spoken to the user.
         has_partial_output = bool(emitted_sentences or buf.strip() or raw_buf.strip())
-        if backend_used.startswith("gemini") and not has_partial_output and ensure_ollama_running(3.0):
+        if backend_used.startswith("gemini") and not has_partial_output and ensure_local_model_ready():
             backend_used = f"local-llama.cpp:{local_model}"
             try:
                 yield from _consume_stream(_stream_ollama_tokens(local_model, system_prompt, history_snapshot, clean_user))
