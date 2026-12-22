@@ -36,6 +36,11 @@ class V2BrowserLaunchTests(unittest.TestCase):
         self.assertTrue(self._router(open_target)("browser"))
         open_target.assert_called_once_with("chrome")
 
+    def test_common_windows_apps_use_verified_launcher(self):
+        open_target = Mock(return_value="Opening Notepad.")
+        self.assertTrue(self._router(open_target)("notepad"))
+        open_target.assert_called_once_with("notepad")
+
     def test_failed_browser_launch_is_reported_as_failure(self):
         open_target = Mock(return_value="Could not open Chrome.")
         self.assertFalse(self._router(open_target)("chrome"))
