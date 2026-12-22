@@ -15,7 +15,7 @@ class RuntimeFixRegressionTests(unittest.TestCase):
         self.assertIn("_perform_live_web_search(payload, open_browser=True)", BRAIN)
 
     def test_current_data_requests_inject_live_results_into_prompt(self):
-        self.assertIn("wants_live_data = bool(re.search(", BRAIN)
+        self.assertIn("wants_live_data = _wants_live_data(low)", BRAIN)
         self.assertIn("LIVE WEB RESULTS", BRAIN)
         self.assertIn("_perform_live_web_search(clean_user", BRAIN)
 
