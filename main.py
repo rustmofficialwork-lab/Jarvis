@@ -274,8 +274,7 @@ def _run_qwen_multi_step_plan(task: str):
 
     def planner(user_task):
         import local_llm
-        model = local_llm.get_llm()
-        response = model.create_chat_completion(
+        response = local_llm.chat(
             messages=[
                 {"role": "system", "content": (
                     "You are JARVIS task planner. Return ONLY a JSON object with key actions, "
@@ -289,11 +288,10 @@ def _run_qwen_multi_step_plan(task: str):
                 )},
                 {"role": "user", "content": user_task[:1800]},
             ],
-            temperature=0.0,
-            max_tokens=220,
+            options={"temperature": 0.0, "num_predict": 220},
             response_format={"type": "json_object"},
         )
-        content = response["choices"][0]["message"]["content"]
+        content = response["message"]["content"]
         data = json.loads(content)
         return data.get("actions") if isinstance(data, dict) else None
 
@@ -308,7 +306,7 @@ def _run_qwen_multi_step_plan(task: str):
         )
         if not confirmation:
             return ""
-        failed_prefixes = ("could not", "couldn't", "unable to", "failed", "was not found")
+        failed_prefixes = ("could not", "couldn't", "i couldn't", "i could not", "unable to", "failed", "was not found")
         if any(part.strip().casefold().startswith(failed_prefixes)
                for part in re.split(r"(?<=[.!?])\s+", confirmation) if part.strip()):
             return ""
