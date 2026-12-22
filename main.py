@@ -269,7 +269,7 @@ def speak_kokoro_offline(engine_tuple, text: str, cache_dir: str, abort_event: t
 
 def _run_qwen_multi_step_plan(task: str):
     """Use local Qwen only for clearly multi-step requests; tools remain allowlisted."""
-    if not re.search(r"\b(and then|then|after that|phir|uske baad|aur phir|saath mein)\b", task, re.I):
+    if not re.search(r"\b(and then|then|after that|phir|fir|uske baad|aur phir|saath mein)\b", task, re.I):
         return None
 
     def planner(user_task):
@@ -306,6 +306,12 @@ def _run_qwen_multi_step_plan(task: str):
         _spoken, confirmation = _execute_llm_action_tags(
             f"[{action_type}:{payload}]", task
         )
+        if not confirmation:
+            return ""
+        failed_prefixes = ("could not", "couldn't", "unable to", "failed", "was not found")
+        if any(part.strip().casefold().startswith(failed_prefixes)
+               for part in re.split(r"(?<=[.!?])\\s+", confirmation) if part.strip()):
+            return ""
         return confirmation
 
     result = run_planned_actions(
