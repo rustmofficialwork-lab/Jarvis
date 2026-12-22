@@ -2362,6 +2362,14 @@ def _v2_launch_app(target: str) -> bool:
     cmd = app_map.get(t)
     if cmd is None:
         return False
+    # The browser executable is not reliably present on PATH on Windows.
+    # Reuse the main launcher's absolute-path discovery and launch verification.
+    if t in ("chrome", "browser"):
+        try:
+            result = open_target_app_or_site("chrome")
+            return bool(result) and not result.casefold().startswith(("could not", "unable", "failed"))
+        except Exception:
+            return False
     try:
         if cmd.startswith(("https://", "http://")):
             return bool(_v2_wb.open(cmd))
