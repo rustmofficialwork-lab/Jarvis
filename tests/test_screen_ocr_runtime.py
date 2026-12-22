@@ -9,3 +9,17 @@ def test_screen_ocr_uses_sta_and_realistic_timeout():
     assert '"-STA"' in function_source
     assert "timeout=18" in function_source
 
+
+
+
+def test_screen_ocr_reports_failures_and_uses_installed_language_fallback():
+    source = Path(__file__).resolve().parents[1].joinpath("brain.py").read_text(encoding="utf-8")
+    start = source.index("def inspect_screen_context(")
+    end = source.index("\ndef ", start + 5)
+    function_source = source[start:end]
+    assert "AvailableRecognizerLanguages" in function_source
+    assert "TryCreateFromLanguage($langs[0])" in function_source
+    assert "ocr_error" in function_source
+    assert "ui_error" in function_source
+    assert "Screen inspection timed out after 18 seconds." in function_source
+    assert "$ErrorActionPreference = 'Stop'" in function_source
