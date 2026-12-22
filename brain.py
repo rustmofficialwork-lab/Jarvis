@@ -1630,6 +1630,12 @@ def _try_single_reflex(raw: str, is_chained_step: bool = False) -> str | None:
     if not low:
         return None
 
+    if any(phrase in low for phrase in (
+        "update check", "check update", "jarvis update", "software update", "upgrade karo"
+    )):
+        from updater import check_and_apply_update
+        return check_and_apply_update()
+
     if any(p in low for p in ("meri habits", "my habits", "show habits", "favorite folder", "frequent apps", "kya use karta")):
         return get_top_habits_summary()
 
