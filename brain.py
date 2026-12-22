@@ -2504,28 +2504,52 @@ def _v2_wait_for_foreground_app(app_name: str, timeout: float = 5.0) -> bool:
 
 
 def _v2_play_media(query: str) -> str:
-    q_clean = query.strip()
-    if "offline" not in q_clean.lower() and "local" not in q_clean.lower():
+    q_clean = str(query or "").strip()
+    wants_local = any(word in q_clean.casefold() for word in ("offline", "local"))
+    if not wants_local and q_clean:
         try:
-            q = _v2_uparse.quote_plus(q_clean or "trending music")
+            q = _v2_uparse.quote_plus(q_clean)
             url = f"https://www.youtube.com/results?search_query={q}"
             req = _v2_ureq.Request(url, headers={"User-Agent": "Mozilla/5.0"})
             html = _v2_ureq.urlopen(req, timeout=3.5).read().decode("utf-8", errors="ignore")
-            m = _v2_re.search(r'"videoId":"([a-zA-Z0-9_-]{11})"', html)
-            if m:
-                _v2_wb.open(f"https://www.youtube.com/watch?v={m.group(1)}&autoplay=1")
-                return f"Browser mein {q_clean} play kar diya hai."
+            match = _v2_re.search(r'"videoId":"([a-zA-Z0-9_-]{11})"', html)
+            if match:
+                opened = _v2_wb.open(
+                    f"https://www.youtube.com/watch?v={match.group(1)}&autoplay=1"
+                )
+                if opened:
+                    return f"Started YouTube playback for {q_clean}."
         except Exception:
             pass
+
+    search_terms = [
+        token for token in _v2_re.findall(r"[a-z0-9]+", q_clean.casefold())
+        if token not in {"offline", "local", "play", "music", "song", "gaana", "gana"}
+    ]
+    local_files = []
     for folder in (_v2_os.path.expanduser("~/Music"), _v2_os.path.expanduser("~/Downloads")):
         if _v2_os.path.isdir(folder):
             for ext in ("*.mp3", "*.wav", "*.m4a", "*.flac"):
-                files = _v2_glob.glob(_v2_os.path.join(folder, ext))
-                if files:
-                    _v2_os.startfile(files[0])
-                    return f"Offline player mein {_v2_os.path.basename(files[0])} play kar diya hai."
-    _v2_wb.open(f"https://www.youtube.com/results?search_query={_v2_uparse.quote_plus(q_clean or 'music')}")
-    return f"Browser mein {q_clean} open kar diya hai."
+                local_files.extend(_v2_glob.glob(_v2_os.path.join(folder, ext)))
+    if search_terms:
+        matching = [
+            path for path in local_files
+            if all(term in _v2_os.path.basename(path).casefold() for term in search_terms)
+        ]
+        if matching:
+            chosen = sorted(matching, key=lambda path: _v2_os.path.basename(path).casefold())[0]
+            try:
+                _v2_os.startfile(chosen)
+                return f"Started local playback for {_v2_os.path.basename(chosen)}."
+            except OSError:
+                return f"I found { _v2_os.path.basename(chosen) }, but could not open it."
+
+    if wants_local:
+        return f"I couldn't find a local audio file matching {q_clean or 'that request'}."
+    search_url = f"https://www.youtube.com/results?search_query={_v2_uparse.quote_plus(q_clean or 'music')}"
+    if _v2_wb.open(search_url):
+        return f"Opened YouTube search results for {q_clean or 'music'}; playback was not verified."
+    return "I couldn't open YouTube search results or verify playback."
 
 def _v2_sanitize_tts(text: str) -> str:
     if not text:
