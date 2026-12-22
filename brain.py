@@ -1813,8 +1813,7 @@ def _try_single_reflex(raw: str, is_chained_step: bool = False) -> str | None:
     if m_google:
         query = (m_google.group(1) or m_google.group(2) or "").strip()
         if query and not query.startswith("file "):
-            webbrowser.open(f"https://www.google.com/search?q={urllib.parse.quote_plus(query)}")
-            return f"Searching Google for {query}."
+            return _perform_live_web_search(query, open_browser=True)
 
     m_open = re.match(r"^(?:open|launch|start|kholo|chalao)\s+(.+)$", low)
     if m_open and m_open.group(1).strip() not in ("it", "this", "that"):
@@ -2614,8 +2613,7 @@ def _v2_route(raw_text: str):
         m_search = _v2_re.search(r'\bsearch\s+(.+?)(?:\s+(?:on|in)\s+(?:browser|google|chrome))?$', tl)
     if m_search:
         q = m_search.group(1).strip()
-        _v2_wb.open(f"https://www.google.com/search?q={_v2_uparse.quote_plus(q)}")
-        return f"{q} search kar diya hai."
+        return _perform_live_web_search(q, open_browser=True)
 
     # 6. Quick Folders & Apps Open
     m_open = _v2_re.match(r'^(?:open|kholo|start|launch)\s+(.+)$', tl)
