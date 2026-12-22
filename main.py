@@ -715,14 +715,22 @@ class JarvisOrb(QWidget):
         p.scale(1.45, 1.45)
         cx, cy = self.width() / 2.9, self.height() / 2.9
 
-        primary = QColor(0, 225, 255)
-        secondary = QColor(0, 105, 245)
-        core_bg = QColor(3, 13, 31, 248)
-
         is_listening = self.state == "listening"
         is_speaking = self.state == "speaking"
         is_thinking = self.state == "thinking"
-        is_active = is_listening or is_speaking or is_thinking or self.state == "alert"
+        is_alert = self.state == "alert"
+        is_active = is_listening or is_speaking or is_thinking or is_alert
+
+        # Give each state its own readable energy colour while preserving the cyan HUD.
+        primary = (QColor(0, 245, 255) if is_listening else
+                   QColor(80, 170, 255) if is_speaking else
+                   QColor(155, 105, 255) if is_thinking else
+                   QColor(0, 225, 255))
+        secondary = (QColor(0, 145, 255) if is_listening else
+                     QColor(0, 225, 190) if is_speaking else
+                     QColor(90, 65, 220) if is_thinking else
+                     QColor(0, 105, 245))
+        core_bg = QColor(3, 13, 31, 248)
 
         # Smooth audio envelope and breathing motion.
         lvl = min(1.0, self.audio_level * 1.45) if (is_listening or is_speaking) else 0.0
@@ -764,12 +772,15 @@ class JarvisOrb(QWidget):
 
         # State-responsive sonar pulse.
         if is_listening or is_thinking:
-            prog = (self.phase * (0.28 if is_listening else 0.38)) % 1.0
-            halo_r = 18.0 + prog * 27.0
-            halo_alpha = int(math.sin(prog * math.pi) * (150 + lvl * 85))
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.setPen(QPen(QColor(80, 235, 255, max(0, min(255, halo_alpha))), 1.35))
-            p.drawEllipse(QPointF(cx, cy), halo_r, halo_r)
+            # Two offset sonar waves make the active state obvious even in a quiet room.
+            for wave_index in range(2 if is_listening else 1):
+                prog = (self.phase * (0.34 if is_listening else 0.48) + wave_index * 0.48) % 1.0
+                halo_r = 17.0 + prog * (31.0 if is_listening else 27.0)
+                halo_alpha = int(math.sin(prog * math.pi) * (190 if is_listening else 135))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.setPen(QPen(QColor(primary.red(), primary.green(), primary.blue(),
+                                     max(0, min(255, halo_alpha))), 1.8 if is_listening else 1.35))
+                p.drawEllipse(QPointF(cx, cy), halo_r, halo_r)
 
         # Listening waveform: smooth, closed, audio-reactive energy ring.
         if is_listening:
@@ -792,6 +803,19 @@ class JarvisOrb(QWidget):
             crisp_pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
             p.setPen(crisp_pen)
             p.drawPolygon(poly)
+        elif is_speaking:
+            # A brighter multi-lobed voice waveform, animated independently of mic input.
+            pts = []
+            for i in range(96):
+                theta = (i / 96.0) * 2.0 * math.pi
+                pulse = math.sin(theta * 4.0 + self.phase * 3.0)
+                detail = math.cos(theta * 7.0 - self.phase * 2.1) * 0.35
+                radius = 22.0 + 4.0 * (pulse + detail)
+                pts.append(QPointF(cx + math.cos(theta) * radius,
+                                   cy + math.sin(theta) * radius))
+            p.setPen(QPen(QColor(100, 225, 255, 215), 2.0))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawPolygon(QPolygonF(pts))
 
         # Rotating segmented energy rings.
         speed = 3.2 if is_thinking else (1.8 if is_listening else (2.2 if is_speaking else 1.0))
@@ -846,20 +870,33 @@ class JarvisOrb(QWidget):
                 self._moved_during_drag = True
             self.move(new_pos)
 
+    def toggle_listening(self):
+        """Single-click listening toggle; never starts a second capture over an active turn."""
+        self._is_followup_listen = False
+        if self.is_recording:
+            # The second click ends capture and processes the captured speech.
+            self.stop_listening_and_process()
+            return
+        if self.state == "listening":
+            self.state = "idle"
+            self.record_chunks.clear()
+            self.is_recording = False
+            return
+        if self.state in ("thinking", "speaking", "alert"):
+            # A click interrupts the current response; the next click starts capture.
+            self.turn_id += 1
+            self.abort_speech_event.set()
+            stop_zero_delay_chime()
+            self.state = "idle"
+            return
+        self.start_listening(use_pre_buffer=True)
+
     def mouseReleaseEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
             if self._moved_during_drag:
                 save_config_value("orb_pos", [self.x(), self.y()])
             else:
-                if self.state in ("speaking", "alert"):
-                    self.abort_speech_event.set()
-                    stop_zero_delay_chime()
-                    self.state = "idle"
-                elif self.is_recording:
-                    self.stop_listening_and_process()
-                else:
-                    self.start_listening(use_pre_buffer=True)
-                self._is_followup_listen = False
+                self.toggle_listening()
             self._drag_offset = None
 
     def _show_context_menu(self):
