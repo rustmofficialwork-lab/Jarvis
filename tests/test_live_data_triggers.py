@@ -47,7 +47,7 @@ class LiveDataTriggerTests(unittest.TestCase):
             if isinstance(node, ast.Constant) and isinstance(node.value, str)
         ]
         live_prompt = next(value for value in constants if "LIVE WEB RESULTS" in value)
-        self.assertTrue(live_prompt.startswith("\\n\\n"))
+        self.assertTrue(live_prompt.startswith("\n\n"))
 
 
 if __name__ == "__main__":
