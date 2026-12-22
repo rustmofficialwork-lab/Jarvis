@@ -8,6 +8,7 @@ on:
       - "main.py"
       - "brain.py"
       - "local_llm.py"
+      - "agent_engine.py"
       - "ensure_models.py"
       - "requirements.txt"
       - "version.json"
@@ -59,7 +60,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          pyinstaller --noconfirm --clean --onefile --windowed --name JARVIS --add-data "models;models" --add-data "voice_cues;voice_cues" --collect-all PyQt6 --collect-all faster_whisper --collect-all ctranslate2 --collect-all onnxruntime --collect-all kokoro_onnx --collect-all openwakeword --collect-all llama_cpp --collect-all sounddevice --collect-all scipy --collect-all numpy --hidden-import PyQt6.sip --hidden-import soundfile main.py
+          pyinstaller --noconfirm --clean --onefile --windowed --name JARVIS --add-data "models;models" --add-data "voice_cues;voice_cues" --collect-all PyQt6 --collect-all faster_whisper --collect-all ctranslate2 --collect-all onnxruntime --collect-all kokoro_onnx --collect-all openwakeword --collect-all llama_cpp --collect-all langgraph --collect-all langgraph_checkpoint --collect-all sounddevice --collect-all scipy --collect-all numpy --hidden-import PyQt6.sip --hidden-import soundfile main.py
           if (-not (Test-Path 'dist\JARVIS.exe')) { throw 'JARVIS.exe was not generated.' }
           $exe = Get-Item 'dist\JARVIS.exe'
           if ($exe.Length -lt 500MB) { throw "Executable is unexpectedly small: $($exe.Length) bytes" }
