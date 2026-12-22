@@ -406,6 +406,7 @@ class BrainWorker(QThread):
                 close_stream = getattr(sentence_stream, "close", None)
                 if callable(close_stream):
                     close_stream()
+            online_now = is_online(0.35)
             self.finished.emit(online_now, spoke_any and (not self.abort_speech_event.is_set()), self.turn_id)
         except Exception as e:
             log_err(f"BrainWorker error: {e}")
