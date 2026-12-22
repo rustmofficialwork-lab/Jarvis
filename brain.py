@@ -202,7 +202,8 @@ def save_config_value(key: str, value) -> None:
         _atomic_write_json(CONFIG_PATH, cfg)
 
 
-def ensure_ollama_running(wait_sec: float = 4.0) -> bool:
+def ensure_local_model_ready() -> bool:
+    """Check the bundled local GGUF model; this app does not require Ollama."""
     return local_llm.model_exists()
 
 
@@ -2163,8 +2164,8 @@ def stream_gemma_sentences(user_text: str):
         token_iter = _stream_gemini_flash(gemini_key, system_prompt, history_snapshot, clean_user)
         backend_used = "gemini-2.5-flash"
     else:
-        if not ensure_ollama_running(wait_sec=4.0):
-            yield "Ollama is not running on this PC."
+        if not ensure_local_model_ready():
+            yield "The local Qwen model is missing or incomplete. Run Start_Jarvis.bat to prepare the models."
             return
         token_iter = _stream_ollama_tokens(local_model, system_prompt, history_snapshot, clean_user)
 
@@ -2571,18 +2572,7 @@ def _v2_route(raw_text: str):
 
     return None
 
-for _fn_name in ("handle_command", "process_command", "route_command", "execute_command"):
-    if _fn_name in globals() and callable(globals()[_fn_name]):
-        def _make_v2_cmd_wrapper(_orig):
-            def _wrapped(cmd_text, *args, **kwargs):
-                _hit = _v2_route(cmd_text)
-                if _hit:
-                    return _hit
-                return _orig(cmd_text, *args, **kwargs)
-            return _wrapped
-        globals()[_fn_name] = _make_v2_cmd_wrapper(globals()[_fn_name])
-# === BRAIN_V2_WRAPPER_END ===
-
+# === BRAIN_V2_ROUTER_END ===
 
 def ask_gemma(prompt, *args, **kwargs):
     if isinstance(prompt, str) and any(
