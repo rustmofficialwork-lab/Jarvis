@@ -48,7 +48,7 @@ class LiveDataTriggerTests(unittest.TestCase):
         reflex_source = ast.get_source_segment(SOURCE, reflex) or ""
         router_source = ast.get_source_segment(SOURCE, router) or ""
         self.assertIn("_perform_live_web_search(query, open_browser=True)", reflex_source)
-        self.assertIn("_perform_live_web_search(q, open_browser=True)", router_source)
+        self.assertGreaterEqual(router_source.count("_perform_live_web_search(q, open_browser=True)"), 2)
 
     def test_live_results_prompt_uses_real_newlines(self):
         tree = ast.parse(SOURCE)
