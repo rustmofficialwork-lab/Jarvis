@@ -33,7 +33,8 @@ class VoiceLatencyTests(unittest.TestCase):
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
         )
         names = [name for _, name in calls]
-        self.assertLess(names.index("try_instant_reflex"), names.index("is_online"))
+        self.assertIn("run_reflex_route", names)
+        self.assertLess(names.index("run_reflex_route"), names.index("is_online"))
 
     def test_whisper_keeps_fast_decode_settings(self):
         call = next(
