@@ -68,7 +68,11 @@ def _build_graph():
         lambda state: "execute" if state.get("status") == "ready" else END,
         {"execute": "execute", END: END},
     )
-    graph.add_edge("execute", "verify")
+    graph.add_conditional_edges(
+        "execute",
+        lambda state: "verify" if state.get("status") == "executed" else END,
+        {"verify": "verify", END: END},
+    )
     graph.add_edge("verify", END)
     return graph.compile()
 
