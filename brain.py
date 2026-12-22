@@ -889,7 +889,7 @@ def inspect_screen_context(include_ocr: bool = True, include_ui: bool = True, ma
         raw_out = (proc.stdout or "").strip()
         if raw_out.startswith("{"):
             parsed = json.loads(raw_out)
-            ctx["ocr_text"] = re.sub(r"\\s+", " ", str(parsed.get("ocr", ""))).strip()[:max_ocr_chars]
+            ctx["ocr_text"] = re.sub(r"\s+", " ", str(parsed.get("ocr", ""))).strip()[:max_ocr_chars]
             ctx["ocr_error"] = str(parsed.get("ocr_error", "") or "")[:500]
             ctx["ocr_language"] = str(parsed.get("ocr_language", "") or "")[:40]
             ctx["ui_error"] = str(parsed.get("ui_error", "") or "")[:500]
