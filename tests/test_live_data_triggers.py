@@ -36,6 +36,20 @@ class LiveDataTriggerTests(unittest.TestCase):
             with self.subTest(phrase=phrase):
                 self.assertFalse(self.detect(phrase))
 
+    def test_direct_voice_search_uses_live_result_retrieval(self):
+        reflex = next(
+            node for node in TREE.body
+            if isinstance(node, ast.FunctionDef) and node.name == "_try_single_reflex"
+        )
+        router = next(
+            node for node in TREE.body
+            if isinstance(node, ast.FunctionDef) and node.name == "_v2_route"
+        )
+        reflex_source = ast.get_source_segment(SOURCE, reflex) or ""
+        router_source = ast.get_source_segment(SOURCE, router) or ""
+        self.assertIn("_perform_live_web_search(query, open_browser=True)", reflex_source)
+        self.assertIn("_perform_live_web_search(q, open_browser=True)", router_source)
+
     def test_live_results_prompt_uses_real_newlines(self):
         tree = ast.parse(SOURCE)
         stream_fn = next(
