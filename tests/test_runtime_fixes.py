@@ -27,6 +27,16 @@ class RuntimeFixRegressionTests(unittest.TestCase):
         self.assertIn("could not verify", source)
         self.assertNotIn("if fallback_fn is not None and fallback_fn():", source)
 
+    def test_online_indicator_refreshes_after_streamed_response(self):
+        tree = ast.parse(MAIN)
+        worker = next(node for node in tree.body if isinstance(node, ast.ClassDef)
+                      and node.name == "BrainWorker")
+        run = next(node for node in worker.body if isinstance(node, ast.FunctionDef)
+                   and node.name == "run")
+        source = ast.get_source_segment(MAIN, run) or ""
+        self.assertIn("online_now = is_online(0.35)", source)
+        self.assertIn("self.finished.emit(online_now, spoke_any", source)
+
     def test_office_app_aliases_use_discovered_install_paths(self):
         tree = ast.parse(BRAIN)
         fn = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
