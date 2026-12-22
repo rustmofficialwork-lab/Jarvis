@@ -48,7 +48,8 @@ WHISPER_CONTEXT_PROMPT = (
     "Examples: Jarvis, open browser; Chrome kholo; YouTube par gaana chalao; "
     "screen dekho; click karo; text likho; kya hai; samjhao; band karo."
 )
-END_SPEECH_SILENCE_SEC = 1.65
+# Short VAD tail: reduces post-command dead time while retaining a brief pause for natural speech.
+END_SPEECH_SILENCE_SEC = 0.65
 SHORT_STARTER_SILENCE_SEC = 6.0
 FOLLOWUP_STARTER_SILENCE_SEC = 8.0
 MAX_RECORD_SEC = 14.0
@@ -274,15 +275,17 @@ class BrainWorker(QThread):
         self.turn_id = turn_id
 
     def run(self):
-        online_now = is_online(0.35)
+        # Keep network probing off the critical path for deterministic PC commands.
+        # The online indicator can be refreshed after the quick local action and speech.
+        online_now = False
         try:
             cleaned = deduplicate_speech(self.user_text)
-            instant_result = try_instant_reflex(cleaned, online_now)
+            instant_result = try_instant_reflex(cleaned, True)
             if instant_result is not None:
                 rep = instant_result.get("reply", "Done.")
                 log_heard_event(self.user_text, f"[INSTANT] {rep}")
                 if self.abort_speech_event.is_set():
-                    self.finished.emit(online_now, False, self.turn_id)
+                    self.finished.emit(False, False, self.turn_id)
                     return
                 self.state_change.emit("speaking", self.turn_id)
                 speak_kokoro_offline(
@@ -291,9 +294,11 @@ class BrainWorker(QThread):
                     self.phrase_cache_dir,
                     self.abort_speech_event
                 )
+                online_now = is_online(0.35)
                 self.finished.emit(online_now, not self.abort_speech_event.is_set(), self.turn_id)
                 return
 
+            online_now = is_online(0.35)
             play_zero_delay_chime()
             log_heard_event(self.user_text, "[LLM_STREAM]")
             spoke_any = False
