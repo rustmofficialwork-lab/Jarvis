@@ -1893,14 +1893,24 @@ def _run_reflex_chain(parts: list[str]) -> dict | None:
     return {"reply": " ".join(dict.fromkeys(replies))}
 
 
+def _split_reflex_steps(text: str) -> list[str]:
+    """Split command chains without leaving conjunction words in the next step."""
+    parts = re.split(
+        r"\s*(?:,|\b(?:and\s+then|aur\s+phir|uske\s+baad|baad\s+mein|and|aur|or|phir|then)\b)\s*",
+        str(text or ""),
+        maxsplit=4,
+        flags=re.I,
+    )
+    return [part.strip() for part in parts if part.strip()]
+
+
 def try_instant_reflex(user_text: str, online: bool = True) -> dict | None:
     raw = _normalize_hinglish_stt(user_text)
     if not raw:
         return None
 
     if not re.match(r"^(?:type|dictate|likho|write\s+text|remember|yaad\s+rakhna|save\s+workflow|create\s+workflow)\b", raw, re.I):
-        parts = re.split(r"\s*(?:,|\b(?:and|aur|or|phir|then|uske\s+baad|baad\s+mein)\b)\s*", raw, maxsplit=4, flags=re.I)
-        parts = [p.strip() for p in parts if p.strip()]
+        parts = _split_reflex_steps(raw)
         if len(parts) >= 2:
             chain_result = _run_reflex_chain(parts)
             if chain_result is not None:
