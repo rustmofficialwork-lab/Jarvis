@@ -269,7 +269,7 @@ def speak_kokoro_offline(engine_tuple, text: str, cache_dir: str, abort_event: t
 
 def _run_qwen_multi_step_plan(task: str):
     """Use local Qwen only for clearly multi-step requests; tools remain allowlisted."""
-    if not re.search(r"\\b(and then|then|after that|phir|uske baad|aur phir|saath mein)\\b", task, re.I):
+    if not re.search(r"\b(and then|then|after that|phir|uske baad|aur phir|saath mein)\b", task, re.I):
         return None
 
     def planner(user_task):
