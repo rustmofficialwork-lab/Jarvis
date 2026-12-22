@@ -269,6 +269,8 @@ def speak_kokoro_offline(engine_tuple, text: str, cache_dir: str, abort_event: t
 
 def _run_qwen_multi_step_plan(task: str):
     """Use local Qwen only for clearly multi-step requests; tools remain allowlisted."""
+    if not load_config().get("autopilot_enabled", True):
+        return None
     if not re.search(r"\b(and then|then|after that|phir|fir|uske baad|aur phir|saath mein)\b", task, re.I):
         return None
 
@@ -847,6 +849,15 @@ class JarvisOrb(QWidget):
             save_config_value("wake_word_enabled", nxt)
         act_ww.triggered.connect(_toggle_ww)
         menu.addAction(act_ww)
+
+        autopilot_on = bool(self.cfg.get("autopilot_enabled", True))
+        act_autopilot = QAction(f"Multi-step Autopilot: {'ON' if autopilot_on else 'OFF'}", self)
+        def _toggle_autopilot():
+            nxt = not bool(self.cfg.get("autopilot_enabled", True))
+            self.cfg["autopilot_enabled"] = nxt
+            save_config_value("autopilot_enabled", nxt)
+        act_autopilot.triggered.connect(_toggle_autopilot)
+        menu.addAction(act_autopilot)
 
         act_clear = QAction("Clear Chat Memory", self)
         act_clear.triggered.connect(clear_chat_history)
