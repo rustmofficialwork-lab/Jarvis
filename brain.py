@@ -796,7 +796,7 @@ def inspect_screen_context(include_ocr: bool = True, include_ui: bool = True, ma
     if include_ocr:
         ocr_ps = (
             "Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Runtime.WindowsRuntime; "
-            "$bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; "
+            "$bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen; "
             "$bmp = New-Object System.Drawing.Bitmap($bounds.Width, $bounds.Height); "
             "$g = [System.Drawing.Graphics]::FromImage($bmp); "
             "$g.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size); "
@@ -813,6 +813,7 @@ def inspect_screen_context(include_ocr: bool = True, include_ui: bool = True, ma
             "    $ocr = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($langs[0]); "
             "    if ($null -ne $ocr) { $ocrLanguage = $langs[0].LanguageTag }; "
             "  } else { $ocrError = 'No Windows OCR language pack is installed.' }; "
+            "  if ($null -eq $ocr -and -not $ocrError) { $ocrError = 'Windows could not initialize an installed OCR language.' }; "
             "} else { $ocrLanguage = 'user-profile'; }; "
             "if ($null -ne $ocr) { "
             "  $asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]; "
@@ -1967,6 +1968,10 @@ def _build_system_prompt(active_win: str, proc_name: str, clip_text: str, screen
             ctx_block += "\nVisible Controls: " + ", ".join(screen_ctx["ui_elements"][:15])
         if screen_ctx.get("ocr_text"):
             ctx_block += f"\nScreen Text:\n{screen_ctx['ocr_text'][:850]}"
+        if screen_ctx.get("ocr_error"):
+            ctx_block += f"\nScreen OCR unavailable: {screen_ctx['ocr_error'][:300]}"
+        if screen_ctx.get("ui_error"):
+            ctx_block += f"\nScreen UI inspection unavailable: {screen_ctx['ui_error'][:300]}"
 
     return (
         "You are Jarvis, an intelligent desktop voice assistant with screen vision and full PC automation. "
