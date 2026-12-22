@@ -781,7 +781,10 @@ def inspect_screen_context(include_ocr: bool = True, include_ui: bool = True, ma
         "window_title": win_title,
         "process_name": proc_name,
         "ocr_text": "",
-        "ui_elements": []
+        "ocr_error": "",
+        "ocr_language": "",
+        "ui_elements": [],
+        "ui_error": ""
     }
     if not include_ocr and not include_ui:
         return ctx
@@ -804,6 +807,13 @@ def inspect_screen_context(include_ocr: bool = True, include_ui: bool = True, ma
             "[void][Windows.Graphics.Imaging.SoftwareBitmap, Windows.Graphics.Imaging, ContentType=WindowsRuntime]; "
             "[void][Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType=WindowsRuntime]; "
             "$ocr = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages(); "
+            "if ($null -eq $ocr) { "
+            "  $langs = [Windows.Media.Ocr.OcrEngine]::AvailableRecognizerLanguages; "
+            "  if ($null -ne $langs -and $langs.Count -gt 0) { "
+            "    $ocr = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($langs[0]); "
+            "    if ($null -ne $ocr) { $ocrLanguage = $langs[0].LanguageTag }; "
+            "  } else { $ocrError = 'No Windows OCR language pack is installed.' }; "
+            "} else { $ocrLanguage = 'user-profile'; }; "
             "if ($null -ne $ocr) { "
             "  $asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]; "
             "  function Await($WinRtTask, $ResultType) { $netTask = $asTaskGeneric.MakeGenericMethod($ResultType).Invoke($null, @($WinRtTask)); $netTask.Wait(-1) | Out-Null; $netTask.Result }; "
@@ -817,6 +827,9 @@ def inspect_screen_context(include_ocr: bool = True, include_ui: bool = True, ma
             "  $ocrOut = $res.Text; "
             "} "
         )
+
+    if include_ocr:
+        ocr_ps = "try { " + ocr_ps + " } catch { $ocrError = $_.Exception.Message }"
 
     ui_ps = ""
     if include_ui:
@@ -850,13 +863,16 @@ def inspect_screen_context(include_ocr: bool = True, include_ui: bool = True, ma
             "} "
         )
 
+    if include_ui:
+        ui_ps = "try { " + ui_ps + " } catch { $uiError = $_.Exception.Message }"
+
     ps_script = (
-        "$ErrorActionPreference = 'SilentlyContinue'; "
+        "$ErrorActionPreference = 'Stop'; "
         "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
-        "$ocrOut = ''; "
+        "$ocrOut = ''; $ocrError = ''; $ocrLanguage = ''; $uiError = ''; "
         "$uiList = New-Object System.Collections.Generic.List[string]; "
         f"{ocr_ps} {ui_ps} "
-        "$obj = @{ ocr = $ocrOut; ui = @($uiList) }; "
+        "$obj = @{ ocr = $ocrOut; ocr_error = $ocrError; ocr_language = $ocrLanguage; ui = @($uiList); ui_error = $uiError }; "
         "$obj | ConvertTo-Json -Compress"
     )
 
@@ -873,12 +889,20 @@ def inspect_screen_context(include_ocr: bool = True, include_ui: bool = True, ma
         raw_out = (proc.stdout or "").strip()
         if raw_out.startswith("{"):
             parsed = json.loads(raw_out)
-            ctx["ocr_text"] = re.sub(r"\s+", " ", str(parsed.get("ocr", ""))).strip()[:max_ocr_chars]
+            ctx["ocr_text"] = re.sub(r"\\s+", " ", str(parsed.get("ocr", ""))).strip()[:max_ocr_chars]
+            ctx["ocr_error"] = str(parsed.get("ocr_error", "") or "")[:500]
+            ctx["ocr_language"] = str(parsed.get("ocr_language", "") or "")[:40]
+            ctx["ui_error"] = str(parsed.get("ui_error", "") or "")[:500]
             ui_raw = parsed.get("ui", [])
             if isinstance(ui_raw, list):
                 ctx["ui_elements"] = [str(x) for x in ui_raw[:20]]
-    except Exception:
-        pass
+        else:
+            details = (proc.stderr or proc.stdout or "PowerShell OCR returned no structured result").strip()
+            ctx["ocr_error"] = details[:500]
+    except subprocess.TimeoutExpired:
+        ctx["ocr_error"] = "Screen inspection timed out after 18 seconds."
+    except Exception as exc:
+        ctx["ocr_error"] = str(exc)[:500]
     finally:
         try:
             if os.path.exists(tmp_png):
