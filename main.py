@@ -7,6 +7,7 @@ import time
 import wave
 import ctypes
 import hashlib
+import json
 import winsound
 import threading
 import subprocess
@@ -19,7 +20,7 @@ from PyQt6.QtCore import Qt, QTimer, QThread, pyqtSignal, QPoint, QPointF
 from PyQt6.QtGui import QPainter, QColor, QBrush, QPen, QRadialGradient, QAction, QCursor, QPolygonF
 from PyQt6.QtWidgets import QApplication, QWidget, QMenu
 
-from agent_engine import run_reflex_route
+from agent_engine import run_reflex_route, run_planned_actions
 
 from brain import (
     try_instant_reflex,
@@ -31,6 +32,8 @@ from brain import (
     clear_chat_history,
     log_heard_event,
     is_online,
+    _llm_action_authorized,
+    _execute_llm_action_tags,
 )
 
 RESOURCE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
@@ -264,6 +267,60 @@ def speak_kokoro_offline(engine_tuple, text: str, cache_dir: str, abort_event: t
             pass
 
 
+def _run_qwen_multi_step_plan(task: str):
+    """Use local Qwen only for clearly multi-step requests; tools remain allowlisted."""
+    if not re.search(r"\\b(and then|then|after that|phir|uske baad|aur phir|saath mein)\\b", task, re.I):
+        return None
+
+    def planner(user_task):
+        import local_llm
+        model = local_llm.get_llm()
+        response = model.create_chat_completion(
+            messages=[
+                {"role": "system", "content": (
+                    "You are JARVIS task planner. Return ONLY a JSON object with key actions, "
+                    "an array of at most 4 objects containing type and payload strings. "
+                    "Allowed types: TIMER, OPEN, CLOSE, SEARCH, YOUTUBE, FIND, TYPE, CLICK, SYS, REMEMBER. "
+                    "Do not invent user intent. Split only explicit requested actions. "
+                    "For SYS payload use only: vol_up, vol_down, mute, play_pause, next, prev, "
+                    "screenshot, minimize, lock, new_tab, close_tab, scroll_down. "
+                    "No shell, code, scripts, URLs except search query, or unsupported tools. "
+                    "If no clear actions, return {\"actions\":[]}."
+                )},
+                {"role": "user", "content": user_task[:1800]},
+            ],
+            temperature=0.0,
+            max_tokens=220,
+            response_format={"type": "json_object"},
+        )
+        content = response["choices"][0]["message"]["content"]
+        data = json.loads(content)
+        return data.get("actions") if isinstance(data, dict) else None
+
+    def executor(action_type, payload):
+        if action_type == "SYS" and payload.casefold() not in {
+            "vol_up", "vol_down", "mute", "play_pause", "next", "prev",
+            "screenshot", "minimize", "lock", "new_tab", "close_tab", "scroll_down",
+        }:
+            return ""
+        _spoken, confirmation = _execute_llm_action_tags(
+            f"[{action_type}:{payload}]", task
+        )
+        return confirmation
+
+    result = run_planned_actions(
+        task, planner, _llm_action_authorized, executor, max_steps=4
+    )
+    if result.get("status") == "done":
+        return {"reply": " ".join(result.get("results", [])) or "Requested steps completed."}
+    if result.get("status") in {"execution_error", "verification_failed"}:
+        completed = " ".join(result.get("results", []))
+        detail = result.get("error", "step could not be verified")
+        return {"reply": (completed + " " if completed else "") +
+                f"I stopped because the next action could not be verified: {detail}."}
+    return None
+
+
 class BrainWorker(QThread):
     state_change = pyqtSignal(str, int)
     finished = pyqtSignal(bool, bool, int)
@@ -293,6 +350,13 @@ class BrainWorker(QThread):
                 instant_result = {
                     "reply": "I couldn't verify that action, so I stopped to avoid repeating it."
                 }
+            if instant_result is None:
+                try:
+                    planned_result = _run_qwen_multi_step_plan(cleaned)
+                    if planned_result is not None:
+                        instant_result = planned_result
+                except Exception as plan_exc:
+                    log_err(f"Qwen planner fallback: {type(plan_exc).__name__}: {plan_exc}")
             if instant_result is not None:
                 rep = instant_result.get("reply", "Done.")
                 log_heard_event(self.user_text, f"[INSTANT] {rep}")
