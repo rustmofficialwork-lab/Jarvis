@@ -2579,8 +2579,7 @@ def _v2_route(raw_text: str):
         q = m_chain_search.group(1).strip()
         if any(w in tl for w in ("music", "song", "gaana", "gana", "play", "chalao")):
             return _v2_play_media(q)
-        _v2_wb.open(f"https://www.google.com/search?q={_v2_uparse.quote_plus(q)}")
-        return f"Browser mein {q} search kar diya hai."
+        return _perform_live_web_search(q, open_browser=True)
 
     # 2. Music / Video Play (Browser, YouTube, or Offline Local)
     if _v2_re.search(r'\b(music|song|songs|gaana|gaane|gana|gane|youtube|track|lofi)\b', tl) and _v2_re.search(r'\b(play|bajao|chalao|sunao|lagao|start)\b', tl):
