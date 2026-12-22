@@ -862,12 +862,12 @@ def inspect_screen_context(include_ocr: bool = True, include_ui: bool = True, ma
 
     try:
         proc = subprocess.run(
-            ["powershell", "-NoProfile", "-Command", ps_script],
+            ["powershell", "-NoProfile", "-STA", "-Command", ps_script],
             capture_output=True,
             text=True,
             encoding="utf-8",
             errors="ignore",
-            timeout=5.5,
+            timeout=18,
             creationflags=subprocess.CREATE_NO_WINDOW
         )
         raw_out = (proc.stdout or "").strip()
