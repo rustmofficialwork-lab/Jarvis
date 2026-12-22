@@ -378,7 +378,8 @@ class BrainWorker(QThread):
                 self.finished.emit(online_now, not self.abort_speech_event.is_set(), self.turn_id)
                 return
 
-            online_now = is_online(0.35)
+            # Do not spend a network-probe timeout before the first response token.
+            # Backend selection performs its own bounded connectivity check.
             play_zero_delay_chime()
             log_heard_event(self.user_text, "[LLM_STREAM]")
             spoke_any = False
