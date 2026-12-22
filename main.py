@@ -288,6 +288,11 @@ class BrainWorker(QThread):
             instant_result = route_outcome.get("result") if route_outcome.get("status") == "handled" else None
             if route_outcome.get("status") == "error":
                 log_err(f"Agent route error: {route_outcome.get('error', 'unknown error')}")
+                # The action may have partially completed before an exception.
+                # Do not send it to the LLM fallback, which could repeat the side effect.
+                instant_result = {
+                    "reply": "I couldn't verify that action, so I stopped to avoid repeating it."
+                }
             if instant_result is not None:
                 rep = instant_result.get("reply", "Done.")
                 log_heard_event(self.user_text, f"[INSTANT] {rep}")
