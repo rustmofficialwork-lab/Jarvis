@@ -2427,6 +2427,8 @@ def _v2_launch_app(target: str) -> bool:
     app_map = {
         "notepad": "notepad.exe",
         "word": "winword.exe",
+        "excel": "excel.exe",
+        "powerpoint": "powerpnt.exe",
         "editor": "notepad.exe",
         "calculator": "calc.exe",
         "calc": "calc.exe",
@@ -2458,7 +2460,7 @@ def _v2_launch_app(target: str) -> bool:
     # Reuse the main launcher's absolute-path discovery and launch verification
     # for common Windows apps; bare executable names are not always on PATH.
     verified_aliases = {
-        "notepad", "calculator", "calc", "paint", "cmd", "terminal",
+        "notepad", "word", "excel", "powerpoint", "calculator", "calc", "paint", "cmd", "terminal",
         "powershell", "task manager", "settings", "explorer", "file explorer",
         "chrome", "browser", "downloads", "desktop", "documents",
     }
