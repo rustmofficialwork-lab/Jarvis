@@ -27,11 +27,13 @@ class VoiceLatencyTests(unittest.TestCase):
             node for node in worker.body
             if isinstance(node, ast.FunctionDef) and node.name == "run"
         )
-        calls = [
-            node.func.id for node in ast.walk(run)
+        calls = sorted(
+            (node.lineno, node.func.id)
+            for node in ast.walk(run)
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
-        ]
-        self.assertLess(calls.index("try_instant_reflex"), calls.index("is_online"))
+        )
+        names = [name for _, name in calls]
+        self.assertLess(names.index("try_instant_reflex"), names.index("is_online"))
 
     def test_whisper_keeps_fast_decode_settings(self):
         call = next(
@@ -40,10 +42,10 @@ class VoiceLatencyTests(unittest.TestCase):
             and isinstance(node.func, ast.Attribute)
             and node.func.attr == "transcribe"
         )
-        kwargs = {kw.arg: ast.literal_eval(kw.value) for kw in call.keywords}
-        self.assertEqual(kwargs["beam_size"], 1)
-        self.assertEqual(kwargs["best_of"], 1)
-        self.assertFalse(kwargs["vad_filter"])
+        kwargs = {kw.arg: kw.value for kw in call.keywords}
+        self.assertEqual(ast.literal_eval(kwargs["beam_size"]), 1)
+        self.assertEqual(ast.literal_eval(kwargs["best_of"]), 1)
+        self.assertFalse(ast.literal_eval(kwargs["vad_filter"]))
 
 
 if __name__ == "__main__":
