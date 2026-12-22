@@ -63,10 +63,16 @@ def warmup() -> bool:
         return False
 
 
+def _option_or_default(options, key, default):
+    """Use defaults only for missing/None options; preserve valid zero values."""
+    value = options.get(key, default)
+    return default if value is None else value
+
+
 def _ollama_stream(llm, messages, options):
-    max_tokens = int(options.get("num_predict", 140) or 140)
-    temperature = float(options.get("temperature", 0.3) or 0.3)
-    repeat_penalty = float(options.get("repeat_penalty", 1.1) or 1.1)
+    max_tokens = int(_option_or_default(options, "num_predict", 140))
+    temperature = float(_option_or_default(options, "temperature", 0.3))
+    repeat_penalty = float(_option_or_default(options, "repeat_penalty", 1.1))
     with _llm_lock:
         stream = llm.create_chat_completion(
             messages=messages or [],
@@ -103,9 +109,9 @@ def chat(model=None, messages=None, stream=False, options=None, response_format=
     # Streaming requests use the same lock for the full generator lifetime.
     completion_args = {
         "messages": messages or [],
-        "temperature": float(opts.get("temperature", 0.3) or 0.3),
-        "max_tokens": int(opts.get("num_predict", 512) or 512),
-        "repeat_penalty": float(opts.get("repeat_penalty", 1.1) or 1.1),
+        "temperature": float(_option_or_default(opts, "temperature", 0.3)),
+        "max_tokens": int(_option_or_default(opts, "num_predict", 512)),
+        "repeat_penalty": float(_option_or_default(opts, "repeat_penalty", 1.1)),
     }
     if response_format is not None:
         completion_args["response_format"] = response_format
