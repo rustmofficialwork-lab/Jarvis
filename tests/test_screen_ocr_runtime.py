@@ -23,3 +23,14 @@ def test_screen_ocr_reports_failures_and_uses_installed_language_fallback():
     assert "ui_error" in function_source
     assert "Screen inspection timed out after 18 seconds." in function_source
     assert "$ErrorActionPreference = 'Stop'" in function_source
+    assert "SystemInformation]::VirtualScreen" in function_source
+
+
+
+def test_screen_prompt_explains_ocr_and_ui_failures():
+    source = Path(__file__).resolve().parents[1].joinpath("brain.py").read_text(encoding="utf-8")
+    start = source.index("def _build_system_prompt(")
+    end = source.index("\ndef ", start + 5)
+    function_source = source[start:end]
+    assert "Screen OCR unavailable:" in function_source
+    assert "Screen UI inspection unavailable:" in function_source
