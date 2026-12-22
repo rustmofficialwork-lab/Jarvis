@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TREE = ast.parse((ROOT / "local_llm.py").read_text(encoding="utf-8"))
 FUNCTIONS = [
     node for node in TREE.body
-    if isinstance(node, ast.FunctionDef) and node.name in {"chat", "_ollama_stream"}
+    if isinstance(node, ast.FunctionDef) and node.name in {"chat", "_ollama_stream", "_option_or_default"}
 ]
 MODULE = ast.Module(body=FUNCTIONS, type_ignores=[])
 
