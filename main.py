@@ -17,7 +17,7 @@ import numpy as np
 import sounddevice as sd
 from faster_whisper import WhisperModel
 from PyQt6.QtCore import Qt, QTimer, QThread, pyqtSignal, QPoint, QPointF
-from PyQt6.QtGui import QPainter, QColor, QBrush, QPen, QRadialGradient, QAction, QCursor, QPolygonF
+from PyQt6.QtGui import QPainter, QColor, QBrush, QPen, QRadialGradient, QLinearGradient, QAction, QCursor, QPolygonF
 from PyQt6.QtWidgets import QApplication, QWidget, QMenu
 
 from agent_engine import run_reflex_route, run_planned_actions
