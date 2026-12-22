@@ -92,6 +92,13 @@ def check_and_apply_update() -> str:
     if _parse_ver(remote_ver) <= _parse_ver(local_ver):
         return f"Jarvis pehle se latest version {local_ver} par hai."
 
+    if getattr(sys, "frozen", False):
+        release_url = f"https://github.com/{repo}/releases/tag/jarvis-portable-v{remote_ver}"
+        return (
+            f"New standalone JARVIS version {remote_ver} is available. "
+            f"Download the updated JARVIS.exe and replace your current file: {release_url}"
+        )
+
     files_to_update = remote_cfg.get("files", ["brain.py", "main.py", "local_llm.py", "updater.py", "version.json"])
     if not isinstance(files_to_update, list) or not files_to_update or any(not isinstance(name, str) for name in files_to_update):
         return "Update manifest invalid."
