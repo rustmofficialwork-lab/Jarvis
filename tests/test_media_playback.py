@@ -65,7 +65,7 @@ class MediaPlaybackTests(unittest.TestCase):
         player, _, browser = self._player()
         reply = player("some rare song")
         self.assertIn("playback was not verified", reply)
-        browser.assert_called_once()
+        browser.open.assert_called_once()
 
 
 if __name__ == "__main__":
