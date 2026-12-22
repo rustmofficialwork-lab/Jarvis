@@ -37,5 +37,66 @@ class AgentEngineTests(unittest.TestCase):
         self.assertEqual(calls, [])
 
 
+    def test_planned_actions_execute_in_order(self):
+        from agent_engine import run_planned_actions
+        calls = []
+        result = run_planned_actions(
+            "open chrome then search cats",
+            lambda _task: [
+                {"type": "OPEN", "payload": "chrome"},
+                {"type": "SEARCH", "payload": "cats"},
+            ],
+            lambda _kind, _payload, _task: True,
+            lambda kind, payload: calls.append((kind, payload)) or f"{kind} completed",
+        )
+        self.assertEqual(result["status"], "done")
+        self.assertEqual(calls, [("OPEN", "chrome"), ("SEARCH", "cats")])
+
+    def test_planner_rejects_unauthorized_action_before_any_execution(self):
+        from agent_engine import run_planned_actions
+        calls = []
+        result = run_planned_actions(
+            "open chrome then delete files",
+            lambda _task: [{"type": "OPEN", "payload": "chrome"},
+                           {"type": "CLOSE", "payload": "files"}],
+            lambda kind, _payload, _task: kind == "OPEN",
+            lambda kind, payload: calls.append((kind, payload)) or "completed",
+        )
+        self.assertEqual(result["status"], "rejected")
+        self.assertEqual(calls, [])
+
+    def test_planner_enforces_step_limit(self):
+        from agent_engine import run_planned_actions
+        calls = []
+        result = run_planned_actions(
+            "do four things",
+            lambda _task: [{"type": "OPEN", "payload": str(i)} for i in range(5)],
+            lambda _kind, _payload, _task: True,
+            lambda kind, payload: calls.append((kind, payload)) or "completed",
+            max_steps=4,
+        )
+        self.assertEqual(result["status"], "rejected")
+        self.assertEqual(calls, [])
+
+    def test_execution_failure_stops_without_retry(self):
+        from agent_engine import run_planned_actions
+        calls = []
+        def executor(kind, payload):
+            calls.append((kind, payload))
+            if len(calls) == 2:
+                raise RuntimeError("uncertain result")
+            return "completed"
+        result = run_planned_actions(
+            "open chrome then search cats then open notepad",
+            lambda _task: [{"type": "OPEN", "payload": "chrome"},
+                           {"type": "SEARCH", "payload": "cats"},
+                           {"type": "OPEN", "payload": "notepad"}],
+            lambda _kind, _payload, _task: True,
+            executor,
+        )
+        self.assertEqual(result["status"], "execution_error")
+        self.assertEqual(len(calls), 2)
+
+
 if __name__ == "__main__":
     unittest.main()
