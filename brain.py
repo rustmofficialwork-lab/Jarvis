@@ -2363,12 +2363,19 @@ def _v2_launch_app(target: str) -> bool:
     cmd = app_map.get(t)
     if cmd is None:
         return False
-    # The browser executable is not reliably present on PATH on Windows.
-    # Reuse the main launcher's absolute-path discovery and launch verification.
-    if t in ("chrome", "browser"):
+    # Reuse the main launcher's absolute-path discovery and launch verification
+    # for common Windows apps; bare executable names are not always on PATH.
+    verified_aliases = {
+        "notepad", "calculator", "calc", "paint", "cmd", "terminal",
+        "powershell", "task manager", "settings", "explorer", "file explorer",
+        "chrome", "browser", "downloads", "desktop", "documents",
+    }
+    if t in verified_aliases:
         try:
-            result = open_target_app_or_site("chrome")
-            return bool(result) and not result.casefold().startswith(("could not", "unable", "failed"))
+            result = open_target_app_or_site("chrome" if t == "browser" else t)
+            return bool(result) and not result.casefold().startswith(
+                ("could not", "unable", "failed", "was not found")
+            )
         except Exception:
             return False
     try:
