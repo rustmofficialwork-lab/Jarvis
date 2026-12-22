@@ -27,7 +27,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-"%PY%" -c "import PyQt6, sounddevice, faster_whisper, llama_cpp, kokoro_onnx, openwakeword, requests" >nul 2>&1
+"%PY%" -c "import PyQt6, sounddevice, faster_whisper, llama_cpp, kokoro_onnx, openwakeword, requests, langgraph" >nul 2>&1
 if errorlevel 1 (
     echo Installing JARVIS dependencies. This may take several minutes...
     "%PY%" -m pip install --upgrade pip
