@@ -6,7 +6,7 @@ on:
     branches: [main]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-installer:
@@ -50,3 +50,11 @@ jobs:
           path: dist/JARVIS-Setup-v${{ steps.version.outputs.value }}.exe
           if-no-files-found: error
           retention-days: 30
+      - name: Publish direct Windows installer download
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: jarvis-setup-v${{ steps.version.outputs.value }}
+          name: JARVIS Setup v${{ steps.version.outputs.value }}
+          prerelease: true
+          generate_release_notes: true
+          files: dist/JARVIS-Setup-v${{ steps.version.outputs.value }}.exe
