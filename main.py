@@ -310,7 +310,7 @@ def _run_qwen_multi_step_plan(task: str):
             return ""
         failed_prefixes = ("could not", "couldn't", "unable to", "failed", "was not found")
         if any(part.strip().casefold().startswith(failed_prefixes)
-               for part in re.split(r"(?<=[.!?])\\s+", confirmation) if part.strip()):
+               for part in re.split(r"(?<=[.!?])\s+", confirmation) if part.strip()):
             return ""
         return confirmation
 
