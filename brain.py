@@ -1413,6 +1413,46 @@ def open_target_app_or_site(target: str) -> str:
             ])
         )
 
+    office_apps = {
+        "word": (
+            "Microsoft Word",
+            [
+                os.path.join(prog_files, "Microsoft Office", "root", "Office16", "WINWORD.EXE"),
+                os.path.join(prog_x86, "Microsoft Office", "root", "Office16", "WINWORD.EXE"),
+                os.path.join(prog_files, "Microsoft Office", "Office16", "WINWORD.EXE"),
+                os.path.join(prog_x86, "Microsoft Office", "Office16", "WINWORD.EXE"),
+            ],
+            ["winword"],
+        ),
+        "excel": (
+            "Microsoft Excel",
+            [
+                os.path.join(prog_files, "Microsoft Office", "root", "Office16", "EXCEL.EXE"),
+                os.path.join(prog_x86, "Microsoft Office", "root", "Office16", "EXCEL.EXE"),
+                os.path.join(prog_files, "Microsoft Office", "Office16", "EXCEL.EXE"),
+                os.path.join(prog_x86, "Microsoft Office", "Office16", "EXCEL.EXE"),
+            ],
+            ["excel"],
+        ),
+        "powerpoint": (
+            "PowerPoint",
+            [
+                os.path.join(prog_files, "Microsoft Office", "root", "Office16", "POWERPNT.EXE"),
+                os.path.join(prog_x86, "Microsoft Office", "root", "Office16", "POWERPNT.EXE"),
+                os.path.join(prog_files, "Microsoft Office", "Office16", "POWERPNT.EXE"),
+                os.path.join(prog_x86, "Microsoft Office", "Office16", "POWERPNT.EXE"),
+            ],
+            ["powerpnt"],
+        ),
+    }
+    for key, (friendly, candidates, verify_names) in office_apps.items():
+        if t == key or t in ({"word": ("ms word",), "excel": ("ms excel",), "powerpoint": ("power point",)}.get(key, ()):
+            return _observe_act_verify_launch(
+                friendly,
+                verify_names,
+                lambda paths=candidates: _launch_executable_safe(paths)
+            )
+
     simple_apps = {
         "notepad": ("notepad.exe", "Notepad", ["notepad"]),
         "calculator": ("calc.exe", "Calculator", ["calculator", "calc"]),
