@@ -34,10 +34,13 @@ class FloatingOrbTests(unittest.TestCase):
         self.assertIn('("thinking", "speaking", "alert")', toggle)
         self.assertIn("self.abort_speech_event.set()", toggle)
 
-    def test_distinct_speaking_waveform_exists(self):
+    def test_clean_glass_orb_uses_audio_reactive_voice_bars(self):
         paint = ast.get_source_segment(SOURCE, self.methods["paintEvent"])
-        self.assertIn("elif is_speaking:", paint)
-        self.assertIn("QPolygonF(pts)", paint)
+        self.assertIn("Deep-blue glass body", paint)
+        self.assertIn("if listening:", paint)
+        self.assertIn("level * (8.0", paint)
+        self.assertIn("bar_width = 3.8", paint)
+        self.assertNotIn("Fine holographic orbital tracks", paint)
 
 
 if __name__ == "__main__":
