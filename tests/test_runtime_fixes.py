@@ -27,6 +27,17 @@ class RuntimeFixRegressionTests(unittest.TestCase):
         self.assertIn("could not verify", source)
         self.assertNotIn("if fallback_fn is not None and fallback_fn():", source)
 
+    def test_office_app_aliases_use_discovered_install_paths(self):
+        tree = ast.parse(BRAIN)
+        fn = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
+                  and node.name == "open_target_app_or_site")
+        source = ast.get_source_segment(BRAIN, fn) or ""
+        for executable in ("WINWORD.EXE", "EXCEL.EXE", "POWERPNT.EXE"):
+            with self.subTest(executable=executable):
+                self.assertIn(executable, source)
+        self.assertIn('os.path.join(prog_files, "Microsoft Office", "root", "Office16"', source)
+        self.assertIn("_observe_act_verify_launch(", source)
+
     def test_redundant_network_probe_removed_before_streaming(self):
         tree = ast.parse(MAIN)
         worker = next(node for node in tree.body if isinstance(node, ast.ClassDef)
