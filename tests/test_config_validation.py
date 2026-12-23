@@ -2,6 +2,7 @@ import ast
 import json
 import tempfile
 import unittest
+from types import SimpleNamespace
 from pathlib import Path
 
 
@@ -23,13 +24,13 @@ class ConfigValidationTests(unittest.TestCase):
                 "kokoro_voice": ["unexpected"],
                 "gemini_api_key": 123,
             }), encoding="utf-8")
-            namespace = {"os": __import__("os"), "json": json, "CONFIG_PATH": str(path)}
+            namespace = {"os": __import__("os"), "json": json, "CONFIG_PATH": str(path), "local_llm": SimpleNamespace(MODEL_TAG="qwen2.5:0.5b")}
             exec(compile(MODULE, str(ROOT / "brain.py"), "exec"), namespace)
             cfg = namespace["load_config"]()
             self.assertIsNone(cfg["orb_pos"])
             self.assertIs(cfg["wake_word_enabled"], True)
             self.assertIs(cfg["autopilot_enabled"], True)
-            self.assertEqual(len(cfg["ollama_model"]), 100)
+            self.assertEqual(cfg["ollama_model"], "qwen2.5:0.5b")
             self.assertEqual(cfg["kokoro_voice"], "am_michael")
             self.assertEqual(cfg["gemini_api_key"], "")
 
