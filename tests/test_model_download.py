@@ -1,5 +1,7 @@
 import ast
 import io
+import sys
+import types
 import os
 import tempfile
 import unittest
@@ -36,6 +38,33 @@ class ModelDownloadTests(unittest.TestCase):
         namespace = {"os": os, "urllib": urllib, "RuntimeError": RuntimeError}
         exec(compile(MODULE, str(ROOT / "ensure_models.py"), "exec"), namespace)
         return namespace
+
+    def test_wakeword_setup_downloads_missing_assets_before_loading(self):
+        tree = ast.parse((ROOT / "ensure_models.py").read_text(encoding="utf-8"))
+        function = next(
+            node for node in tree.body
+            if isinstance(node, ast.FunctionDef) and node.name == "_prepare_wakeword_model"
+        )
+        module = ast.Module(body=[function], type_ignores=[])
+        calls = []
+        utils = types.ModuleType("openwakeword.utils")
+        utils.download_models = lambda names: calls.append(("download", names))
+        model = types.ModuleType("openwakeword.model")
+        model.Model = lambda **kwargs: calls.append(("load", kwargs))
+        package = types.ModuleType("openwakeword")
+        package.__path__ = []
+        namespace = {}
+        exec(compile(module, str(ROOT / "ensure_models.py"), "exec"), namespace)
+        with patch.dict(sys.modules, {
+            "openwakeword": package,
+            "openwakeword.utils": utils,
+            "openwakeword.model": model,
+        }):
+            namespace["_prepare_wakeword_model"]()
+        self.assertEqual(calls[0], ("download", ["hey_jarvis"]))
+        self.assertEqual(calls[1][0], "load")
+        self.assertEqual(calls[1][1]["wakeword_models"], ["hey_jarvis"])
+        self.assertEqual(calls[1][1]["inference_framework"], "onnx")
 
     def test_download_replaces_destination_only_after_valid_file(self):
         namespace = self._namespace()
