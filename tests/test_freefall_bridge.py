@@ -91,5 +91,26 @@ class FreefallBridgeTests(unittest.TestCase):
         popen.assert_not_called()
 
 
+    def test_rejects_invalid_mode_and_oversized_task(self):
+        with patch.object(bridge.shutil, "which", return_value="freefall-windows.exe"), patch.object(
+            bridge.subprocess, "Popen"
+        ) as popen:
+            invalid_mode = bridge.run_freefall_task("inspect", mode="drive")
+            oversized = bridge.run_freefall_task("x" * (bridge._MAX_TASK_LENGTH + 1))
+
+        self.assertIn("mode must be", invalid_mode)
+        self.assertIn("too long", oversized)
+        popen.assert_not_called()
+
+    def test_reports_client_start_failure_without_claiming_success(self):
+        with patch.object(bridge.shutil, "which", return_value="freefall-windows.exe"), patch.object(
+            bridge.subprocess, "Popen", side_effect=OSError("blocked by Windows")
+        ):
+            reply = bridge.run_freefall_task("inspect the page")
+
+        self.assertIn("Could not start Freefall", reply)
+        self.assertIn("OSError", reply)
+
+
 if __name__ == "__main__":
     unittest.main()
