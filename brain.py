@@ -1651,7 +1651,7 @@ def _normalize_hinglish_stt(text: str) -> str:
 
 def _try_freefall_command(raw: str) -> str | None:
     """Launch Freefall only when the user explicitly names it."""
-    if not re.match(r"^(?:please\\s+)?(?:use\\s+)?freefall\\b", str(raw or "").strip(), re.IGNORECASE):
+    if not re.match(r"^(?:please\s+)?(?:use\s+)?freefall\b", str(raw or "").strip(), re.IGNORECASE):
         return None
     from freefall_bridge import parse_freefall_request, run_freefall_task
 
