@@ -2072,7 +2072,8 @@ def _build_history_snapshot(history, max_messages: int = 6, max_chars: int = 160
         remaining = max_chars - used
         if remaining <= 0:
             break
-        clean = clean[:remaining]
+        if len(clean) > remaining:
+            break
         selected.append((role, clean))
         used += len(clean)
     selected.reverse()
