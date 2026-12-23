@@ -73,22 +73,27 @@ def _remove_legacy_qwen_model():
 
 def ensure_all_models():
     os.makedirs(MODELS_DIR, exist_ok=True)
+    language_model = "qwen2.5-0.5b-instruct.gguf"
+    language_model_ready = False
+
     for filename, (url, minimum_size) in REQUIRED_MODELS.items():
         destination = os.path.join(MODELS_DIR, filename)
         legacy_destination = os.path.join(BASE_DIR, filename)
-        if _valid_file(destination, minimum_size):
-            continue
-        if _valid_file(legacy_destination, minimum_size):
-            continue
-        print(f"Downloading {filename} ...", flush=True)
-        _download(url, destination, minimum_size)
-        print(f"Ready: {filename}", flush=True)
+        if _valid_file(destination, minimum_size) or _valid_file(legacy_destination, minimum_size):
+            if filename == language_model:
+                language_model_ready = True
+        else:
+            print(f"Downloading {filename} ...", flush=True)
+            _download(url, destination, minimum_size)
+            print(f"Ready: {filename}", flush=True)
+            if filename == language_model:
+                language_model_ready = _valid_file(destination, minimum_size)
 
-    # Do not remove the old model until the replacement has passed size validation.
-    if _valid_file(os.path.join(MODELS_DIR, "qwen2.5-0.5b-instruct.gguf"), 400 * 1024 * 1024) or _valid_file(
-        os.path.join(BASE_DIR, "qwen2.5-0.5b-instruct.gguf"), 400 * 1024 * 1024
-    ):
-        _remove_legacy_qwen_model()
+        # Remove the previous model as soon as its replacement is verified,
+        # without waiting for unrelated speech assets to finish downloading.
+        if filename == language_model and language_model_ready:
+            _remove_legacy_qwen_model()
+
     return True
 
 
