@@ -71,6 +71,15 @@ def _remove_legacy_qwen_model():
                 pass
 
 
+def _prepare_wakeword_model():
+    """Fetch missing openWakeWord ONNX assets, then verify the detector can load."""
+    from openwakeword.utils import download_models
+    from openwakeword.model import Model as OwwModel
+
+    download_models(["hey_jarvis"])
+    OwwModel(wakeword_models=["hey_jarvis"], inference_framework="onnx")
+
+
 def ensure_all_models():
     os.makedirs(MODELS_DIR, exist_ok=True)
     language_model = "qwen2.5-0.5b-instruct.gguf"
@@ -111,13 +120,8 @@ def ensure_all_models():
         raise RuntimeError(f"Whisper model setup failed: {exc}") from exc
 
     try:
-        # Recent openWakeWord wheels intentionally omit pretrained ONNX assets.
-        # Download only the requested wake word plus its shared ONNX feature models.
-        from openwakeword.utils import download_models
-        from openwakeword.model import Model as OwwModel
         print("Preparing hey_jarvis wake-word model ...", flush=True)
-        download_models(["hey_jarvis"])
-        OwwModel(wakeword_models=["hey_jarvis"], inference_framework="onnx")
+        _prepare_wakeword_model()
         print("Ready: hey_jarvis wake-word model", flush=True)
     except Exception as exc:
         raise RuntimeError(f"Wake-word model setup failed: {exc}") from exc
