@@ -54,6 +54,12 @@ class DesktopAutomationSafetyTests(unittest.TestCase):
             "Typing must only occur inside the successful target-match branch",
         )
 
+    def test_ui_automation_skips_disabled_controls(self):
+        fn = _function("ui_automate_element")
+        source_segment = ast.get_source_segment(SOURCE, fn)
+        self.assertIn("$el.Current.IsEnabled", source_segment)
+        self.assertIn("if (-not $el.Current.IsEnabled) { continue };", source_segment)
+
     def test_launcher_fallback_uses_startfile_not_shell(self):
         fn = _function("_launch_executable_safe")
         calls = [
