@@ -1,5 +1,4 @@
 import local_llm
-from jarvis_advanced import run_council
 import os
 import sys
 import re
@@ -2479,35 +2478,6 @@ def _wants_live_data(text: str) -> bool:
     ))
 
 
-def _council_model_call(prompt: str) -> str:
-    """Use JARVIS's configured provider for an explicit Council analysis request."""
-    cfg = load_config()
-    gemini_key = (os.environ.get("GEMINI_API_KEY") or str(cfg.get("gemini_api_key", ""))).strip()
-    if gemini_key and is_online(0.4):
-        tokens = _stream_gemini_flash(
-            gemini_key,
-            "You are JARVIS. Follow the requested analysis role carefully. Be factual and concise.",
-            [],
-            prompt,
-            cfg["gemini_model"],
-        )
-    else:
-        if not ensure_local_model_ready():
-            raise RuntimeError("The managed local Qwen model is missing or incomplete.")
-        model = _resolve_best_local_model(str(cfg.get("ollama_model", local_llm.MODEL_TAG)).strip())
-        tokens = _stream_ollama_tokens(
-            model,
-            "You are JARVIS. Follow the requested analysis role carefully. Be factual and concise.",
-            [],
-            prompt,
-        )
-    return "".join(str(token) for token in tokens).strip()
-
-
-def _run_council_request(goal: str) -> str:
-    return run_council(goal, _council_model_call)
-
-
 def stream_gemma_sentences(user_text: str):
     global _LAST_CHAT_TS
     t_start = time.monotonic()
@@ -2518,17 +2488,6 @@ def stream_gemma_sentences(user_text: str):
 
     clean_user = deduplicate_speech(user_text)
     low = clean_user.lower()
-
-    # Explicit, opt-in multi-perspective analysis. Council only produces advice;
-    # any requested desktop actions still go through the normal authorized route.
-    council_goal = ""
-    if low.startswith("/god "):
-        council_goal = clean_user[5:].strip()
-    elif low.startswith("jarvis council "):
-        council_goal = clean_user[len("jarvis council "):].strip()
-    if council_goal:
-        yield _run_council_request(council_goal)
-        return
 
     select_triggers = (
         "clipboard", "copy kiya", "copied", "selected", "explain this", "isko samjhao",
