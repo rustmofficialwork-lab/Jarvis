@@ -1,6 +1,6 @@
-"""Optional bridge from JARVIS to the Freefall Windows computer-use client.
+"""JARVIS-authored adapter for an optional external desktop automation engine.
 
-Freefall can be installed as an optional JARVIS setup component or separately.
+The external engine can be installed as an optional JARVIS setup component or separately.
 It is launched in a visible console so its sharing notice and stop controls
 remain available to the user. JARVIS never auto-accepts screen sharing or
 enables Drive mode.
@@ -34,7 +34,7 @@ _SESSION_SECONDS = "90"
 
 
 def _find_automation_executable() -> Optional[str]:
-    """Find Freefall on PATH or at its standard per-machine MSI location."""
+    """Find the external engine on PATH or at its standard installation location."""
     found = shutil.which("freefall-windows") or shutil.which("freefall-windows.exe")
     if found:
         return found
@@ -44,7 +44,7 @@ def _find_automation_executable() -> Optional[str]:
 
 
 def parse_automation_request(text: str) -> Optional[tuple[str, Optional[str], str]]:
-    """Return (task, target_process, mode) for an explicit Freefall command."""
+    """Return (task, target_process, mode) for an explicit JARVIS automation command."""
     if not isinstance(text, str):
         return None
     value = text.strip()
@@ -116,25 +116,25 @@ def run_automation_task(
         return "Freefall needs a task description."
     task = task.strip()
     if len(task) > _MAX_TASK_LENGTH:
-        return f"Freefall task is too long (maximum {_MAX_TASK_LENGTH} characters)."
+        return f"JARVIS automation task is too long (maximum {_MAX_TASK_LENGTH} characters)."
 
     mode = str(mode or "dry-run").strip().lower()
     if mode not in {"dry-run", "background", "guide"}:
-        return "Freefall mode must be dry-run, background, or guide."
+        return "JARVIS automation mode must be dry-run, background, or guide."
     if mode == "background" and not target_app:
-        return "Background mode needs a target app; use 'freefall in Chrome to ...'."
+        return "Background mode needs a target app; use 'computer automation in Chrome to ...'."
 
     process_name = None
     if target_app:
         try:
             process_name = _resolve_target_process(target_app)
         except ValueError as exc:
-            return f"Freefall was not started: {exc}"
+            return f"JARVIS automation engine was not started: {exc}"
 
     executable = _find_automation_executable()
     if not executable:
         return (
-            "Freefall is not installed or is not on PATH. Install the Windows MSI from "
+            "The optional automation engine is not installed or is not on PATH. Install the Windows MSI from "
             "https://github.com/walidboulanouar/freefall/releases, then restart JARVIS."
         )
 
@@ -152,7 +152,7 @@ def run_automation_task(
             close_fds=True,
         )
     except (OSError, ValueError) as exc:
-        return f"Could not start Freefall ({type(exc).__name__}: {str(exc)[:180]})."
+        return f"Could not start the automation engine ({type(exc).__name__}: {str(exc)[:180]})."
 
     mode_label = {
         "dry-run": "dry-run mode (plans only; no input is injected)",
@@ -161,7 +161,7 @@ def run_automation_task(
     }[mode]
     scope = f" Target app: {target_app}." if process_name else ""
     return (
-        f"Freefall started in a separate console (process {process.pid}) in {mode_label}.{scope} "
+        f"JARVIS automation engine started in a separate console (process {process.pid}) in {mode_label}.{scope} "
         "Review its sharing notice and approve it there before any screen data is sent. "
-        "JARVIS has not marked the task complete; check the Freefall console for its result."
+        "JARVIS has not marked the task complete; check the automation engine console for its result."
     )
