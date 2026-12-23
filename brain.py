@@ -2410,7 +2410,7 @@ def stream_gemma_sentences(user_text: str):
     cfg = load_config()
 
     gemini_key = (os.environ.get("GEMINI_API_KEY") or str(cfg.get("gemini_api_key", ""))).strip()
-    local_model = _resolve_best_local_model(str(cfg.get("ollama_model", "qwen2.5:1.5b")).strip())
+    local_model = _resolve_best_local_model(str(cfg.get("ollama_model", local_llm.MODEL_TAG)).strip())
 
     backend_used = f"local-llama.cpp:{local_model}"
     if gemini_key and is_online(0.4):
