@@ -27,7 +27,7 @@ The Windows installer is built by `.github/workflows/package.yml` using Inno Set
 
 ## Optional Freefall computer-use integration
 
-JARVIS can hand an explicitly requested screen/computer-use task to the upstream [Freefall Windows client](https://github.com/walidboulanouar/freefall). Install its Windows MSI from the [Freefall releases page](https://github.com/walidboulanouar/freefall/releases) and make sure `freefall-windows` is available on PATH. Configure a supported model/provider in Freefall before using it.
+JARVIS can hand an explicitly requested screen/computer-use task to the upstream [Freefall Windows client](https://github.com/walidboulanouar/freefall). Install the official **Freefall-windows-x64.msi** from the [Freefall v0.3.0 release](https://github.com/walidboulanouar/freefall/releases/tag/v0.3.0), verify its SHA-256 against the `SHA256SUMS` file from that same release, and then restart JARVIS so it sees the updated PATH. The installer adds `freefall-windows` to PATH. Configure a supported model/provider in Freefall before using it. The Windows preview MSI is unsigned; Windows security policy may block it. Do not disable Windows security to make it run.
 
 Voice examples:
 
