@@ -3194,7 +3194,7 @@ class JarvisEvaluationSuite:
                 if not self.cases:
                     return "Eval suite empty hai. /eval add <prompt>|<keyword1,keyword2> se case jodo."
                 lines = [f"{x['id']} [{', '.join(x['must'])}] {x['prompt'][:100]}" for x in self.cases]
-                return "Eval cases:\\n" + "\\n".join(lines) + f"\\nBest score: {self.best_score:.1f}%"
+                return "Eval cases:" + chr(10) + chr(10).join(lines) + f"Best score: {self.best_score:.1f}%"
         if low.startswith("/eval add "):
             parts = command.strip()[10:].split("|", 1)
             if len(parts) != 2 or not parts[0].strip():
@@ -3255,7 +3255,7 @@ class JarvisEvaluationSuite:
             self.best_score = max(self.best_score, score)
             best = self.best_score
             self._save()
-        return f"Eval result: {passed}/{len(cases)} passed ({score:.1f}%). Best: {best:.1f}%.\\n" + "\\n".join(report)
+        return f"Eval result: {passed}/{len(cases)} passed ({score:.1f}%). Best: {best:.1f}%." + chr(10) + chr(10).join(report)
 
 
 _REASONING_ENGINE = JarvisReasoningEngine()
