@@ -67,4 +67,28 @@ def run_council(goal: str, model_call: ModelCall, timeout: int = 75) -> str:
         )
     if not final:
         return "Council synthesis returned an empty answer. No actions were performed."
+
+    critic_prompt = (
+        "Review the proposed answer against the user's request. "
+        "Return exactly PASS if it is accurate and complete, otherwise "
+        "return FAIL followed by the specific issue. Do not invent evidence.\\n\\n"
+        f"USER REQUEST:\\n{clean_goal}\\n\\nPROPOSED ANSWER:\\n{final}"
+    )
+    try:
+        verdict = str(model_call(critic_prompt) or "").strip()
+        if verdict.upper().startswith("FAIL"):
+            repair_prompt = (
+                "Revise the answer to fix the critic's concrete issue. "
+                "If the issue cannot be resolved from available information, state the limitation. "
+                "Do not claim any computer action was performed.\\n\\n"
+                f"REQUEST:\\n{clean_goal}\\n\\nDRAFT:\\n{final}\\n\\nCRITIC:\\n{verdict}"
+            )
+            revised = str(model_call(repair_prompt) or "").strip()
+            if revised:
+                return revised
+            return final + "\\n\\nJARVIS note: critic found a possible issue, but the revision attempt returned no answer."
+        if not verdict.upper().startswith("PASS"):
+            return final + "\\n\\nJARVIS note: the critic review was inconclusive; verify important details independently."
+    except Exception:
+        return final + "\\n\\nJARVIS note: the critic review was unavailable; this answer was not independently verified."
     return final
