@@ -1,5 +1,6 @@
 import ast
 import json
+import re
 import tempfile
 import unittest
 from types import SimpleNamespace
@@ -24,7 +25,7 @@ class ConfigValidationTests(unittest.TestCase):
                 "kokoro_voice": ["unexpected"],
                 "gemini_api_key": 123,
             }), encoding="utf-8")
-            namespace = {"os": __import__("os"), "json": json, "CONFIG_PATH": str(path), "local_llm": SimpleNamespace(MODEL_TAG="qwen2.5:0.5b")}
+            namespace = {"os": __import__("os"), "json": json, "re": re, "CONFIG_PATH": str(path), "local_llm": SimpleNamespace(MODEL_TAG="qwen2.5:0.5b")}
             exec(compile(MODULE, str(ROOT / "brain.py"), "exec"), namespace)
             cfg = namespace["load_config"]()
             self.assertIsNone(cfg["orb_pos"])
