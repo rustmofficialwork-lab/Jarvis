@@ -28,5 +28,6 @@ echo JARVIS needs 64-bit Python 3.11. Automatic installation was unavailable.
 echo Install Python 3.11 from the official Python website, then launch JARVIS again:
 echo https://www.python.org/downloads/release/python-3119/
 echo.
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "try { Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.Speak('JARVIS setup could not continue. Python 3 point 11 is missing or automatic installation failed. Please install Python 3 point 11 and start JARVIS again.'); $s.Dispose() } catch {}"
 pause
 exit /b 1
