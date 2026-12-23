@@ -53,16 +53,22 @@ def get_llm():
 
 
 def warmup() -> bool:
+    """Load the local model and run a tiny inference; never hide startup failures."""
     try:
         llm = get_llm()
         with _llm_lock:
-            llm.create_chat_completion(
+            result = llm.create_chat_completion(
                 messages=[{"role": "user", "content": "Reply with OK."}],
                 max_tokens=4,
                 temperature=0.0,
             )
+        content = ((result.get("choices") or [{}])[0].get("message") or {}).get("content", "")
+        if not isinstance(content, str) or not content.strip():
+            raise RuntimeError("Local Qwen warmup returned an empty response.")
         return True
-    except Exception:
+    except Exception as exc:
+        import logging
+        logging.getLogger("jarvis.local_llm").exception("Local Qwen startup warmup failed: %s", exc)
         return False
 
 
