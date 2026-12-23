@@ -1649,11 +1649,26 @@ def _normalize_hinglish_stt(text: str) -> str:
     return s.strip()
 
 
+def _try_freefall_command(raw: str) -> str | None:
+    """Launch Freefall only when the user explicitly names it."""
+    from freefall_bridge import parse_freefall_request, run_freefall_task
+
+    request = parse_freefall_request(raw)
+    if request is None:
+        return None
+    task, target_app = request
+    return run_freefall_task(task, target_app=target_app)
+
+
 def _try_single_reflex(raw: str, is_chained_step: bool = False) -> str | None:
     cleaned_raw = _normalize_hinglish_stt(raw)
     low = re.sub(r"[^\w\s:]", "", cleaned_raw.lower()).strip()
     if not low:
         return None
+
+    freefall_reply = _try_freefall_command(cleaned_raw)
+    if freefall_reply is not None:
+        return freefall_reply
 
     if any(phrase in low for phrase in (
         "update check", "check update", "jarvis update", "software update", "upgrade karo"

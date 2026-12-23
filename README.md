@@ -24,3 +24,14 @@ The Windows installer is built by `.github/workflows/package.yml` using Inno Set
 - Windows x64 only.
 - First launch requires internet access and several gigabytes of free disk space.
 - Large AI model files are downloaded by the existing `ensure_models.py` on first launch.
+
+## Optional Freefall computer-use integration
+
+JARVIS can hand an explicitly requested screen/computer-use task to the upstream [Freefall Windows client](https://github.com/walidboulanouar/freefall). Install its Windows MSI from the [Freefall releases page](https://github.com/walidboulanouar/freefall/releases) and make sure `freefall-windows` is available on PATH. Configure a supported model/provider in Freefall before using it.
+
+Voice examples:
+
+- `Use Freefall to inspect the current page` — starts a **dry-run** session.
+- `Freefall in Chrome to find the account settings page` — starts a **private Background** session scoped to Chrome.
+
+Freefall opens in a separate visible console. Review its data-sharing notice and approve it there; JARVIS never auto-accepts consent. The Windows client is preview software. Drive mode is not enabled by this integration, and JARVIS does not report a task as complete: check Freefall's own console for the result. Existing JARVIS OCR and automation remain available and unchanged.
