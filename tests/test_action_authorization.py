@@ -10,7 +10,7 @@ TREE = ast.parse(SOURCE)
 FUNCTIONS = [
     node for node in TREE.body
     if isinstance(node, ast.FunctionDef)
-    and node.name in ("_action_is_explicitly_negated", "_llm_action_authorized")
+    and node.name in ("_action_is_explicitly_negated", "_action_payload_matches_request", "_llm_action_authorized")
 ]
 MODULE = ast.Module(body=FUNCTIONS, type_ignores=[])
 NAMESPACE = {"re": re}
@@ -60,6 +60,30 @@ class ActionAuthorizationTests(unittest.TestCase):
     def test_empty_or_unknown_intent_is_denied(self):
         self.assertFalse(authorize("OPEN", "browser", ""))
         self.assertFalse(authorize("UNKNOWN", "anything", "Do it"))
+
+    def test_open_payload_must_match_requested_app(self):
+        self.assertTrue(authorize("OPEN", "calculator", "Please open calculator"))
+        self.assertFalse(authorize("OPEN", "powershell", "Please open calculator"))
+
+    def test_close_payload_must_match_requested_app(self):
+        self.assertTrue(authorize("CLOSE", "Notepad", "Close Notepad"))
+        self.assertFalse(authorize("CLOSE", "Chrome", "Close Notepad"))
+
+    def test_browser_alias_is_supported(self):
+        self.assertTrue(authorize("OPEN", "chrome", "Open browser"))
+        self.assertTrue(authorize("OPEN", "browser", "Open Chrome"))
+
+    def test_type_payload_must_match_requested_text(self):
+        self.assertTrue(authorize("TYPE", "hello", "Please type hello in Notepad"))
+        self.assertFalse(authorize("TYPE", "delete all files", "Please type hello in Notepad"))
+
+    def test_search_payload_must_match_query(self):
+        self.assertTrue(authorize("SEARCH", "cats", "Search for cats"))
+        self.assertFalse(authorize("SEARCH", "bank password", "Search for cats"))
+
+    def test_find_payload_must_match_requested_item(self):
+        self.assertTrue(authorize("FIND", "project report", "Find project report"))
+        self.assertFalse(authorize("FIND", "private photos", "Find project report"))
 
 
 if __name__ == "__main__":
