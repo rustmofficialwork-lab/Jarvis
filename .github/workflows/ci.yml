@@ -23,6 +23,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force -Path advanced\build\classes | Out-Null
           & javac --release 21 -encoding UTF-8 -d advanced\build\classes advanced\JarvisBrain.java
           if ($LASTEXITCODE -ne 0) { throw "JARVIS Advanced Java source did not compile." }
       - name: Set up Python
