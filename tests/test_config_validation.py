@@ -38,7 +38,7 @@ class ConfigValidationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / "config.json"
             path.write_text(json.dumps({"orb_pos": [-1920, 120]}), encoding="utf-8")
-            namespace = {"os": __import__("os"), "json": json, "CONFIG_PATH": str(path)}
+            namespace = {"os": __import__("os"), "json": json, "CONFIG_PATH": str(path), "local_llm": SimpleNamespace(MODEL_TAG="qwen2.5:0.5b")}
             exec(compile(MODULE, str(ROOT / "brain.py"), "exec"), namespace)
             self.assertEqual(namespace["load_config"]()["orb_pos"], [-1920, 120])
 
