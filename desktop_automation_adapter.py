@@ -52,7 +52,7 @@ def parse_automation_request(text: str) -> Optional[tuple[str, Optional[str], st
         return None
 
     guide_target = re.match(
-        r"^(?:please\s+)?(?:use\s+)?freefall\s+guide\s+(?:in|on)\s+(.+?)\s+(?:to|for)\s+(.+)$",
+        r"^(?:please\s+)?(?:use\s+)?computer\s+automation\s+guide\s+(?:in|on)\s+(.+?)\s+(?:to|for)\s+(.+)$",
         value, re.IGNORECASE,
     )
     if guide_target:
@@ -60,7 +60,7 @@ def parse_automation_request(text: str) -> Optional[tuple[str, Optional[str], st
         return (task, target, "guide") if task else None
 
     guide_task = re.match(
-        r"^(?:please\s+)?(?:use\s+)?freefall\s+guide\s+(?:to\s+)?(.+)$",
+        r"^(?:please\s+)?(?:use\s+)?computer\s+automation\s+guide\s+(?:to\s+)?(.+)$",
         value, re.IGNORECASE,
     )
     if guide_task:
@@ -68,7 +68,7 @@ def parse_automation_request(text: str) -> Optional[tuple[str, Optional[str], st
         return (task, None, "guide") if task else None
 
     target_match = re.match(
-        r"^(?:please\s+)?(?:use\s+)?freefall\s+(?:in|on)\s+(.+?)\s+(?:to|for)\s+(.+)$",
+        r"^(?:please\s+)?(?:use\s+)?computer\s+automation\s+(?:in|on)\s+(.+?)\s+(?:to|for)\s+(.+)$",
         value, re.IGNORECASE,
     )
     if target_match:
@@ -76,7 +76,7 @@ def parse_automation_request(text: str) -> Optional[tuple[str, Optional[str], st
         return (task, target, "background") if task else None
 
     dry_run_match = re.match(
-        r"^(?:please\s+)?(?:use\s+)?freefall\s+(?:dry[- ]?run|plan)\s+(.+)$",
+        r"^(?:please\s+)?(?:use\s+)?computer\s+automation\s+(?:dry[- ]?run|plan)\s+(.+)$",
         value, re.IGNORECASE,
     )
     if dry_run_match:
@@ -84,7 +84,7 @@ def parse_automation_request(text: str) -> Optional[tuple[str, Optional[str], st
         return (task, None, "dry-run") if task else None
 
     task_match = re.match(
-        r"^(?:please\s+)?(?:use\s+)?freefall\s+(?:to\s+)?(.+)$",
+        r"^(?:please\s+)?(?:use\s+)?computer\s+automation\s+(?:to\s+)?(.+)$",
         value, re.IGNORECASE,
     )
     if task_match:
@@ -111,9 +111,9 @@ def _resolve_target_process(target_app: str) -> str:
 def run_automation_task(
     task: str, target_app: Optional[str] = None, mode: str = "dry-run"
 ) -> str:
-    """Start a visible Freefall session without claiming the task is complete."""
+    """Start a visible external automation session without claiming the task is complete."""
     if not isinstance(task, str) or not task.strip():
-        return "Freefall needs a task description."
+        return "JARVIS computer automation needs a task description."
     task = task.strip()
     if len(task) > _MAX_TASK_LENGTH:
         return f"JARVIS automation task is too long (maximum {_MAX_TASK_LENGTH} characters)."
