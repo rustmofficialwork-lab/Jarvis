@@ -5,9 +5,12 @@ import requests
 from llama_cpp import Llama
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+MODEL_TAG = "qwen2.5:0.5b"
+MODEL_MIN_BYTES = 400 * 1024 * 1024
+MODEL_FILENAME = "qwen2.5-0.5b-instruct.gguf"
 MODEL_PATHS = (
-    os.path.join(BASE_DIR, "models", "qwen2.5-1.5b-instruct.gguf"),
-    os.path.join(BASE_DIR, "qwen2.5-1.5b-instruct.gguf"),
+    os.path.join(BASE_DIR, "models", MODEL_FILENAME),
+    os.path.join(BASE_DIR, MODEL_FILENAME),
 )
 _llm = None
 _llm_lock = threading.RLock()
@@ -18,7 +21,7 @@ _orig_get = requests.get
 def resolve_model_path() -> str | None:
     for path in MODEL_PATHS:
         try:
-            if os.path.isfile(path) and os.path.getsize(path) > 100 * 1024 * 1024:
+            if os.path.isfile(path) and os.path.getsize(path) >= MODEL_MIN_BYTES:
                 return path
         except OSError:
             continue
@@ -91,8 +94,8 @@ def _ollama_stream(llm, messages, options):
                         "message": {"role": "assistant", "content": token},
                         "done": False,
                     }
-                    yield (json.dumps(chunk, ensure_ascii=False) + "\n").encode("utf-8")
-            yield b'{"message":{"role":"assistant","content":""},"done":true}\n'
+                    yield (json.dumps(chunk, ensure_ascii=False) + "\\n").encode("utf-8")
+            yield b'{"message":{"role":"assistant","content":""},"done":true}\\n'
         finally:
             close_stream = getattr(stream, "close", None)
             if callable(close_stream):
@@ -192,7 +195,7 @@ def _is_local_ollama(url) -> bool:
 def request_get(url, *args, **kwargs):
     if _is_local_ollama(url):
         if "/api/tags" in str(url):
-            return _LocalOllamaResponse({"models": [{"name": "qwen2.5:1.5b"}]})
+            return _LocalOllamaResponse({"models": [{"name": MODEL_TAG}]})
         return _LocalOllamaResponse({"status": "ok"})
     return _orig_get(url, *args, **kwargs)
 
@@ -219,4 +222,3 @@ def request_post(url, *args, **kwargs):
             return _LocalOllamaResponse(payload)
         return _LocalOllamaResponse({"status": "ok"})
     return _orig_post(url, *args, **kwargs)
-
