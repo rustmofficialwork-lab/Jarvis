@@ -1311,7 +1311,6 @@ public class JarvisBrain {
             JPanel btns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
             btns.setOpaque(false);
             JButton copyBtn = miniBtn("Copy");
-            copyBtn.addActionListener(e -> setClip(resArea.getText()));
             JButton closeBtn = miniBtn("×");
             closeBtn.addActionListener(e -> resCard.setVisible(false));
             btns.add(copyBtn);
@@ -1327,6 +1326,7 @@ public class JarvisBrain {
             resArea.setForeground(new Color(225, 240, 255));
             resArea.setFont(new Font("Consolas", Font.PLAIN, 12));
             resArea.setBorder(new EmptyBorder(6, 8, 6, 8));
+            copyBtn.addActionListener(e -> setClip(resArea.getText()));
             JScrollPane sp = new JScrollPane(resArea);
             sp.setBorder(new LineBorder(new Color(20, 65, 95), 1));
             rp.add(top, BorderLayout.NORTH);
