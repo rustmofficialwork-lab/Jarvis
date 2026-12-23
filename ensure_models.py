@@ -94,6 +94,24 @@ def ensure_all_models():
         if filename == language_model and language_model_ready:
             _remove_legacy_qwen_model()
 
+    # Pre-download speech assets so first app launch does not trigger a second download.
+    try:
+        from faster_whisper import WhisperModel
+        whisper_cache = os.path.join(MODELS_DIR, "whisper-cache")
+        print("Preparing Whisper tiny speech model ...", flush=True)
+        WhisperModel("tiny", device="cpu", compute_type="int8", download_root=whisper_cache)
+        print("Ready: Whisper tiny", flush=True)
+    except Exception as exc:
+        raise RuntimeError(f"Whisper model setup failed: {exc}") from exc
+
+    try:
+        from openwakeword.model import Model as OwwModel
+        print("Preparing hey_jarvis wake-word model ...", flush=True)
+        OwwModel(wakeword_models=["hey_jarvis"], inference_framework="onnx")
+        print("Ready: hey_jarvis wake-word model", flush=True)
+    except Exception as exc:
+        raise RuntimeError(f"Wake-word model setup failed: {exc}") from exc
+
     return True
 
 
