@@ -44,7 +44,8 @@ class LocalLLMHttpIsolationTests(unittest.TestCase):
         remote_post = object()
         fake_requests = types.SimpleNamespace(HTTPError=RuntimeError)
         namespace = {
-            "requests": fake_requests,\n            "MODEL_TAG": "qwen2.5:0.5b",
+            "requests": fake_requests,
+            "MODEL_TAG": "qwen2.5:0.5b",
             "json": json,
             "_orig_get": lambda *a, **k: (calls.append(("get", a, k)) or remote_get),
             "_orig_post": lambda *a, **k: (calls.append(("post", a, k)) or remote_post),
