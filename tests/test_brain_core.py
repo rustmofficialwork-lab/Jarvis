@@ -1,4 +1,8 @@
 import ast
+import json
+import os
+import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -18,6 +22,20 @@ def load_reasoning_engine(model_call):
     namespace = {"_ask_gemma_base": model_call}
     exec(compile(module, str(ROOT / "brain.py"), "exec"), namespace)
     return namespace["JarvisReasoningEngine"]()
+
+
+def load_eval_suite(model_call, base_dir):
+    node = next(
+        item for item in TREE.body
+        if isinstance(item, ast.ClassDef) and item.name == "JarvisEvaluationSuite"
+    )
+    module = ast.Module(body=[node], type_ignores=[])
+    namespace = {
+        "os": os, "json": json, "threading": threading,
+        "BASE_DIR": base_dir, "_ask_gemma_base": model_call,
+    }
+    exec(compile(module, str(ROOT / "brain.py"), "exec"), namespace)
+    return namespace["JarvisEvaluationSuite"]()
 
 
 class BrainArchitectureTests(unittest.TestCase):
@@ -71,6 +89,31 @@ class BrainArchitectureTests(unittest.TestCase):
         self.assertIn("review-4", result)
         self.assertIn("Security reviewer", calls[1])
         self.assertIn("Test engineer", calls[2])
+
+    def test_eval_cases_persist_and_can_be_deleted(self):
+        with tempfile.TemporaryDirectory() as root:
+            suite = load_eval_suite(lambda prompt: "unused", root)
+            self.assertIn("E001", suite.handle("/eval add Explain safety|safety,verified"))
+            self.assertIn("E001", suite.handle("/eval list"))
+            self.assertIn("delete ho gaya", suite.handle("/eval del E001"))
+            with open(os.path.join(root, "evals.json"), encoding="utf-8") as handle:
+                self.assertEqual(json.load(handle)["cases"], [])
+
+    def test_eval_run_scores_required_keywords_and_updates_best(self):
+        with tempfile.TemporaryDirectory() as root:
+            suite = load_eval_suite(lambda prompt: {"reply": "Safety is verified."}, root)
+            suite.handle("/eval add Explain safety|safety,verified")
+            report = suite.run()
+            self.assertIn("1/1 passed (100.0%)", report)
+            self.assertEqual(suite.best_score, 100.0)
+
+    def test_eval_run_flags_missing_required_keywords(self):
+        with tempfile.TemporaryDirectory() as root:
+            suite = load_eval_suite(lambda prompt: "A generic answer.", root)
+            suite.handle("/eval add Explain safety|safety")
+            report = suite.run()
+            self.assertIn("0/1 passed (0.0%)", report)
+            self.assertIn("missing: safety", report)
 
     def test_legacy_java_brain_engines_are_removed(self):
         self.assertFalse((ROOT / "advanced" / "JarvisBrain.java").exists())
