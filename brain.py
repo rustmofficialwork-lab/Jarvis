@@ -908,7 +908,7 @@ def inspect_screen_context(include_ocr: bool = True, include_ui: bool = True, ma
                 for item in details_raw[:20]:
                     if not isinstance(item, dict):
                         continue
-                    name = re.sub(r"\\s+", " ", str(item.get("name", ""))).strip()[:60]
+                    name = re.sub(r"\s+", " ", str(item.get("name", ""))).strip()[:60]
                     control_type = re.sub(r"[^A-Za-z]", "", str(item.get("type", "")))[:24]
                     if not name or not control_type:
                         continue
@@ -919,7 +919,7 @@ def inspect_screen_context(include_ocr: bool = True, include_ui: bool = True, ma
                     ctx["ui_details"].append({
                         "type": control_type, "name": name,
                         "enabled": bool(item.get("enabled", False)),
-                        "automation_id": re.sub(r"\\s+", " ", str(item.get("automation_id", ""))).strip()[:80],
+                        "automation_id": re.sub(r"\s+", " ", str(item.get("automation_id", ""))).strip()[:80],
                         **rect,
                     })
         else:
