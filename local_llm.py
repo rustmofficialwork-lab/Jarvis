@@ -1,7 +1,6 @@
 import json
 import os
 import threading
-from urllib.parse import urlsplit
 import requests
 from llama_cpp import Llama
 
@@ -178,6 +177,7 @@ class _LocalOllamaResponse:
 
 def _is_local_ollama(url) -> bool:
     """Match only the actual local Ollama origin, never URL text or query parameters."""
+    from urllib.parse import urlsplit
     try:
         parsed = urlsplit(str(url or "").strip())
         return (
