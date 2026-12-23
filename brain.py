@@ -2144,8 +2144,42 @@ def _action_is_explicitly_negated(action_type: str, payload: str, user_text: str
     )
     return any(re.search(pattern, text) for pattern in patterns)
 
+def _action_payload_matches_request(action_type: str, payload: str, user_text: str) -> bool:
+    """Require the requested target/content to be present before an LLM action runs."""
+    def normalize(value: str) -> str:
+        value = str(value or "").casefold()
+        value = re.sub(r"[^\w\s]", " ", value, flags=re.UNICODE)
+        return re.sub(r"\s+", " ", value).strip()
+
+    request = normalize(user_text)
+    target = normalize(payload)
+    if not request or not target:
+        return False
+
+    # Browser is a user-facing alias; don't let it authorize unrelated apps.
+    if action_type in ("OPEN", "CLOSE"):
+        aliases = (
+            {"browser", "chrome", "edge", "web browser"},
+            {"calculator", "calc"},
+            {"explorer", "file explorer"},
+            {"notepad", "editor"},
+        )
+        for group in aliases:
+            if target in group:
+                return any(re.search(rf"(?<!\w){re.escape(alias)}(?!\w)", request) for alias in group)
+        return bool(re.search(rf"(?<!\w){re.escape(target)}(?!\w)", request))
+
+    if action_type == "TIMER":
+        label = normalize(payload.split("|", 1)[1]) if "|" in payload else ""
+        return not label or label in ("timer", "reminder") or label in request
+
+    # For text/query/file/element/memory payloads require the actual content
+    # (not merely the action verb) to occur in the user's utterance.
+    return target in request
+
+
 def _llm_action_authorized(action_type: str, payload: str, user_text: str) -> bool:
-    """Only execute model-proposed actions that are clearly requested by the user."""
+    """Only execute model-proposed actions whose type and target match the request."""
     text = (user_text or "").casefold().strip()
     if not text:
         return False
@@ -2183,7 +2217,8 @@ def _llm_action_authorized(action_type: str, payload: str, user_text: str) -> bo
         pattern = sys_patterns.get(payload.strip().casefold())
         return bool(pattern and re.search(pattern, text))
     pattern = patterns.get(action_type)
-    return bool(pattern and re.search(pattern, text))
+    return bool(pattern and re.search(pattern, text)
+                and _action_payload_matches_request(action_type, payload, text))
 
 def _perform_live_web_search(query: str, open_browser: bool = False, max_results: int = 5) -> str:
     """Retrieve current web results instead of merely opening a search page."""
