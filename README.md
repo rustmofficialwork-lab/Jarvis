@@ -27,15 +27,15 @@ The Windows installer is built by `.github/workflows/package.yml` using Inno Set
 
 ## Optional external computer-use engine
 
-JARVIS includes its own small computer-automation adapter (`desktop_automation_adapter.py`) and can hand an explicitly requested task to the third-party [Freefall Windows client](https://github.com/walidboulanouar/freefall). The JARVIS Setup installer now offers an **unchecked optional component** to install the official Freefall v0.3.0 Windows MSI; the packaging workflow verifies the MSI SHA-256 before embedding it. If you skip that option, install **Freefall-windows-x64.msi** from the [official release](https://github.com/walidboulanouar/freefall/releases/tag/v0.3.0) and verify it against that release's `SHA256SUMS`. Freefall installs under Program Files and adds `freefall-windows` to PATH; JARVIS also checks the standard install path in case its current process has an older PATH. Configure a supported model/provider in Freefall before using it. The Windows preview MSI is unsigned; Windows security policy may block it. Do not disable Windows security to make it run.
+JARVIS includes its own computer-automation adapter (`desktop_automation_adapter.py`). When enabled, it can hand an explicitly requested task to the third-party [Freefall Windows engine](https://github.com/walidboulanouar/freefall). The JARVIS Setup installer offers an **unchecked optional component** for the external engine (Freefall v0.3.0); the packaging workflow verifies the MSI SHA-256 before embedding it. If you skip that option, install the upstream **Freefall-windows-x64.msi** from the [official release](https://github.com/walidboulanouar/freefall/releases/tag/v0.3.0) and verify it against that release's `SHA256SUMS`. Freefall installs under Program Files and adds `freefall-windows` to PATH; JARVIS also checks the standard install path in case its current process has an older PATH. Configure a supported model/provider in the external engine before using it. The Windows preview MSI is unsigned; Windows security policy may block it. Do not disable Windows security to make it run.
 
-The adapter and its tests are JARVIS-authored integration code; the separately installed automation engine remains the third-party Freefall project and is credited above.
+**Attribution:** The adapter, command routing, installer integration, and tests are JARVIS project code. The optional automation engine is the separate third-party Freefall project; its original name, release, and source are credited here. JARVIS does not claim ownership of that engine.
 
 Voice examples:
 
-- `Use Freefall to inspect the current page` — starts a **dry-run** session (plans only; no input is injected).
-- `Freefall guide explain this error` — starts **read-only Guide** mode; it can explain and point, but never click or type.
-- `Freefall guide in Chrome to explain this page` — Guide mode scoped to Chrome.
-- `Freefall in Chrome to find the account settings page` — starts a **private Background** session scoped to Chrome.
+- `Use computer automation to inspect the current page` — starts a **dry-run** session (plans only; no input is injected).
+- `Computer automation guide explain this error` — starts **read-only Guide** mode; it can explain and point, but never click or type.
+- `Computer automation guide in Chrome to explain this page` — Guide mode scoped to Chrome.
+- `Computer automation in Chrome to find the account settings page` — starts a **private Background** session scoped to Chrome.
 
-Freefall opens in a separate visible console. Review its data-sharing notice and approve it there; JARVIS never auto-accepts consent. The Windows client is preview software. Drive mode is not enabled by this integration, and JARVIS does not report a task as complete: check Freefall's own console for the result. Existing JARVIS OCR and automation remain available and unchanged.
+The external engine opens in a separate visible console. Review its data-sharing notice and approve it there; JARVIS never auto-accepts consent. The Windows client is preview software. Drive mode is not enabled by this integration, and JARVIS does not report a task as complete: check the engine's own console for the result. Existing JARVIS OCR and automation remain available and unchanged.
