@@ -67,8 +67,13 @@ def warmup() -> bool:
             raise RuntimeError("Local Qwen warmup returned an empty response.")
         return True
     except Exception as exc:
-        import logging
-        logging.getLogger("jarvis.local_llm").exception("Local Qwen startup warmup failed: %s", exc)
+        try:
+            with open(os.path.join(BASE_DIR, "jarvis.log"), "a", encoding="utf-8") as handle:
+                handle.write(
+                    f"[LOCAL LLM] Startup warmup failed: {type(exc).__name__}: {exc}\\n"
+                )
+        except OSError:
+            pass
         return False
 
 
