@@ -928,8 +928,17 @@ def inspect_screen_context(include_ocr: bool = True, include_ui: bool = True, ma
                         **rect,
                     })
         else:
-            details = (proc.stderr or proc.stdout or "PowerShell OCR returned no structured result").strip()
-            ctx["ocr_error"] = details[:500]
+            details = (proc.stderr or proc.stdout or "PowerShell screen inspection returned no structured result").strip()
+            if include_ocr:
+                ctx["ocr_error"] = details[:500]
+            if include_ui:
+                ctx["ui_error"] = details[:500]
+        if proc.returncode != 0:
+            failure = (proc.stderr or f"PowerShell exited with code {proc.returncode}.").strip()
+            if include_ocr and not ctx["ocr_text"] and not ctx["ocr_error"]:
+                ctx["ocr_error"] = failure[:500]
+            if include_ui and not ctx["ui_details"] and not ctx["ui_error"]:
+                ctx["ui_error"] = failure[:500]
     except subprocess.TimeoutExpired:
         timeout_message = "Screen inspection timed out after 18 seconds."
         if include_ocr:
@@ -937,7 +946,11 @@ def inspect_screen_context(include_ocr: bool = True, include_ui: bool = True, ma
         if include_ui:
             ctx["ui_error"] = timeout_message
     except Exception as exc:
-        ctx["ocr_error"] = str(exc)[:500]
+        failure = f"{type(exc).__name__}: {exc}"[:500]
+        if include_ocr:
+            ctx["ocr_error"] = failure
+        if include_ui:
+            ctx["ui_error"] = failure
     finally:
         try:
             if tmp_png and os.path.exists(tmp_png):
