@@ -5,10 +5,10 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MODELS_DIR = os.path.join(BASE_DIR, "models")
 
 REQUIRED_MODELS = {
-    "qwen2.5-1.5b-instruct.gguf": (
-        "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/"
-        "qwen2.5-1.5b-instruct-q4_k_m.gguf",
-        100 * 1024 * 1024,
+    "qwen2.5-0.5b-instruct.gguf": (
+        "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/"
+        "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+        400 * 1024 * 1024,
     ),
     "kokoro-v1.0.onnx": (
         "https://github.com/thewh1teagle/kokoro-onnx/releases/download/"
@@ -54,6 +54,23 @@ def _download(url, destination, minimum_size):
                 pass
 
 
+def _remove_legacy_qwen_model():
+    """Remove only the previous JARVIS-managed 1.5B model after the new model is ready."""
+    legacy_names = (
+        "qwen2.5-1.5b-instruct.gguf",
+        "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+    )
+    for folder in (MODELS_DIR, BASE_DIR):
+        for filename in legacy_names:
+            path = os.path.join(folder, filename)
+            try:
+                if os.path.isfile(path):
+                    os.remove(path)
+            except OSError:
+                # A locked legacy file must not prevent JARVIS from starting.
+                pass
+
+
 def ensure_all_models():
     os.makedirs(MODELS_DIR, exist_ok=True)
     for filename, (url, minimum_size) in REQUIRED_MODELS.items():
@@ -66,6 +83,12 @@ def ensure_all_models():
         print(f"Downloading {filename} ...", flush=True)
         _download(url, destination, minimum_size)
         print(f"Ready: {filename}", flush=True)
+
+    # Do not remove the old model until the replacement has passed size validation.
+    if _valid_file(os.path.join(MODELS_DIR, "qwen2.5-0.5b-instruct.gguf"), 400 * 1024 * 1024) or _valid_file(
+        os.path.join(BASE_DIR, "qwen2.5-0.5b-instruct.gguf"), 400 * 1024 * 1024
+    ):
+        _remove_legacy_qwen_model()
     return True
 
 
