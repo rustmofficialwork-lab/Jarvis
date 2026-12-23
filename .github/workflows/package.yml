@@ -16,6 +16,18 @@ jobs:
         uses: actions/checkout@v4
         with:
           lfs: false
+      - name: Set up Python for pre-package checks
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Validate Python syntax and Freefall bridge tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          python -m py_compile brain.py freefall_bridge.py
+          if ($LASTEXITCODE -ne 0) { throw "Python syntax validation failed." }
+          python -m unittest discover -s tests -p "test_freefall_bridge.py" -v
+          if ($LASTEXITCODE -ne 0) { throw "Freefall bridge tests failed; installer build stopped." }
       - name: Install Inno Setup
         shell: pwsh
         run: choco install innosetup --yes --no-progress
