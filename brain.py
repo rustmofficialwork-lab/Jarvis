@@ -1996,7 +1996,8 @@ def _run_reflex_chain(parts: list[str]) -> dict | None:
     """Run recognized chain steps once; never retry a partially executed chain."""
     replies = []
     for idx, part in enumerate(parts):
-        step_reply = _try_single_reflex(part, is_chained_step=(idx > 0))        if step_reply is None:
+        step_reply = _try_single_reflex(part, is_chained_step=(idx > 0))
+        if step_reply is None:
             if not replies:
                 return None
             unique_replies = list(dict.fromkeys(replies))
