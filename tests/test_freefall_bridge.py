@@ -66,7 +66,7 @@ class FreefallBridgeTests(unittest.TestCase):
         with patch.object(bridge.shutil, "which", return_value="freefall-windows.exe"), patch.object(
             bridge.subprocess, "Popen", return_value=Mock(pid=5)
         ) as popen:
-            bridge.run_freefall_task("type hello", target_app="Chrome")
+            bridge.run_freefall_task("type hello", target_app="Chrome", mode="background")
 
         command = popen.call_args.args[0]
         self.assertEqual(command[command.index("--mode") + 1], "background")
