@@ -1,6 +1,6 @@
 # JARVIS Desktop
 
-Windows desktop voice assistant using a local Qwen2.5 1.5B model, Whisper speech recognition, and Kokoro text-to-speech.
+Windows desktop voice assistant using a local Qwen2.5 0.5B Instruct model, Whisper speech recognition, and Kokoro text-to-speech.
 
 ## Install on Windows
 
@@ -22,8 +22,8 @@ The Windows installer is built by `.github/workflows/package.yml` using Inno Set
 ## Notes
 
 - Windows x64 only.
-- First launch requires internet access and several gigabytes of free disk space.
-- Large AI model files are downloaded by the existing `ensure_models.py` on first launch.
+- First launch requires internet access. Allow space for the ~491 MB local language model and additional speech-recognition and text-to-speech assets.
+- The local Qwen2.5 0.5B GGUF model (~491 MB) and required speech assets are downloaded by `ensure_models.py` on first launch.
 
 ## Optional external computer-use engine
 
