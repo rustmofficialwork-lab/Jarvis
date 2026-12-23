@@ -2020,7 +2020,7 @@ def _build_system_prompt(active_win: str, proc_name: str, clip_text: str, screen
             details = []
             for item in screen_ctx["ui_details"][:12]:
                 state = "enabled" if item.get("enabled") else "disabled"
-                details.append(f"{item.get('type', 'Control')} '{item.get('name', '')}' [{state}] at ({item.get('left', 0)},{item.get('top', 0)})")
+                details.append(f"{item.get('type', 'Control')} '{item.get('name', '')}' [{state}] at ({item.get('left', 0)},{item.get('top', 0)},{item.get('width', 0)}x{item.get('height', 0)}) automation_id='{item.get('automation_id', '')}'")
             if details:
                 ctx_block += "\nAccessible Control Details: " + "; ".join(details)
         if screen_ctx.get("ocr_text"):
