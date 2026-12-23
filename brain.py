@@ -790,7 +790,9 @@ def inspect_screen_context(include_ocr: bool = True, include_ui: bool = True, ma
     if not include_ocr and not include_ui:
         return ctx
 
-    tmp_png = os.path.join(tempfile.gettempdir(), f"jarvis_ocr_{os.getpid()}.png")
+    tmp_fd, tmp_png = tempfile.mkstemp(prefix=f"jarvis_ocr_{os.getpid()}_", suffix=".png")
+    os.close(tmp_fd)
+    os.unlink(tmp_png)
     safe_png = tmp_png.replace("'", "''")
 
     ocr_ps = ""
