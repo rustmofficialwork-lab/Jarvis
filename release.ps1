@@ -28,7 +28,7 @@ $cfg.version = $newVer
 $publicFiles = @(
     ".gitignore", "README.md", "version.json", "requirements.txt",
     "Start_Jarvis.bat", "ensure_models.py", "local_llm.py", "agent_engine.py",
-    "release.ps1", "main.py", "brain.py", "toggle_jarvis.pyw",
+    "desktop_automation_adapter.py", "release.ps1", "main.py", "brain.py", "toggle_jarvis.pyw",
     "toggle_jarvis.vbs", "updater.py", "voice_cues"
 ) | Where-Object { Test-Path $_ }
 git add $publicFiles
