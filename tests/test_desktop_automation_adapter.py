@@ -10,12 +10,12 @@ import desktop_automation_adapter as bridge
 class DesktopAutomationAdapterTests(unittest.TestCase):
     def test_parse_automation_requests(self):
         cases = [
-            ("use Freefall to inspect the current page", ("inspect the current page", None, "dry-run")),
-            ("freefall dry run summarize this screen", ("summarize this screen", None, "dry-run")),
-            ("freefall in Chrome to find the settings page", ("find the settings page", "Chrome", "background")),
-            ("please use freefall on Microsoft Edge for a search", ("a search", "Microsoft Edge", "background")),
-            ("freefall guide explain this error", ("explain this error", None, "guide")),
-            ("freefall guide in Chrome to explain this page", ("explain this page", "Chrome", "guide")),
+            ("use computer automation to inspect the current page", ("inspect the current page", None, "dry-run")),
+            ("computer automation dry run summarize this screen", ("summarize this screen", None, "dry-run")),
+            ("computer automation in Chrome to find the settings page", ("find the settings page", "Chrome", "background")),
+            ("please use computer automation on Microsoft Edge for a search", ("a search", "Microsoft Edge", "background")),
+            ("computer automation guide explain this error", ("explain this error", None, "guide")),
+            ("computer automation guide in Chrome to explain this page", ("explain this page", "Chrome", "guide")),
         ]
         for command, expected in cases:
             with self.subTest(command=command):
@@ -81,7 +81,7 @@ class DesktopAutomationAdapterTests(unittest.TestCase):
         self.assertIn("paths and command-line arguments are not accepted", reply)
         popen.assert_not_called()
 
-    def test_missing_freefall_is_reported_without_launch(self):
+    def test_missing_automation_engine_is_reported_without_launch(self):
         with patch.object(bridge.shutil, "which", return_value=None), patch.object(
             bridge.subprocess, "Popen"
         ) as popen:
@@ -108,7 +108,7 @@ class DesktopAutomationAdapterTests(unittest.TestCase):
         ):
             reply = bridge.run_automation_task("inspect the page")
 
-        self.assertIn("Could not start Freefall", reply)
+        self.assertIn("Could not start the automation engine", reply)
         self.assertIn("OSError", reply)
 
 
