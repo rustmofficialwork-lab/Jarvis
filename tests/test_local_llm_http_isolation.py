@@ -61,6 +61,24 @@ class LocalLLMHttpIsolationTests(unittest.TestCase):
         self.assertIs(result, remote_get)
         self.assertEqual(calls[0][0], "get")
 
+    def test_only_exact_local_origin_is_intercepted(self):
+        namespace, calls, _, remote_post = self._transport()
+        for url in (
+            "https://example.com/?next=http://127.0.0.1:11434/api/chat",
+            "http://127.0.0.1.evil.example:11434/api/chat",
+            "http://localhost.evil.example:11434/api/chat",
+            "http://localhost:11435/api/chat",
+        ):
+            with self.subTest(url=url):
+                self.assertIs(namespace["request_post"](url, json={}), remote_post)
+        self.assertEqual(len(calls), 4)
+
+    def test_malformed_local_url_is_not_intercepted(self):
+        namespace, calls, _, remote_post = self._transport()
+        result = namespace["request_post"]("http://localhost:invalid/api/chat", json={})
+        self.assertIs(result, remote_post)
+        self.assertEqual(len(calls), 1)
+
     def test_local_tags_get_uses_local_adapter(self):
         namespace, calls, _, _ = self._transport()
         response = namespace["request_get"]("http://127.0.0.1:11434/api/tags")
