@@ -31,7 +31,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: unchecked
-Name: "installfreefall"; Description: "Install Freefall computer-use module (optional)"; GroupDescription: "Optional components:"; Flags: unchecked
+Name: "installfreefall"; Description: "Install external computer-use engine (Freefall; optional)"; GroupDescription: "Optional components:"; Flags: unchecked
 
 [Files]
 Source: "{#SourceRoot}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: ".git\*;.github\*;tests\*;installer\*;dist\*;models\*;.venv\*;venv\*;__pycache__\*;*.pyc;.gitignore;release.ps1"
