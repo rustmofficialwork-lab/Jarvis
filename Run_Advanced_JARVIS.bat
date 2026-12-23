@@ -30,7 +30,14 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-set "PATH=%LOCALAPPDATA%\Programs\Microsoft\jdk-21.0.\bin;%PATH%"
+for /f "delims=" %%J in ('powershell -NoProfile -Command "$roots=@(Join-Path $env:LOCALAPPDATA 'Programs\Microsoft', $env:ProgramFiles); foreach($r in $roots){ if(Test-Path $r){ $d=Get-ChildItem $r -Directory -Filter 'jdk-21*' -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1; if($d){ $p=Join-Path $d.FullName 'bin\java.exe'; if(Test-Path $p){ $p; break } } } }"') do set "JAVA_EXE=%%J"
+if not defined JAVA_EXE (
+  echo Java 21 was installed but could not be located. Reopen this window and retry.
+  pause
+  exit /b 1
+)
+for %%J in ("%JAVA_EXE%") do set "JAVA_HOME=%%~dpJ"
+set "PATH=%JAVA_HOME%;%PATH%"
 where java >nul 2>&1
 if errorlevel 1 (
   echo Java was installed. Close and reopen this window, then retry.
