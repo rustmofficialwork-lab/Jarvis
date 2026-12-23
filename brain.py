@@ -784,6 +784,7 @@ def inspect_screen_context(include_ocr: bool = True, include_ui: bool = True, ma
         "ocr_error": "",
         "ocr_language": "",
         "ui_elements": [],
+        "ui_details": [],
         "ui_error": ""
     }
     if not include_ocr and not include_ui:
@@ -856,6 +857,10 @@ def inspect_screen_context(include_ocr: bool = True, include_ui: bool = True, ma
             "        $cleanNm = ($nm -replace '\\s+',' ').Trim(); "
             "        if ($cleanNm.Length -ge 2 -and $cleanNm.Length -le 60 -and -not $uiList.Contains(\"$ct:$cleanNm\")) { "
             "          $uiList.Add(\"$ct:$cleanNm\") | Out-Null; "
+            "          $rect = $el.Current.BoundingRectangle; "
+            "          $automationId = [string]$el.Current.AutomationId; "
+            "          if ($automationId.Length -gt 80) { $automationId = $automationId.Substring(0,80) }; "
+            "          $uiDetails.Add(@{ type = $ct; name = $cleanNm; enabled = [bool]$el.Current.IsEnabled; automation_id = $automationId; left = [int]$rect.Left; top = [int]$rect.Top; width = [int]$rect.Width; height = [int]$rect.Height }) | Out-Null; "
             "          if ($uiList.Count -ge 22) { break }; "
             "        } "
             "      } "
@@ -872,8 +877,9 @@ def inspect_screen_context(include_ocr: bool = True, include_ui: bool = True, ma
         "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
         "$ocrOut = ''; $ocrError = ''; $ocrLanguage = ''; $uiError = ''; "
         "$uiList = New-Object System.Collections.Generic.List[string]; "
+        "$uiDetails = New-Object System.Collections.Generic.List[object]; "
         f"{ocr_ps} {ui_ps} "
-        "$obj = @{ ocr = $ocrOut; ocr_error = $ocrError; ocr_language = $ocrLanguage; ui = @($uiList); ui_error = $uiError }; "
+        "$obj = @{ ocr = $ocrOut; ocr_error = $ocrError; ocr_language = $ocrLanguage; ui = @($uiList); ui_details = @($uiDetails); ui_error = $uiError }; "
         "$obj | ConvertTo-Json -Compress"
     )
 
@@ -897,6 +903,25 @@ def inspect_screen_context(include_ocr: bool = True, include_ui: bool = True, ma
             ui_raw = parsed.get("ui", [])
             if isinstance(ui_raw, list):
                 ctx["ui_elements"] = [str(x) for x in ui_raw[:20]]
+            details_raw = parsed.get("ui_details", [])
+            if isinstance(details_raw, list):
+                for item in details_raw[:20]:
+                    if not isinstance(item, dict):
+                        continue
+                    name = re.sub(r"\\s+", " ", str(item.get("name", ""))).strip()[:60]
+                    control_type = re.sub(r"[^A-Za-z]", "", str(item.get("type", "")))[:24]
+                    if not name or not control_type:
+                        continue
+                    try:
+                        rect = {key: max(0, min(100000, int(item.get(key, 0)))) for key in ("left", "top", "width", "height")}
+                    except (TypeError, ValueError, OverflowError):
+                        rect = {"left": 0, "top": 0, "width": 0, "height": 0}
+                    ctx["ui_details"].append({
+                        "type": control_type, "name": name,
+                        "enabled": bool(item.get("enabled", False)),
+                        "automation_id": re.sub(r"\\s+", " ", str(item.get("automation_id", ""))).strip()[:80],
+                        **rect,
+                    })
         else:
             details = (proc.stderr or proc.stdout or "PowerShell OCR returned no structured result").strip()
             ctx["ocr_error"] = details[:500]
@@ -1988,6 +2013,13 @@ def _build_system_prompt(active_win: str, proc_name: str, clip_text: str, screen
     if screen_ctx:
         if screen_ctx.get("ui_elements"):
             ctx_block += "\nVisible Controls: " + ", ".join(screen_ctx["ui_elements"][:15])
+        if screen_ctx.get("ui_details"):
+            details = []
+            for item in screen_ctx["ui_details"][:12]:
+                state = "enabled" if item.get("enabled") else "disabled"
+                details.append(f"{item.get('type', 'Control')} '{item.get('name', '')}' [{state}] at ({item.get('left', 0)},{item.get('top', 0)})")
+            if details:
+                ctx_block += "\nAccessible Control Details: " + "; ".join(details)
         if screen_ctx.get("ocr_text"):
             ctx_block += f"\nScreen Text:\n{screen_ctx['ocr_text'][:850]}"
         if screen_ctx.get("ocr_error"):
