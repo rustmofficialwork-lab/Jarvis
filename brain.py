@@ -2967,6 +2967,15 @@ class JarvisBrainCore:
         if not text:
             return {"reply": "Please tell me what you need.", "online": is_online()}
 
+        if text.casefold().startswith("/eval"):
+            try:
+                eval_reply = _EVAL_SUITE.handle(text)
+                if eval_reply is not None:
+                    return {"reply": _v2_sanitize_tts(eval_reply), "online": is_online()}
+            except Exception as exc:
+                return {"reply": "Eval suite failed safely; normal assistant mode is available.",
+                        "online": is_online(), "error": f"{type(exc).__name__}: {exc}"}
+
         # Advanced reasoning is explicit because it requires extra local-model passes.
         if text.casefold().startswith("/god "):
             goal = text[5:].strip()
@@ -3130,7 +3139,132 @@ class JarvisReasoningEngine:
         return final or merged or "Swarm could not produce a response."
 
 
+class JarvisEvaluationSuite:
+    """Persistent, bounded prompt-evaluation harness for the active Python brain."""
+
+    def __init__(self):
+        self.path = os.path.join(BASE_DIR, "evals.json")
+        self.lock = threading.Lock()
+        self.cases = []
+        self.best_score = -1.0
+        self._load()
+
+    def _load(self):
+        try:
+            with open(self.path, "r", encoding="utf-8-sig") as handle:
+                data = json.load(handle)
+            if not isinstance(data, dict):
+                return
+            cases = data.get("cases", [])
+            if isinstance(cases, list):
+                clean = []
+                for item in cases[:30]:
+                    if not isinstance(item, dict):
+                        continue
+                    prompt, must, ban, case_id = item.get("prompt"), item.get("must", []), item.get("ban", []), item.get("id")
+                    if isinstance(prompt, str) and prompt.strip() and isinstance(case_id, str) and isinstance(must, list) and isinstance(ban, list):
+                        clean.append({
+                            "id": case_id[:16], "prompt": prompt.strip()[:1500],
+                            "must": [x.strip().casefold()[:80] for x in must if isinstance(x, str) and x.strip()][:20],
+                            "ban": [x.strip().casefold()[:80] for x in ban if isinstance(x, str) and x.strip()][:20],
+                        })
+                self.cases = clean
+            score = data.get("best_score", -1.0)
+            if isinstance(score, (int, float)) and -1 <= score <= 100:
+                self.best_score = float(score)
+        except (OSError, ValueError, TypeError):
+            self.cases, self.best_score = [], -1.0
+
+    def _save(self):
+        os.makedirs(BASE_DIR, exist_ok=True)
+        payload = {"version": 1, "best_score": self.best_score, "cases": self.cases[:30]}
+        temporary = self.path + ".tmp"
+        with open(temporary, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, ensure_ascii=False, indent=2)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, self.path)
+
+    def handle(self, command):
+        low = command.casefold().strip()
+        if low == "/eval" or low == "/eval run":
+            return self.run()
+        if low == "/eval list":
+            with self.lock:
+                if not self.cases:
+                    return "Eval suite empty hai. /eval add <prompt>|<keyword1,keyword2> se case jodo."
+                lines = [f"{x['id']} [{', '.join(x['must'])}] {x['prompt'][:100]}" for x in self.cases]
+                return "Eval cases:
+" + "
+".join(lines) + f"
+Best score: {self.best_score:.1f}%"
+        if low.startswith("/eval add "):
+            parts = command.strip()[10:].split("|", 1)
+            if len(parts) != 2 or not parts[0].strip():
+                return "Usage: /eval add <prompt>|<keyword1,keyword2>"
+            keywords = [x.strip().casefold()[:80] for x in parts[1].split(",") if x.strip()]
+            if not keywords:
+                return "Kam se kam ek required keyword dena hoga."
+            with self.lock:
+                if len(self.cases) >= 30:
+                    return "Eval suite limit 30 cases hai; pehle ek case delete karo."
+                existing = {x["id"] for x in self.cases}
+                number = 1
+                while f"E{number:03d}" in existing:
+                    number += 1
+                case_id = f"E{number:03d}"
+                self.cases.append({"id": case_id, "prompt": parts[0].strip()[:1500], "must": keywords[:20], "ban": []})
+                self._save()
+            return f"Eval case {case_id} save ho gaya."
+        if low.startswith("/eval del "):
+            case_id = command.strip()[10:].strip().upper()
+            with self.lock:
+                before = len(self.cases)
+                self.cases = [x for x in self.cases if x["id"] != case_id]
+                if len(self.cases) == before:
+                    return f"Eval case nahi mila: {case_id}"
+                self._save()
+            return f"Eval case {case_id} delete ho gaya."
+        if low == "/eval reset-best":
+            with self.lock:
+                self.best_score = -1.0
+                self._save()
+            return "Eval best-score baseline reset ho gaya."
+        return None
+
+    def run(self):
+        with self.lock:
+            cases = [dict(x) for x in self.cases[:30]]
+        if not cases:
+            return "Eval suite empty hai. /eval add se test case jodo."
+        passed, report = 0, []
+        for case in cases:
+            try:
+                result = _ask_gemma_base(case["prompt"])
+                answer = result.get("reply", "") if isinstance(result, dict) else result
+                answer = answer if isinstance(answer, str) else ""
+                folded = answer.casefold()
+                missing = [word for word in case["must"] if word not in folded]
+                forbidden = [word for word in case["ban"] if word in folded]
+                ok = bool(answer.strip()) and not missing and not forbidden
+                passed += int(ok)
+                report.append(f"{case['id']}: {'PASS' if ok else 'FAIL'}"
+                              + (f" | missing: {', '.join(missing)}" if missing else "")
+                              + (f" | banned: {', '.join(forbidden)}" if forbidden else ""))
+            except Exception as exc:
+                report.append(f"{case['id']}: ERROR ({type(exc).__name__})")
+        score = passed * 100.0 / len(cases)
+        with self.lock:
+            self.best_score = max(self.best_score, score)
+            best = self.best_score
+            self._save()
+        return f"Eval result: {passed}/{len(cases)} passed ({score:.1f}%). Best: {best:.1f}%.
+" + "
+".join(report)
+
+
 _REASONING_ENGINE = JarvisReasoningEngine()
+_EVAL_SUITE = JarvisEvaluationSuite()
 
 
 _BRAIN_CORE = JarvisBrainCore()
