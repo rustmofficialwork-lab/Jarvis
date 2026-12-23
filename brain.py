@@ -998,7 +998,7 @@ def ui_automate_element(action: str, target_name: str, text_to_type: str = "", p
         "} "
         "if ($null -eq $win) { $win = [System.Windows.Automation.AutomationElement]::RootElement }; "
         "$all = $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition); "
-        "$best = $null; $bestScore = 0; $ordCount = 0; "
+        "$best = $null; $bestScore = 0; $bestAmbiguous = $false; $ordCount = 0; "
         "$limit = [Math]::Min($all.Count, 380); "
         "for ($i = 0; $i -lt $limit; $i++) { "
         "  $el = $all.Item($i); "
@@ -1026,10 +1026,10 @@ def ui_automate_element(action: str, target_name: str, text_to_type: str = "", p
         "    if ($nm -eq $query) { $sc += 40 }; "
         "    if ($wantEdit -and $ct -in @('Edit','ComboBox','Document')) { $sc += 35 }; "
         "    if (-not $wantEdit -and $ct -in @('Button','Hyperlink','MenuItem','TabItem','ListItem','CheckBox','RadioButton')) { $sc += 25 }; "
-        "    if ($sc -gt $bestScore) { $bestScore = $sc; $best = $el }; "
+        "    if ($sc -gt $bestScore) { $bestScore = $sc; $best = $el; $bestAmbiguous = $false } elseif ($sc -eq $bestScore -and $sc -gt 0) { $bestAmbiguous = $true }; "
         "  } "
         "} "
-        "if ($null -eq $best) { Write-Output 'NOT_FOUND'; exit }; "
+        "if ($null -eq $best) { Write-Output 'NOT_FOUND'; exit }; if ($bestAmbiguous) { Write-Output 'AMBIGUOUS'; exit }; "
         "$r = $best.Current.BoundingRectangle; "
         "$cx = [int]($r.Left + ($r.Width / 2)); "
         "$cy = [int]($r.Top + ($r.Height / 2)); "
@@ -1052,6 +1052,8 @@ def ui_automate_element(action: str, target_name: str, text_to_type: str = "", p
             creationflags=subprocess.CREATE_NO_WINDOW
         )
         out = (proc.stdout or "").strip()
+        if out == "AMBIGUOUS":
+            return f"Multiple controls match {target_name}; nothing was clicked or typed."
         if out.startswith("OK:"):
             matched_label = (out[3:].strip() or target_name)[:45]
             if is_type_action and text_to_type:
