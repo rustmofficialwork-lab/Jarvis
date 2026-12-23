@@ -2967,6 +2967,27 @@ class JarvisBrainCore:
         if not text:
             return {"reply": "Please tell me what you need.", "online": is_online()}
 
+        # Advanced reasoning is explicit because it requires extra local-model passes.
+        if text.casefold().startswith("/god "):
+            goal = text[5:].strip()
+            if not goal:
+                return {"reply": "Council mode ke liye task likhiye: /god <task>", "online": is_online()}
+            try:
+                return {"reply": _v2_sanitize_tts(_REASONING_ENGINE.council(goal)), "online": is_online()}
+            except Exception as exc:
+                return {"reply": "Council mode failed; normal assistant mode is still available.",
+                        "online": is_online(), "error": f"{type(exc).__name__}: {exc}"}
+
+        if text.casefold().startswith("/critic "):
+            goal = text[8:].strip()
+            if not goal:
+                return {"reply": "Review ke liye task likhiye: /critic <question>", "online": is_online()}
+            try:
+                return {"reply": _v2_sanitize_tts(_REASONING_ENGINE.critique(goal)), "online": is_online()}
+            except Exception as exc:
+                return {"reply": "Critic review failed; normal assistant mode is still available.",
+                        "online": is_online(), "error": f"{type(exc).__name__}: {exc}"}
+
         if any(
             phrase in text.casefold()
             for phrase in ("update check", "check update", "jarvis update", "software update", "upgrade karo")
@@ -3018,6 +3039,62 @@ class JarvisBrainCore:
             return {"reply": _v2_sanitize_tts(result), "online": is_online()}
 
         return {"reply": "The assistant returned an unsupported response.", "online": is_online()}
+
+
+class JarvisReasoningEngine:
+    """Single-file port of the useful multi-perspective reasoning from the Java brains.
+
+    It deliberately reuses the existing local model transport and memory/history.
+    It does not start another model process, GUI, voice stack, or tool executor.
+    """
+
+    @staticmethod
+    def _reply(result):
+        if isinstance(result, dict):
+            value = result.get("reply", "")
+        else:
+            value = result
+        return value.strip() if isinstance(value, str) else ""
+
+    def council(self, goal):
+        # Explicit opt-in only: three local-model passes can be slow on low-end PCs.
+        context = (
+            "You are JARVIS Council. Think carefully, use the user's language, "
+            "separate verified facts from assumptions, and give actionable steps.\n"
+            "Task: " + goal[:3000]
+        )
+        architect = self._reply(_ask_gemma_base(
+            "Act as the systems architect. Analyze correctness, edge cases, and security. "
+            "Return a concise proposed solution.\n" + context
+        ))
+        pragmatist = self._reply(_ask_gemma_base(
+            "Act as the pragmatic engineer. Find simpler implementation choices, likely "
+            "failure points, and test cases. Do not assume the first proposal is correct.\n"
+            + context + "\nArchitect proposal:\n" + architect[:3500]
+        ))
+        final = self._reply(_ask_gemma_base(
+            "Synthesize the two reviews into one accurate answer. Resolve disagreements, "
+            "do not invent completed actions, and state uncertainty honestly.\n"
+            + context + "\nArchitect:\n" + architect[:2500]
+            + "\nPragmatist:\n" + pragmatist[:2500]
+        ))
+        return final or pragmatist or architect or "Council could not produce a response."
+
+    def critique(self, goal):
+        # Explicit /critic request, not an automatic extra inference on every turn.
+        draft = self._reply(_ask_gemma_base(goal[:3000]))
+        if not draft:
+            return "I couldn't create a draft to review."
+        review = self._reply(_ask_gemma_base(
+            "Review this answer for factual errors, missing assumptions, unsafe or "
+            "unverified claims. If it is sound, return it unchanged. Otherwise return "
+            "a corrected answer only. Never claim an action happened unless verified.\n"
+            "User request:\n" + goal[:2000] + "\nDraft:\n" + draft[:3500]
+        ))
+        return review or draft
+
+
+_REASONING_ENGINE = JarvisReasoningEngine()
 
 
 _BRAIN_CORE = JarvisBrainCore()
