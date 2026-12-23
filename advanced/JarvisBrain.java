@@ -32,9 +32,9 @@ import javax.swing.border.LineBorder;
 
 public class JarvisBrain {
     static final boolean IS_WIN = System.getProperty("os.name", "").toLowerCase().contains("win");
-    static final Path MEM_FILE = Path.of("orion_mem.json");
-    static final Path SKILL_DIR = Path.of("orion_skills");
-    static final Path WORK_DIR = Path.of("orion_workspace");
+    static final Path MEM_FILE = Path.of("jarvis_mem.json");
+    static final Path SKILL_DIR = Path.of("jarvis_skills");
+    static final Path WORK_DIR = Path.of("jarvis_workspace");
     static final int MAX_STEPS = 10;
 
     static final List<Pattern> RISKY = List.of(
@@ -127,9 +127,9 @@ public class JarvisBrain {
             System.out.println("=== JARVIS BRAIN HUD STARTED (Java 21) ===");
             System.out.println("Style: " + llm.style + " | Ring: Click=Voice, DoubleClick=Command, RightClick=Menu");
             if (!offlineOn && llm.apiKey.isBlank() && llm.style.equals("gemini")) {
-                showResult("JARVIS Setup Required", "GEMINI_API_KEY env var set nahi hai.\n\nPowerShell me set karein:\n$env:GEMINI_API_KEY=\"APNI_KEY\"\n$env:ORION_MODEL=\"APNA_ACTIVE_MODEL_ID\"");
+                showResult("JARVIS Setup Required", "GEMINI_API_KEY env var set nahi hai.\n\nPowerShell me set karein:\n$env:GEMINI_API_KEY=\"APNI_KEY\"\n$env:JARVIS_MODEL=\"APNA_ACTIVE_MODEL_ID\"");
             } else if (!offlineOn && llm.baseModel.isBlank()) {
-                showResult("JARVIS Setup Required", "ORION_MODEL env var set nahi hai.\n\nPowerShell me set karein:\n$env:ORION_MODEL=\"APNA_ACTIVE_MODEL_ID\"");
+                showResult("JARVIS Setup Required", "JARVIS_MODEL env var set nahi hai.\n\nPowerShell me set karein:\n$env:JARVIS_MODEL=\"APNA_ACTIVE_MODEL_ID\"");
             }
             new CountDownLatch(1).await();
         } else {
@@ -146,7 +146,7 @@ public class JarvisBrain {
             System.out.println("[WARN] GEMINI_API_KEY env var missing.");
         }
         if (!offlineOn && llm.baseModel.isBlank()) {
-            System.out.println("[WARN] ORION_MODEL env var missing.");
+            System.out.println("[WARN] JARVIS_MODEL env var missing.");
         }
         while (true) {
             System.out.print("\nYou> ");
@@ -259,7 +259,7 @@ public class JarvisBrain {
                 }
                 if (offlineOn || !llm.style.equals("gemini")) {
                     setState(State.ERROR, "Voice needs Gemini");
-                    showResult("Voice Input", "Direct audio input Gemini API mode me chalta hai.\nAbhi double-click karke command type karo ya ORION_API_STYLE=gemini rakho.");
+                    showResult("Voice Input", "Direct audio input Gemini API mode me chalta hai.\nAbhi double-click karke command type karo ya JARVIS_API_STYLE=gemini rakho.");
                     resetIdleLater();
                     return;
                 }
@@ -478,7 +478,7 @@ public class JarvisBrain {
     }
 
     static void deliverFinal(String title, String text, String spoken) {
-        System.out.println("\nOrion> " + text);
+        System.out.println("\nJARVIS> " + text);
         if (!cliMode) {
             if (text.length() > 120 || text.contains("\n")) showResult(title, text);
             else if (hud != null) hud.setTempHint(trim(text, 64));
@@ -517,8 +517,8 @@ public class JarvisBrain {
                 * arg = "click|x,y" (screen pixel coords).
             - list_dir: arg = folder path (defaults to current folder).
             - read_file: arg = file path (max 12k chars).
-            - write_file: arg = file path, code = content (outside orion_workspace or overwrite asks confirm).
-            - verify_java: compiles Java code with javac to catch real errors! arg = file.java (inside orion_workspace if code given), code = optional Java source.
+            - write_file: arg = file path, code = content (outside jarvis_workspace or overwrite asks confirm).
+            - verify_java: compiles Java code with javac to catch real errors! arg = file.java (inside jarvis_workspace if code given), code = optional Java source.
             - web_fetch: arg = http/https URL (returns stripped page text, max 8k chars).
             - learn: arg = durable user fact, preference, or correction to remember permanently.
             - remind: arg = "minutes|message" to schedule persistent voice+popup reminder, or "list" to view upcoming.
@@ -707,13 +707,13 @@ public class JarvisBrain {
             using System;
             using System.Runtime.InteropServices;
             using System.Text;
-            public class OrionWin {
+            public class JarvisWin {
               [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
               [DllImport("user32.dll")] public static extern int GetWindowText(IntPtr h, StringBuilder s, int c);
             }
             '@
             $sb = New-Object System.Text.StringBuilder 256
-            [void][OrionWin]::GetWindowText([OrionWin]::GetForegroundWindow(), $sb, 256)
+            [void][JarvisWin]::GetWindowText([JarvisWin]::GetForegroundWindow(), $sb, 256)
             $sb.ToString()
             """;
         return runPs(ps, false);
@@ -848,7 +848,7 @@ public class JarvisBrain {
     static String verifyJava(String arg, String code) throws Exception {
         Path src;
         if (code != null && !code.isBlank()) {
-            String rawName = arg.isBlank() ? "OrionCheck.java" : arg.trim();
+            String rawName = arg.isBlank() ? "JarvisCheck.java" : arg.trim();
             String fn = Path.of(rawName).getFileName().toString();
             if (!fn.endsWith(".java")) fn += ".java";
             src = WORK_DIR.resolve(fn);
@@ -858,7 +858,7 @@ public class JarvisBrain {
             src = Path.of(arg.trim());
             if (!Files.exists(src)) return "ERROR: file not found -> " + src;
         }
-        Path tmpOut = Files.createTempDirectory("orion_javac_");
+        Path tmpOut = Files.createTempDirectory("jarvis_javac_");
         try {
             String res = execProcess(new ProcessBuilder("javac", "-d", tmpOut.toString(), src.toAbsolutePath().toString()), 25);
             if (res.startsWith("DONE (exit 0)")) return "COMPILE_OK: " + src.toAbsolutePath();
@@ -931,10 +931,10 @@ public class JarvisBrain {
         if (IS_WIN) {
             ProcessBuilder pb = new ProcessBuilder(
                 "powershell", "-NoProfile", "-Command",
-                "$e=$null; $null=[System.Management.Automation.Language.Parser]::ParseInput($env:ORION_CODE,[ref]$null,[ref]$e); " +
+                "$e=$null; $null=[System.Management.Automation.Language.Parser]::ParseInput($env:JARVIS_CODE,[ref]$null,[ref]$e); " +
                 "if($e -and $e.Count -gt 0){($e | ForEach-Object{$_.Message}) -join '; '}else{'OK'}"
             );
-            pb.environment().put("ORION_CODE", code);
+            pb.environment().put("JARVIS_CODE", code);
             String check = execProcess(pb, 10);
             if (!check.equalsIgnoreCase("OK")) {
                 return "SKILL_SYNTAX_ERROR: " + check + " (Fix script and retry skill_add)";
@@ -996,9 +996,9 @@ public class JarvisBrain {
             try {
                 ProcessBuilder pb = new ProcessBuilder(
                     "powershell", "-NoProfile", "-Command",
-                    "Add-Type -AssemblyName System.Speech; (New-Object System.Speech.Synthesis.SpeechSynthesizer).Speak($env:ORION_SAY)"
+                    "Add-Type -AssemblyName System.Speech; (New-Object System.Speech.Synthesis.SpeechSynthesizer).Speak($env:JARVIS_SAY)"
                 );
-                pb.environment().put("ORION_SAY", clean);
+                pb.environment().put("JARVIS_SAY", clean);
                 Process p = pb.start();
                 speakProc = p;
                 p.waitFor(25, TimeUnit.SECONDS);
@@ -1572,19 +1572,19 @@ public class JarvisBrain {
             .connectTimeout(Duration.ofSeconds(15))
             .followRedirects(HttpClient.Redirect.NORMAL)
             .build();
-        final String style = env("ORION_API_STYLE", "gemini").toLowerCase(); // gemini | openai
-        final String apiKey = env("GEMINI_API_KEY", env("ORION_API_KEY", ""));
-        final String baseModel = env("ORION_FAST_MODEL", env("ORION_MODEL", ""));
-        final String geminiBase = env("ORION_GEMINI_BASE", "https://generativelanguage.googleapis.com/v1beta/models");
-        final String openaiUrl = env("ORION_BASE_URL", "https://openrouter.ai/api/v1/chat/completions");
-        final String localUrl = env("ORION_LOCAL_URL", "http://localhost:11434/v1/chat/completions");
+        final String style = env("JARVIS_API_STYLE", "gemini").toLowerCase(); // gemini | openai
+        final String apiKey = env("GEMINI_API_KEY", env("JARVIS_API_KEY", ""));
+        final String baseModel = env("JARVIS_FAST_MODEL", env("JARVIS_MODEL", ""));
+        final String geminiBase = env("JARVIS_GEMINI_BASE", "https://generativelanguage.googleapis.com/v1beta/models");
+        final String openaiUrl = env("JARVIS_BASE_URL", "https://openrouter.ai/api/v1/chat/completions");
+        final String localUrl = env("JARVIS_LOCAL_URL", "http://localhost:11434/v1/chat/completions");
 
         String modelFor(String mode) {
             return switch (mode) {
-                case "LOCAL" -> env("ORION_LOCAL_MODEL", "");
-                case "VISION" -> env("ORION_VISION_MODEL", baseModel);
-                case "DEEP" -> env("ORION_DEEP_MODEL", env("ORION_CODE_MODEL", baseModel));
-                case "CODE" -> env("ORION_CODE_MODEL", baseModel);
+                case "LOCAL" -> env("JARVIS_LOCAL_MODEL", "");
+                case "VISION" -> env("JARVIS_VISION_MODEL", baseModel);
+                case "DEEP" -> env("JARVIS_DEEP_MODEL", env("JARVIS_CODE_MODEL", baseModel));
+                case "CODE" -> env("JARVIS_CODE_MODEL", baseModel);
                 default -> baseModel;
             };
         }
@@ -1629,7 +1629,7 @@ public class JarvisBrain {
                 }
             }
             if (lastErr != null) throw lastErr;
-            throw new IllegalStateException("No configured model/API key found. Set GEMINI_API_KEY and ORION_MODEL.");
+            throw new IllegalStateException("No configured model/API key found. Set GEMINI_API_KEY and JARVIS_MODEL.");
         }
 
         String callOnce(String mode, String model, String sys, List<Msg> msgs, boolean jsonMode) throws Exception {
@@ -1789,7 +1789,7 @@ public class JarvisBrain {
                 }
             } catch (Exception e) {
                 System.out.println("[WARN] Memory file corrupt, backing up: " + e.getMessage());
-                try { Files.move(MEM_FILE, Path.of("orion_mem.json.bak"), StandardCopyOption.REPLACE_EXISTING); } catch (IOException ignored) {}
+                try { Files.move(MEM_FILE, Path.of("jarvis_mem.json.bak"), StandardCopyOption.REPLACE_EXISTING); } catch (IOException ignored) {}
             }
         }
 
@@ -1806,7 +1806,7 @@ public class JarvisBrain {
                     ui.put("y", uiPos[1]);
                     root.put("ui", ui);
                 }
-                Path tmp = Path.of("orion_mem.json.tmp");
+                Path tmp = Path.of("jarvis_mem.json.tmp");
                 Files.writeString(tmp, Json.toJson(root), StandardCharsets.UTF_8);
                 try {
                     Files.move(tmp, MEM_FILE, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
