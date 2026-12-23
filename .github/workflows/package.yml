@@ -16,7 +16,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           lfs: false
-      - name: Set up Java 21 for advanced engine
+      - name: Set up Java 21 for both Java engines
         uses: actions/setup-java@v4
         with:
           distribution: microsoft
@@ -33,7 +33,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Python syntax validation failed." }
           python -m unittest discover -s tests -p "test_desktop_automation_adapter.py" -v
           if ($LASTEXITCODE -ne 0) { throw "desktop automation adapter tests failed; installer build stopped." }
-      - name: Build renamed Java advanced engine
+      - name: Build both renamed Java advanced engines
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
