@@ -790,10 +790,13 @@ def inspect_screen_context(include_ocr: bool = True, include_ui: bool = True, ma
     if not include_ocr and not include_ui:
         return ctx
 
-    tmp_fd, tmp_png = tempfile.mkstemp(prefix=f"jarvis_ocr_{os.getpid()}_", suffix=".png")
-    os.close(tmp_fd)
-    os.unlink(tmp_png)
-    safe_png = tmp_png.replace("'", "''")
+    tmp_png = ""
+    safe_png = ""
+    if include_ocr:
+        tmp_fd, tmp_png = tempfile.mkstemp(prefix=f"jarvis_ocr_{os.getpid()}_", suffix=".png")
+        os.close(tmp_fd)
+        os.unlink(tmp_png)
+        safe_png = tmp_png.replace("'", "''")
 
     ocr_ps = ""
     if include_ocr:
@@ -928,12 +931,16 @@ def inspect_screen_context(include_ocr: bool = True, include_ui: bool = True, ma
             details = (proc.stderr or proc.stdout or "PowerShell OCR returned no structured result").strip()
             ctx["ocr_error"] = details[:500]
     except subprocess.TimeoutExpired:
-        ctx["ocr_error"] = "Screen inspection timed out after 18 seconds."
+        timeout_message = "Screen inspection timed out after 18 seconds."
+        if include_ocr:
+            ctx["ocr_error"] = timeout_message
+        if include_ui:
+            ctx["ui_error"] = timeout_message
     except Exception as exc:
         ctx["ocr_error"] = str(exc)[:500]
     finally:
         try:
-            if os.path.exists(tmp_png):
+            if tmp_png and os.path.exists(tmp_png):
                 os.remove(tmp_png)
         except Exception:
             pass
