@@ -23,7 +23,7 @@ The Windows installer is built by `.github/workflows/package.yml` using Inno Set
 
 - Windows x64 only.
 - First launch requires internet access. Allow space for the ~491 MB local language model and additional speech-recognition and text-to-speech assets.
-- The local Qwen2.5 0.5B GGUF model (~491 MB) and required speech assets are downloaded by `ensure_models.py` on first launch.
+- The local Qwen2.5 0.5B GGUF model (~491 MB) and required speech assets are downloaded by `ensure_models.py` on first launch. After the new 0.5B file passes validation, the setup script removes only the previous JARVIS-managed Qwen2.5 1.5B files; unrelated user model files are left untouched.
 
 ## Optional external computer-use engine
 
