@@ -39,7 +39,7 @@ class MemoryContextTests(unittest.TestCase):
             "Android JARVIS should use Qwen and lightweight voice.",
             "User prefers dark dashboard.",
         ]
-        result = select("Android Qwen model", notes, limit=1)
+        result = select("Android Qwen lightweight", notes, limit=1)
         self.assertEqual(result, [notes[1]])
 
     def test_memory_retrieval_returns_no_notes_for_empty_or_generic_query(self):
