@@ -46,3 +46,13 @@ The external engine opens in a separate visible console. Review its data-sharing
 - Council uses the provider already configured in JARVIS (Gemini when configured and online, otherwise the managed local Qwen model). It creates architect and practical drafts, synthesizes them, and runs a critic review.
 - Council is analysis-only. It does not run shell commands, click controls, type into apps, or bypass JARVIS's existing action authorization.
 - This is an explicit deep-analysis mode and makes several model calls, so it can be slower than a normal command, especially with the small local model.
+
+
+## JARVIS Advanced (renamed Java source)
+
+The complete Java 21 assistant supplied as the ORION source has been added as `advanced/JarvisBrain.java`, with its class, HUD labels, tray labels, memory/workspace folders, temporary paths, and `ORION_*` environment variables renamed to JARVIS equivalents. The Java source is preserved as a separate advanced runtime so it does not overwrite the existing Python JARVIS brain or replace its current HUD.
+
+- Build: `powershell -ExecutionPolicy Bypass -File advanced\build.ps1`
+- Run: `Run_Advanced_JARVIS.bat`
+- The optional Java runtime needs Microsoft OpenJDK 21. The launcher attempts a per-user winget install if Java 21 is missing.
+- This is a separate Java HUD/runtime, not yet the default Python launcher. Do not run both HUDs at the same time.
