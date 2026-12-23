@@ -1757,7 +1757,7 @@ public class JarvisBrain {
         final List<String> facts = new ArrayList<>();
         final List<String> lessons = new ArrayList<>();
         final Map<String, String> skills = new LinkedHashMap<>();
-        final List> reminders = new ArrayList<>();
+        final List<Map<String, Object>> reminders = new ArrayList<>();
         int[] uiPos = null;
 
         @SuppressWarnings("unchecked")
@@ -1850,7 +1850,7 @@ public class JarvisBrain {
         synchronized List<String> popDueReminders(long nowMs) {
             List<String> due = new ArrayList<>();
             boolean changed = false;
-            Iterator> it = reminders.iterator();
+            Iterator<Map<String, Object>> it = reminders.iterator();
             while (it.hasNext()) {
                 Map<String, Object> r = it.next();
                 long at = ((Number) r.get("at")).longValue();
