@@ -50,3 +50,13 @@ The complete Java 21 assistant supplied as the ORION source has been added as `a
 - Run: `Run_Advanced_JARVIS.bat`
 - The optional Java runtime needs Microsoft OpenJDK 21. The launcher attempts a per-user winget install if Java 21 is missing.
 - This is a separate Java HUD/runtime, not yet the default Python launcher. Do not run both HUDs at the same time.
+
+
+## JARVIS Unified Advanced (additional complete Java source)
+
+The second supplied Java assistant source is included as `advanced/JarvisUnifiedBrain.java`. Its original ORION naming is changed to JARVIS, including the class, UI/tray labels, environment-variable prefixes, helper class names, temporary paths, and persistent storage names. The original feature structure is retained; two incomplete generic declarations and a Swing initialization-order compile error were corrected so it builds on Java 21. Its memory, skills, workspace, audit, and evaluation files use separate `jarvis_unified_*` names to avoid colliding with the first Java runtime.
+
+- Build both Java runtimes: `powershell -ExecutionPolicy Bypass -File advanced\build.ps1`
+- Launch this source: `Run_Unified_JARVIS.bat`
+- Start Menu shortcut: **JARVIS Unified Advanced**
+- It is a separate Java runtime/HUD, not merged into the default Python HUD or the first Java runtime. Do not launch multiple JARVIS HUDs simultaneously.
