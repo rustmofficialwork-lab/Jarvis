@@ -56,6 +56,9 @@ def test_screen_prompt_includes_control_state_and_position():
     assert "enabled" in function_source
     assert "left" in function_source
     assert "top" in function_source
+    assert "automation_id" in function_source
+    assert "width" in function_source
+    assert "height" in function_source
 
 
 
