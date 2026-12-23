@@ -541,7 +541,7 @@ class JarvisOrb(QWidget):
         self.turn_id += 1
         tid = self.turn_id
         self._new_abort_event()
-        self.alert_worker = AlertWorker("Jarvis online.", self.kokoro_engine, PHRASE_CACHE_DIR, self.abort_speech_event, tid)
+        self.alert_worker = AlertWorker("Jarvis started.", self.kokoro_engine, PHRASE_CACHE_DIR, self.abort_speech_event, tid)
         self.alert_worker.state_change.connect(self._set_state)
         self.alert_worker.finished.connect(self._on_alert_done)
         self._keep_worker(self.alert_worker)
@@ -734,7 +734,15 @@ class JarvisOrb(QWidget):
 
         mic_status = "Mic ready" if self.mic_available else "Mic unavailable; retrying"
         speech_status = "Speech recognition ready" if self.whisper_model is not None else "Speech recognition unavailable"
-        tip = f"Jarvis • {self.state.capitalize()} ({'Online' if self.online_mode else 'Offline'}) • {mic_status} • {speech_status}"
+        wake_status = (
+            "Wake word ready"
+            if self.oww_model is not None and self.cfg.get("wake_word_enabled", True)
+            else "Wake word unavailable or disabled"
+        )
+        tip = (
+            f"Jarvis • {self.state.capitalize()} ({'Online' if self.online_mode else 'Offline'})"
+            f" • {mic_status} • {speech_status} • {wake_status}"
+        )
         if self.toolTip() != tip:
             self.setToolTip(tip)
         self.update()
