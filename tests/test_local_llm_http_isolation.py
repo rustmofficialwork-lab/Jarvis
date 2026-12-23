@@ -130,7 +130,8 @@ class LocalLLMHttpIsolationTests(unittest.TestCase):
             and node.func.value.id == "local_llm"
             for node in calls
         )
-        self.assertTrue(local_get)
+        # The bundled local model is fixed, so no /api/tags network probe is needed.
+        self.assertFalse(local_get)
         self.assertTrue(local_post)
         self.assertFalse(any(
             isinstance(node.func.value, ast.Name)
