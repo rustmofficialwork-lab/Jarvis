@@ -42,15 +42,11 @@ The external engine opens in a separate visible console. Review its data-sharing
 
 
 
-## JARVIS Advanced (renamed Java source)
+## Single active brain
 
-The complete Java 21 assistant supplied as the ORION source has been added as `advanced/JarvisBrain.java`, with its class, HUD labels, tray labels, memory/workspace folders, temporary paths, and `ORION_*` environment variables renamed to JARVIS equivalents. The Java source is preserved as a separate advanced runtime so it does not overwrite the existing Python JARVIS brain or replace its current HUD.
+The desktop app uses one Python brain module: `brain.py`. The floating orb, voice pipeline, local Qwen runtime, memory, timers, command routing, and bounded reasoning modes all use this active path. The retired Java assistant runtimes are not built or exposed as separate launch targets.
 
-- Build: `powershell -ExecutionPolicy Bypass -File advanced\build.ps1`
-- Run: `Run_Advanced_JARVIS.bat`
-- The optional Java runtime needs Microsoft OpenJDK 21. The launcher attempts a per-user winget install if Java 21 is missing.
-- This is a separate Java HUD/runtime, not yet the default Python launcher. Do not run both HUDs at the same time.
-
+Advanced reasoning is explicitly invoked with `/god <task>`, `/critic <question>`, or `/swarm <task>`; these modes reuse the configured local model and do not start parallel model servers.
 
 ## JARVIS Unified Advanced (additional complete Java source)
 
