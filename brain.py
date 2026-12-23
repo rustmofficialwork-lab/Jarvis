@@ -981,6 +981,7 @@ def ui_automate_element(action: str, target_name: str, text_to_type: str = "", p
         "for ($i = 0; $i -lt $limit; $i++) { "
         "  $el = $all.Item($i); "
         "  if ($el.Current.IsOffscreen) { continue }; "
+        "  if (-not $el.Current.IsEnabled) { continue }; "
         "  $rect = $el.Current.BoundingRectangle; "
         "  if ($rect.Width -le 4 -or $rect.Height -le 4 -or $rect.Top -lt 0 -or $rect.Left -lt 0) { continue }; "
         "  $ct = $el.Current.ControlType.ProgrammaticName -replace '^ControlType\\.',''; "
