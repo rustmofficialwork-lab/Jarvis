@@ -2951,19 +2951,78 @@ def _v2_route(raw_text: str):
 
 # === BRAIN_V2_ROUTER_END ===
 
+class JarvisBrainCore:
+    """Single active response pipeline for the desktop assistant.
+
+    Existing command routing, model transport, memory retrieval and TTS cleanup
+    stay in this module; this class coordinates them without starting a second
+    executor or a parallel Java brain.
+    """
+
+    def respond(self, prompt):
+        if not isinstance(prompt, str):
+            return {"reply": "I couldn't understand that input.", "online": is_online()}
+
+        text = prompt.strip()
+        if not text:
+            return {"reply": "Please tell me what you need.", "online": is_online()}
+
+        if any(
+            phrase in text.casefold()
+            for phrase in ("update check", "check update", "jarvis update", "software update", "upgrade karo")
+        ):
+            try:
+                from updater import check_and_apply_update
+                return {"reply": check_and_apply_update(), "online": is_online()}
+            except Exception as exc:
+                return {
+                    "reply": f"Update check failed: {type(exc).__name__}.",
+                    "online": is_online(),
+                }
+
+        # Deterministic, explicitly requested PC commands are handled first.
+        # Explanatory/negated requests are excluded by the router's own guards.
+        try:
+            routed_reply = _v2_route(text)
+        except Exception as exc:
+            routed_reply = None
+            route_error = f"{type(exc).__name__}: {exc}"
+        else:
+            route_error = ""
+
+        if isinstance(routed_reply, str) and routed_reply.strip():
+            return {"reply": _v2_sanitize_tts(routed_reply), "online": is_online()}
+
+        # Fall back to the existing Qwen/Ollama-backed conversation path.
+        try:
+            result = _ask_gemma_base(text)
+        except Exception as exc:
+            return {
+                "reply": "The local assistant engine encountered an error. Please check the model connection.",
+                "online": is_online(),
+                "error": f"{type(exc).__name__}: {exc}",
+            }
+
+        if isinstance(result, dict):
+            reply = result.get("reply")
+            if isinstance(reply, str):
+                result["reply"] = _v2_sanitize_tts(reply)
+            elif reply is None:
+                result["reply"] = "I couldn't generate a response."
+            result.setdefault("online", is_online())
+            if route_error:
+                result["route_warning"] = route_error
+            return result
+
+        if isinstance(result, str):
+            return {"reply": _v2_sanitize_tts(result), "online": is_online()}
+
+        return {"reply": "The assistant returned an unsupported response.", "online": is_online()}
+
+
+_BRAIN_CORE = JarvisBrainCore()
+
+
 def ask_gemma(prompt, *args, **kwargs):
-    if isinstance(prompt, str) and any(
-        phrase in prompt.lower()
-        for phrase in ("update check", "check update", "jarvis update", "software update", "upgrade karo")
-    ):
-        from updater import check_and_apply_update
-        return {"reply": check_and_apply_update()}
-    routed_reply = _v2_route(prompt) if isinstance(prompt, str) else None
-    if routed_reply:
-        return {"reply": _v2_sanitize_tts(routed_reply)}
-    result = _ask_gemma_base(prompt)
-    if isinstance(result, dict) and "reply" in result:
-        result["reply"] = _v2_sanitize_tts(result["reply"])
-    elif isinstance(result, str):
-        result = _v2_sanitize_tts(result)
-    return result
+    """Backward-compatible public entry point; all turns use one brain core."""
+    return _BRAIN_CORE.respond(prompt)
