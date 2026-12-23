@@ -31,11 +31,11 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: unchecked
-Name: "installfreefall"; Description: "Install external computer-use engine (Freefall; optional)"; GroupDescription: "Optional components:"; Flags: unchecked
+Name: "installautomation"; Description: "Install optional external desktop automation engine (Freefall)"; GroupDescription: "Optional components:"; Flags: unchecked
 
 [Files]
 Source: "{#SourceRoot}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: ".git\*;.github\*;tests\*;installer\*;dist\*;models\*;.venv\*;venv\*;__pycache__\*;*.pyc;.gitignore;release.ps1"
-Source: "{#SourceRoot}\dist\Freefall-windows-x64.msi"; DestDir: "{tmp}"; Flags: ignoreversion; Tasks: installfreefall
+Source: "{#SourceRoot}\dist\Freefall-windows-x64.msi"; DestDir: "{tmp}"; Flags: ignoreversion; Tasks: installautomation
 
 [Icons]
 Name: "{group}\JARVIS"; Filename: "{app}\Launch_JARVIS.bat"; WorkingDir: "{app}"
@@ -43,7 +43,7 @@ Name: "{group}\Uninstall JARVIS"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\JARVIS"; Filename: "{app}\Launch_JARVIS.bat"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
-Filename: "{sys}\msiexec.exe"; Parameters: "/i ""{tmp}\Freefall-windows-x64.msi"" /passive"; StatusMsg: "Installing optional Freefall computer-use module..."; Flags: postinstall waituntilterminated skipifsilent; Tasks: installfreefall
+Filename: "{sys}\msiexec.exe"; Parameters: "/i ""{tmp}\Freefall-windows-x64.msi"" /passive"; StatusMsg: "Installing optional external desktop automation engine..."; Flags: postinstall waituntilterminated skipifsilent; Tasks: installautomation
 Filename: "{app}\Launch_JARVIS.bat"; Description: "Launch JARVIS"; Flags: postinstall shellexec skipifsilent
 
 ; Models and user-created configuration are not bundled in this installer.
