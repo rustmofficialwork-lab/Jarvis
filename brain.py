@@ -442,10 +442,12 @@ def load_long_term_memory() -> list[str]:
             clean = []
             seen = set()
             for item in data:
-                fact = str(item).strip()
+                if not isinstance(item, str):
+                    continue
+                fact = item.strip()[:500]
                 key = fact.casefold()
                 if fact and key not in seen:
-                    clean.append(fact[:500])
+                    clean.append(fact)
                     seen.add(key)
             return clean[-100:]
     except (OSError, json.JSONDecodeError, TypeError, ValueError):
@@ -454,7 +456,7 @@ def load_long_term_memory() -> list[str]:
 
 
 def save_long_term_memory(fact: str) -> bool:
-    fact = str(fact).strip()[:500]
+    fact = str(fact or "").strip()[:500]
     if not fact:
         return False
     with _JSON_WRITE_LOCK:
@@ -1876,8 +1878,9 @@ def _try_single_reflex(raw: str, is_chained_step: bool = False) -> str | None:
     m_rem = re.match(r"^(?:remember\s+(?:that\s+)?|yaad\s+rakhna\s+(?:ki\s+)?|note\s+kar\s+lo\s+)(.+)$", cleaned_raw, re.I)
     if m_rem:
         fact = m_rem.group(1).strip()
-        save_long_term_memory(fact)
-        return f"Got it, I'll remember that {fact}."
+        if save_long_term_memory(fact):
+            return f"Got it, I'll remember that {fact}."
+        return "I couldn't save that memory right now. Please try again."
 
     if any(p in low for p in ("what do you remember", "show memory", "kya yaad hai", "meri memory")):
         mems = load_long_term_memory()
