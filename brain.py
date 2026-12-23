@@ -2988,6 +2988,16 @@ class JarvisBrainCore:
                 return {"reply": "Critic review failed; normal assistant mode is still available.",
                         "online": is_online(), "error": f"{type(exc).__name__}: {exc}"}
 
+        if text.casefold().startswith("/swarm "):
+            goal = text[7:].strip()
+            if not goal:
+                return {"reply": "Swarm mode ke liye task likhiye: /swarm <task>", "online": is_online()}
+            try:
+                return {"reply": _v2_sanitize_tts(_REASONING_ENGINE.swarm(goal)), "online": is_online()}
+            except Exception as exc:
+                return {"reply": "Swarm mode failed; normal assistant mode is still available.",
+                        "online": is_online(), "error": f"{type(exc).__name__}: {exc}"}
+
         if any(
             phrase in text.casefold()
             for phrase in ("update check", "check update", "jarvis update", "software update", "upgrade karo")
@@ -3092,6 +3102,32 @@ class JarvisReasoningEngine:
             "User request:\n" + goal[:2000] + "\nDraft:\n" + draft[:3500]
         ))
         return review or draft
+ 
+    def swarm(self, goal):
+        # Bounded, sequential workers avoid spawning competing local-model processes.
+        roles = (
+            ("Architect", "Design a correct and maintainable solution; identify dependencies."),
+            ("Security reviewer", "Find safety, privacy, permission, and failure-mode risks."),
+            ("Test engineer", "Produce concrete edge cases and verification steps."),
+        )
+        notes = []
+        for role, brief in roles:
+            prompt = (
+                "You are a JARVIS specialist worker. " + brief
+                + " Analyze only the given task. Be concise and do not claim execution.\n"
+                + "TASK:\n" + goal[:2600]
+            )
+            notes.append(self._reply(_ask_gemma_base(prompt)) or (role + " returned no result."))
+        merged = "\n\n".join(
+            role + ":\n" + note[:1800] for (role, _), note in zip(roles, notes)
+        )
+        final = self._reply(_ask_gemma_base(
+            "You are the JARVIS Swarm synthesizer. Combine these specialist reviews into "
+            "one coherent answer. Resolve contradictions, prioritize correctness, and "
+            "separate recommendations from verified facts.\nTASK:\n" + goal[:2000]
+            + "\nSPECIALIST REVIEWS:\n" + merged[:5200]
+        ))
+        return final or merged or "Swarm could not produce a response."
 
 
 _REASONING_ENGINE = JarvisReasoningEngine()
