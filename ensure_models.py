@@ -97,9 +97,15 @@ def ensure_all_models():
     # Pre-download speech assets so first app launch does not trigger a second download.
     try:
         from faster_whisper import WhisperModel
-        whisper_cache = os.path.join(MODELS_DIR, "whisper-cache")
+        from faster_whisper.utils import download_model
+        whisper_path = os.path.join(MODELS_DIR, "whisper-tiny")
+        whisper_weights = os.path.join(whisper_path, "model.bin")
         print("Preparing Whisper tiny speech model ...", flush=True)
-        WhisperModel("tiny", device="cpu", compute_type="int8", download_root=whisper_cache)
+        if not os.path.isfile(whisper_weights):
+            download_model("tiny", output_dir=whisper_path)
+        if not _valid_file(whisper_weights, 50 * 1024 * 1024):
+            raise RuntimeError("Whisper tiny model download is incomplete.")
+        WhisperModel(whisper_path, device="cpu", compute_type="int8")
         print("Ready: Whisper tiny", flush=True)
     except Exception as exc:
         raise RuntimeError(f"Whisper model setup failed: {exc}") from exc
