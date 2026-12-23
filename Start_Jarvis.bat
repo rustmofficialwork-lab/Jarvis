@@ -12,6 +12,7 @@ if not exist "%PY%" (
     if errorlevel 1 (
         echo Python 3.11 is required for this build.
         echo Install Python 3.11, reopen this terminal, then run Start_Jarvis.bat again.
+        call :speak "JARVIS setup failed because Python 3 point 11 is not installed. Please install it and try again."
         pause
         exit /b 1
     )
@@ -23,6 +24,7 @@ if not exist "%PY%" (
 if errorlevel 1 (
     echo The .venv folder is not using Python 3.11.
     echo Rename or remove .venv, then run this file again.
+    call :speak "JARVIS setup failed because its Python environment is not using Python 3 point 11. Please repair the environment and try again."
     pause
     exit /b 1
 )
@@ -49,5 +51,10 @@ exit /b 0
 :failed
 echo.
 echo JARVIS setup failed. Check the error above, then run Start_Jarvis.bat again.
+call :speak "JARVIS setup could not finish. A required dependency or AI model could not be installed or downloaded. Please check the error message on the screen, check your internet connection, and try again."
 pause
 exit /b 1
+
+:speak
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "try { Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.Speak('%~1'); $s.Dispose() } catch {}"
+exit /b 0
