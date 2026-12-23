@@ -1,8 +1,8 @@
 """Optional bridge from JARVIS to the Freefall Windows computer-use client.
 
-Freefall is installed separately. We launch its native client in a visible
-console so its own consent prompt and safety controls remain in the user's view.
-JARVIS never auto-accepts screen sharing and never enables Drive mode.
+Freefall is installed separately. It is launched in a visible console so its
+sharing notice and stop controls remain available to the user. JARVIS never
+auto-accepts screen sharing or enables Drive mode.
 """
 from __future__ import annotations
 
@@ -32,50 +32,59 @@ _SESSION_SECONDS = "90"
 
 
 def parse_freefall_request(text: str) -> Optional[tuple[str, Optional[str], str]]:
-    """Return (task, target_process, mode) for an explicit Freefall command.
-
-    Guide is read-only; a target app makes its screen scope private.
-    """
-
+    """Return (task, target_process, mode) for an explicit Freefall command."""
     if not isinstance(text, str):
         return None
     value = text.strip()
     if not value:
         return None
 
+    guide_target = re.match(
+        r"^(?:please\\s+)?(?:use\\s+)?freefall\\s+guide\\s+(?:in|on)\\s+(.+?)\\s+(?:to|for)\\s+(.+)$",
+        value, re.IGNORECASE,
+    )
+    if guide_target:
+        target, task = guide_target.group(1).strip(), guide_target.group(2).strip()
+        return (task, target, "guide") if task else None
+
+    guide_task = re.match(
+        r"^(?:please\\s+)?(?:use\\s+)?freefall\\s+guide\\s+(?:to\\s+)?(.+)$",
+        value, re.IGNORECASE,
+    )
+    if guide_task:
+        task = guide_task.group(1).strip()
+        return (task, None, "guide") if task else None
+
     target_match = re.match(
-        r"^(?:please\s+)?(?:use\s+)?freefall\s+(?:in|on)\s+(.+?)\s+(?:to|for)\s+(.+)$",
-        value,
-        re.IGNORECASE,
+        r"^(?:please\\s+)?(?:use\\s+)?freefall\\s+(?:in|on)\\s+(.+?)\\s+(?:to|for)\\s+(.+)$",
+        value, re.IGNORECASE,
     )
     if target_match:
         target, task = target_match.group(1).strip(), target_match.group(2).strip()
-        return (task, target) if task else None
+        return (task, target, "background") if task else None
 
-    task_match = re.match(
-        r"^(?:please\s+)?(?:use\s+)?freefall\s+(?:dry[- ]?run|plan)\s+(.+)$",
-        value,
-        re.IGNORECASE,
+    dry_run_match = re.match(
+        r"^(?:please\\s+)?(?:use\\s+)?freefall\\s+(?:dry[- ]?run|plan)\\s+(.+)$",
+        value, re.IGNORECASE,
     )
-    if task_match:
-        return task_match.group(1).strip(), None
+    if dry_run_match:
+        task = dry_run_match.group(1).strip()
+        return (task, None, "dry-run") if task else None
 
     task_match = re.match(
-        r"^(?:please\s+)?(?:use\s+)?freefall\s+(?:to\s+)?(.+)$",
-        value,
-        re.IGNORECASE,
+        r"^(?:please\\s+)?(?:use\\s+)?freefall\\s+(?:to\\s+)?(.+)$",
+        value, re.IGNORECASE,
     )
     if task_match:
         task = task_match.group(1).strip()
-        if task:
-            return task, None
+        return (task, None, "dry-run") if task else None
     return None
 
 
 def _resolve_target_process(target_app: str) -> str:
-    target = re.sub(r"\s+", " ", str(target_app or "").strip())
+    target = re.sub(r"\\s+", " ", str(target_app or "").strip())
     if not target:
-        raise ValueError("A target application is required for a Background session.")
+        raise ValueError("A target application is required for a private session.")
     alias = _APP_ALIASES.get(target.casefold())
     if alias:
         return alias
@@ -90,7 +99,7 @@ def _resolve_target_process(target_app: str) -> str:
 def run_freefall_task(
     task: str, target_app: Optional[str] = None, mode: str = "dry-run"
 ) -> str:
-    """Start a visible Freefall session; do not claim completion before it reports it."""
+    """Start a visible Freefall session without claiming the task is complete."""
     if not isinstance(task, str) or not task.strip():
         return "Freefall needs a task description."
     task = task.strip()
@@ -103,6 +112,13 @@ def run_freefall_task(
     if mode == "background" and not target_app:
         return "Background mode needs a target app; use 'freefall in Chrome to ...'."
 
+    process_name = None
+    if target_app:
+        try:
+            process_name = _resolve_target_process(target_app)
+        except ValueError as exc:
+            return f"Freefall was not started: {exc}"
+
     executable = shutil.which("freefall-windows") or shutil.which("freefall-windows.exe")
     if not executable:
         return (
@@ -111,21 +127,12 @@ def run_freefall_task(
         )
 
     command = [
-        executable,
-        "--text", task,
-        "--mode", mode,
-        "--seconds", _SESSION_SECONDS,
+        executable, "--text", task, "--mode", mode, "--seconds", _SESSION_SECONDS,
     ]
-    if target_app:
-        try:
-            process_name = _resolve_target_process(target_app)
-        except ValueError as exc:
-            return f"Freefall was not started: {exc}"
+    if process_name:
         command.extend(["--private", process_name])
 
     try:
-        # A visible console is intentional: Freefall asks the user to approve
-        # sharing before sending the first frame. Never pass its --yes option.
         process = subprocess.Popen(
             command,
             shell=False,
@@ -140,7 +147,7 @@ def run_freefall_task(
         "background": "private Background mode (scoped to the selected app)",
         "guide": "read-only Guide mode (explains and points; never acts)",
     }[mode]
-    scope = f" Target app: {target_app}." if target_app else ""
+    scope = f" Target app: {target_app}." if process_name else ""
     return (
         f"Freefall started in a separate console (process {process.pid}) in {mode_label}.{scope} "
         "Review its sharing notice and approve it there before any screen data is sent. "

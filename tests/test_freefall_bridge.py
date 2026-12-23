@@ -27,8 +27,9 @@ class FreefallBridgeTests(unittest.TestCase):
 
     def test_default_launch_is_dry_run_and_keeps_consent(self):
         process = Mock(pid=1234)
-        with patch.object(bridge.shutil, "which", return_value="C:/Freefall/freefall-windows.exe"), \
-             patch.object(bridge.subprocess, "Popen", return_value=process) as popen:
+        with patch.object(bridge.shutil, "which", return_value="C:/Freefall/freefall-windows.exe"), patch.object(
+            bridge.subprocess, "Popen", return_value=process
+        ) as popen:
             reply = bridge.run_freefall_task("inspect the page")
 
         command = popen.call_args.args[0]
@@ -42,9 +43,10 @@ class FreefallBridgeTests(unittest.TestCase):
         )
         self.assertIn("not marked the task complete", reply)
 
-    def test_guide_mode_never_requests_input_mode(self):
-        with patch.object(bridge.shutil, "which", return_value="freefall-windows.exe"), \\
-             patch.object(bridge.subprocess, "Popen", return_value=Mock(pid=6)) as popen:
+    def test_guide_mode_is_read_only_and_can_be_private(self):
+        with patch.object(bridge.shutil, "which", return_value="freefall-windows.exe"), patch.object(
+            bridge.subprocess, "Popen", return_value=Mock(pid=6)
+        ) as popen:
             reply = bridge.run_freefall_task("explain this page", target_app="Chrome", mode="guide")
 
         command = popen.call_args.args[0]
@@ -53,15 +55,17 @@ class FreefallBridgeTests(unittest.TestCase):
         self.assertIn("never acts", reply)
 
     def test_background_requires_a_target_app(self):
-        with patch.object(bridge.shutil, "which", return_value="freefall-windows.exe"), \\
-             patch.object(bridge.subprocess, "Popen") as popen:
+        with patch.object(bridge.shutil, "which", return_value="freefall-windows.exe"), patch.object(
+            bridge.subprocess, "Popen"
+        ) as popen:
             reply = bridge.run_freefall_task("do something", mode="background")
         self.assertIn("needs a target app", reply)
         popen.assert_not_called()
 
     def test_target_app_uses_private_background_mode(self):
-        with patch.object(bridge.shutil, "which", return_value="freefall-windows.exe"), \
-             patch.object(bridge.subprocess, "Popen", return_value=Mock(pid=5)) as popen:
+        with patch.object(bridge.shutil, "which", return_value="freefall-windows.exe"), patch.object(
+            bridge.subprocess, "Popen", return_value=Mock(pid=5)
+        ) as popen:
             bridge.run_freefall_task("type hello", target_app="Chrome")
 
         command = popen.call_args.args[0]
@@ -69,16 +73,18 @@ class FreefallBridgeTests(unittest.TestCase):
         self.assertEqual(command[command.index("--private") + 1], "chrome")
 
     def test_rejects_paths_as_target_apps(self):
-        with patch.object(bridge.shutil, "which", return_value="freefall-windows.exe"), \
-             patch.object(bridge.subprocess, "Popen") as popen:
+        with patch.object(bridge.shutil, "which", return_value="freefall-windows.exe"), patch.object(
+            bridge.subprocess, "Popen"
+        ) as popen:
             reply = bridge.run_freefall_task("type hello", target_app="C:/Windows/notepad.exe")
 
         self.assertIn("paths and command-line arguments are not accepted", reply)
         popen.assert_not_called()
 
     def test_missing_freefall_is_reported_without_launch(self):
-        with patch.object(bridge.shutil, "which", return_value=None), \
-             patch.object(bridge.subprocess, "Popen") as popen:
+        with patch.object(bridge.shutil, "which", return_value=None), patch.object(
+            bridge.subprocess, "Popen"
+        ) as popen:
             reply = bridge.run_freefall_task("inspect the page")
 
         self.assertIn("not installed or is not on PATH", reply)

@@ -1658,8 +1658,8 @@ def _try_freefall_command(raw: str) -> str | None:
     request = parse_freefall_request(raw)
     if request is None:
         return None
-    task, target_app = request
-    return run_freefall_task(task, target_app=target_app)
+    task, target_app, mode = request
+    return run_freefall_task(task, target_app=target_app, mode=mode)
 
 
 def _try_single_reflex(raw: str, is_chained_step: bool = False) -> str | None:
