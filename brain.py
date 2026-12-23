@@ -2173,7 +2173,17 @@ def _action_payload_matches_request(action_type: str, payload: str, user_text: s
         label = normalize(payload.split("|", 1)[1]) if "|" in payload else ""
         return not label or label in ("timer", "reminder") or label in request
 
-    # For text/query/file/element/memory payloads require the actual content
+    # Remember requests can differ by simple grammatical inflection
+    # ("I prefer" vs. model payload "prefers"); require every content word.
+    if action_type == "REMEMBER":
+        request_words = set(request.split())
+        target_words = target.split()
+        return bool(target_words) and all(
+            word in request_words or (word.endswith("s") and word[:-1] in request_words)
+            for word in target_words
+        )
+
+    # For text/query/file/element payloads require the actual content
     # (not merely the action verb) to occur in the user's utterance.
     return target in request
 
