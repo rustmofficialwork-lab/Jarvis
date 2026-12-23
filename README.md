@@ -39,3 +39,10 @@ Voice examples:
 - `Computer automation in Chrome to find the account settings page` — starts a **private Background** session scoped to Chrome.
 
 The external engine opens in a separate visible console. Review its data-sharing notice and approve it there; JARVIS never auto-accepts consent. The Windows client is preview software. Drive mode is not enabled by this integration, and JARVIS does not report a task as complete: check the engine's own console for the result. Existing JARVIS OCR and automation remain available and unchanged.
+
+## Advanced reasoning
+
+- Say **"Jarvis council [your question]"** or enter **`/god [your question]`** in the command input for opt-in multi-perspective analysis.
+- Council uses the provider already configured in JARVIS (Gemini when configured and online, otherwise the managed local Qwen model). It creates architect and practical drafts, synthesizes them, and runs a critic review.
+- Council is analysis-only. It does not run shell commands, click controls, type into apps, or bypass JARVIS's existing action authorization.
+- This is an explicit deep-analysis mode and makes several model calls, so it can be slower than a normal command, especially with the small local model.
