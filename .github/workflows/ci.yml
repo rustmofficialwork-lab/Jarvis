@@ -14,12 +14,12 @@ jobs:
         uses: actions/checkout@v4
         with:
           lfs: false
-      - name: Set up Java 21 for renamed advanced engine
+      - name: Set up Java 21 for both renamed Java engines
         uses: actions/setup-java@v4
         with:
           distribution: microsoft
           java-version: "21"
-      - name: Build complete renamed Java assistant and JAR
+      - name: Build both complete renamed Java assistants and JARs
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
