@@ -1,8 +1,9 @@
 """Optional bridge from JARVIS to the Freefall Windows computer-use client.
 
-Freefall is installed separately. It is launched in a visible console so its
-sharing notice and stop controls remain available to the user. JARVIS never
-auto-accepts screen sharing or enables Drive mode.
+Freefall can be installed as an optional JARVIS setup component or separately.
+It is launched in a visible console so its sharing notice and stop controls
+remain available to the user. JARVIS never auto-accepts screen sharing or
+enables Drive mode.
 """
 from __future__ import annotations
 
