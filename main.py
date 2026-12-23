@@ -34,6 +34,7 @@ from brain import (
     is_online,
     _llm_action_authorized,
     _execute_llm_action_tags,
+    start_background_warmup,
 )
 
 RESOURCE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
@@ -498,7 +499,14 @@ class JarvisOrb(QWidget):
             size = self.cfg.get("whisper_model", "tiny")
             whisper_path = os.path.join(RESOURCE_DIR, "models", f"whisper-{size}")
             whisper_source = whisper_path if os.path.isdir(whisper_path) else size
-            self.whisper_model = WhisperModel(whisper_source, device="cpu", compute_type="int8", cpu_threads=4)
+            whisper_cache = os.path.join(APP_DATA_DIR, "models", "whisper-cache")
+            self.whisper_model = WhisperModel(
+                whisper_source,
+                device="cpu",
+                compute_type="int8",
+                cpu_threads=4,
+                download_root=whisper_cache,
+            )
         except Exception as e:
             self.asr_error = str(e)
             log_err(f"Whisper initialization failed; voice transcription unavailable: {e}")
@@ -903,4 +911,6 @@ if __name__ == "__main__":
     app = QApplication(sys.argv)
     orb = JarvisOrb()
     orb.show()
+    # Warm the local Qwen backend off the UI thread; failures are logged.
+    start_background_warmup()
     sys.exit(app.exec())
