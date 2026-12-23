@@ -90,3 +90,14 @@ def test_screen_inspection_timeout_is_reported_for_each_enabled_stage():
     function_source = source[start:end]
     assert 'if include_ocr:\n            ctx["ocr_error"] = timeout_message' in function_source
     assert 'if include_ui:\n            ctx["ui_error"] = timeout_message' in function_source
+
+def test_screen_inspection_reports_unstructured_and_process_failures_per_stage():
+    source = Path(__file__).resolve().parents[1].joinpath("brain.py").read_text(encoding="utf-8")
+    start = source.index("def inspect_screen_context(")
+    end = source.index("\ndef ", start + 5)
+    function_source = source[start:end]
+    assert "PowerShell screen inspection returned no structured result" in function_source
+    assert "if proc.returncode != 0:" in function_source
+    assert 'if include_ocr and not ctx["ocr_text"] and not ctx["ocr_error"]:' in function_source
+    assert 'if include_ui and not ctx["ui_details"] and not ctx["ui_error"]:' in function_source
+    assert 'if include_ui:\n            ctx["ui_error"] = failure' in function_source
