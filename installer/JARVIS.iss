@@ -39,8 +39,6 @@ Source: "{#SourceRoot}\dist\Freefall-windows-x64.msi"; DestDir: "{tmp}"; Flags: 
 
 [Icons]
 Name: "{group}\JARVIS"; Filename: "{app}\Launch_JARVIS.bat"; WorkingDir: "{app}"
-Name: "{group}\JARVIS Advanced"; Filename: "{app}\Run_Advanced_JARVIS.bat"; WorkingDir: "{app}"
-Name: "{group}\JARVIS Unified Advanced"; Filename: "{app}\Run_Unified_JARVIS.bat"; WorkingDir: "{app}"
 Name: "{group}\Uninstall JARVIS"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\JARVIS"; Filename: "{app}\Launch_JARVIS.bat"; WorkingDir: "{app}"; Tasks: desktopicon
 
