@@ -14,10 +14,12 @@ class LauncherAndUpdaterManifestTests(unittest.TestCase):
     def test_updater_manifest_includes_task_engine(self):
         manifest = json.loads((ROOT / "version.json").read_text(encoding="utf-8"))
         self.assertIn("agent_engine.py", manifest["files"])
+        self.assertIn("desktop_automation_adapter.py", manifest["files"])
 
     def test_release_validation_compiles_task_engine(self):
         release_script = (ROOT / "release.ps1").read_text(encoding="utf-8")
         self.assertIn("py_compile main.py brain.py local_llm.py agent_engine.py", release_script)
+        self.assertIn('"desktop_automation_adapter.py"', release_script)
 
 
 if __name__ == "__main__":
