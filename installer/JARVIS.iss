@@ -34,7 +34,7 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 Name: "installfreefall"; Description: "Install Freefall computer-use module (optional)"; GroupDescription: "Optional components:"; Flags: unchecked
 
 [Files]
-Source: "{#SourceRoot}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: ".git\*;.github\*;tests\*;installer\*;models\*;.venv\*;venv\*;__pycache__\*;*.pyc;.gitignore;release.ps1"
+Source: "{#SourceRoot}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: ".git\*;.github\*;tests\*;installer\*;dist\*;models\*;.venv\*;venv\*;__pycache__\*;*.pyc;.gitignore;release.ps1"
 Source: "{#SourceRoot}\dist\Freefall-windows-x64.msi"; DestDir: "{tmp}"; Flags: ignoreversion; Tasks: installfreefall
 
 [Icons]
