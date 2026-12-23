@@ -1651,6 +1651,8 @@ def _normalize_hinglish_stt(text: str) -> str:
 
 def _try_freefall_command(raw: str) -> str | None:
     """Launch Freefall only when the user explicitly names it."""
+    if not re.match(r"^(?:please\\s+)?(?:use\\s+)?freefall\\b", str(raw or "").strip(), re.IGNORECASE):
+        return None
     from freefall_bridge import parse_freefall_request, run_freefall_task
 
     request = parse_freefall_request(raw)
@@ -1948,6 +1950,11 @@ def try_instant_reflex(user_text: str, online: bool = True) -> dict | None:
     raw = _normalize_hinglish_stt(user_text)
     if not raw:
         return None
+
+    # Keep a Freefall task intact instead of splitting it into JARVIS chain steps.
+    freefall_reply = _try_freefall_command(raw)
+    if freefall_reply is not None:
+        return {"reply": freefall_reply}
 
     if not re.match(r"^(?:type|dictate|likho|write\s+text|remember|yaad\s+rakhna|save\s+workflow|create\s+workflow)\b", raw, re.I):
         parts = _split_reflex_steps(raw)

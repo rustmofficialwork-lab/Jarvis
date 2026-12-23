@@ -45,7 +45,7 @@ def parse_freefall_request(text: str) -> Optional[tuple[str, Optional[str]]]:
         return None
 
     target_match = re.match(
-        r"^(?:please\s+)?(?:use\s+)?freefall\s+(?:in|on)\s+(.+?)\s+(?:to|for)\s+(.+)$",
+        r"^(?:please\\s+)?(?:use\\s+)?freefall\\s+(?:in|on)\\s+(.+?)\\s+(?:to|for)\\s+(.+)$",
         value,
         re.IGNORECASE,
     )
@@ -54,7 +54,7 @@ def parse_freefall_request(text: str) -> Optional[tuple[str, Optional[str]]]:
         return (task, target) if task else None
 
     task_match = re.match(
-        r"^(?:please\s+)?(?:use\s+)?freefall\s+(?:dry[- ]?run|plan)\s+(.+)$",
+        r"^(?:please\\s+)?(?:use\\s+)?freefall\\s+(?:dry[- ]?run|plan)\\s+(.+)$",
         value,
         re.IGNORECASE,
     )
@@ -62,7 +62,7 @@ def parse_freefall_request(text: str) -> Optional[tuple[str, Optional[str]]]:
         return task_match.group(1).strip(), None
 
     task_match = re.match(
-        r"^(?:please\s+)?(?:use\s+)?freefall\s+(?:to\s+)?(.+)$",
+        r"^(?:please\\s+)?(?:use\\s+)?freefall\\s+(?:to\\s+)?(.+)$",
         value,
         re.IGNORECASE,
     )
@@ -74,7 +74,7 @@ def parse_freefall_request(text: str) -> Optional[tuple[str, Optional[str]]]:
 
 
 def _resolve_target_process(target_app: str) -> str:
-    target = re.sub(r"\s+", " ", str(target_app or "").strip())
+    target = re.sub(r"\\s+", " ", str(target_app or "").strip())
     if not target:
         raise ValueError("A target application is required for a Background session.")
     alias = _APP_ALIASES.get(target.casefold())
