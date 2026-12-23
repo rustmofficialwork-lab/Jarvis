@@ -57,3 +57,12 @@ def test_screen_prompt_includes_control_state_and_position():
     assert "left" in function_source
     assert "top" in function_source
 
+
+
+def test_screen_ocr_uses_a_unique_temporary_capture_path():
+    source = Path(__file__).resolve().parents[1].joinpath("brain.py").read_text(encoding="utf-8")
+    start = source.index("def inspect_screen_context(")
+    end = source.index("\ndef ", start + 5)
+    function_source = source[start:end]
+    assert "tempfile.mkstemp(prefix=f\"jarvis_ocr_{os.getpid()}_\"" in function_source
+    assert "os.unlink(tmp_png)" in function_source
