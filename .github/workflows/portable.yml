@@ -54,7 +54,7 @@ jobs:
           if (-not (Test-Path 'models\kokoro-v1.0.onnx')) { throw 'Kokoro ONNX model is missing.' }
           if (-not (Test-Path 'models\voices-v1.0.bin')) { throw 'Kokoro voices file is missing.' }
           if (-not (Test-Path 'models\whisper-tiny\model.bin')) { throw 'Whisper Tiny model is missing.' }
-          if (-not (Test-Path 'models\qwen2.5-1.5b-instruct.gguf')) { throw 'Qwen GGUF model is missing.' }
+          if (-not (Test-Path 'models\qwen2.5-0.5b-instruct.gguf')) { throw 'Qwen2.5 0.5B GGUF model is missing.' }
 
       - name: Build single-file JARVIS executable
         shell: pwsh
