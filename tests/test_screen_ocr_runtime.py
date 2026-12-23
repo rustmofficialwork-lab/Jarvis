@@ -38,7 +38,7 @@ def test_screen_prompt_explains_ocr_and_ui_failures():
 def test_screen_context_collects_accessibility_metadata_without_values():
     source = Path(__file__).resolve().parents[1].joinpath("brain.py").read_text(encoding="utf-8")
     start = source.index("def inspect_screen_context(")
-    end = source.index("\\ndef ", start + 5)
+    end = source.index("\ndef ", start + 5)
     function_source = source[start:end]
     assert "ui_details" in function_source
     assert "AutomationId" in function_source
@@ -50,7 +50,7 @@ def test_screen_context_collects_accessibility_metadata_without_values():
 def test_screen_prompt_includes_control_state_and_position():
     source = Path(__file__).resolve().parents[1].joinpath("brain.py").read_text(encoding="utf-8")
     start = source.index("def _build_system_prompt(")
-    end = source.index("\\ndef ", start + 5)
+    end = source.index("\ndef ", start + 5)
     function_source = source[start:end]
     assert "Accessible Control Details:" in function_source
     assert "enabled" in function_source
