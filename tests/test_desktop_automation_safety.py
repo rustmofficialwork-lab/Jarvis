@@ -60,6 +60,15 @@ class DesktopAutomationSafetyTests(unittest.TestCase):
         self.assertIn("$el.Current.IsEnabled", source_segment)
         self.assertIn("if (-not $el.Current.IsEnabled) { continue };", source_segment)
 
+
+    def test_ui_automation_rejects_equal_score_ambiguous_targets(self):
+        fn = _function("ui_automate_element")
+        source_segment = ast.get_source_segment(SOURCE, fn)
+        self.assertIn("$bestAmbiguous = $false", source_segment)
+        self.assertIn("$sc -eq $bestScore -and $sc -gt 0", source_segment)
+        self.assertIn("Write-Output 'AMBIGUOUS'", source_segment)
+        self.assertIn("nothing was clicked or typed", source_segment)
+
     def test_launcher_fallback_uses_startfile_not_shell(self):
         fn = _function("_launch_executable_safe")
         calls = [
