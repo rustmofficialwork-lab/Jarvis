@@ -6,6 +6,7 @@ auto-accepts screen sharing or enables Drive mode.
 """
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -29,6 +30,16 @@ _APP_ALIASES = {
 _SAFE_PROCESS_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,80}$")
 _MAX_TASK_LENGTH = 1200
 _SESSION_SECONDS = "90"
+
+
+def _find_freefall_executable() -> Optional[str]:
+    """Find Freefall on PATH or at its standard per-machine MSI location."""
+    found = shutil.which("freefall-windows") or shutil.which("freefall-windows.exe")
+    if found:
+        return found
+    program_files = os.environ.get("ProgramW6432") or os.environ.get("ProgramFiles") or r"C:\Program Files"
+    candidate = os.path.join(program_files, "Freefall", "bin", "freefall-windows.exe")
+    return candidate if os.path.isfile(candidate) else None
 
 
 def parse_freefall_request(text: str) -> Optional[tuple[str, Optional[str], str]]:
@@ -119,7 +130,7 @@ def run_freefall_task(
         except ValueError as exc:
             return f"Freefall was not started: {exc}"
 
-    executable = shutil.which("freefall-windows") or shutil.which("freefall-windows.exe")
+    executable = _find_freefall_executable()
     if not executable:
         return (
             "Freefall is not installed or is not on PATH. Install the Windows MSI from "
