@@ -13,7 +13,7 @@ if (-not (Test-Path $pyExe)) {
 }
 
 # Verify Python syntax before publishing.
-& $pyExe -m py_compile main.py brain.py local_llm.py agent_engine.py ensure_models.py updater.py toggle_jarvis.pyw
+& $pyExe -m py_compile main.py brain.py local_llm.py agent_engine.py ensure_models.py updater.py toggle_jarvis.pyw desktop_automation_adapter.py
 if ($LASTEXITCODE -ne 0) { throw "Python syntax validation failed." }
 
 # Auto-increment patch version.
