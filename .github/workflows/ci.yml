@@ -14,6 +14,17 @@ jobs:
         uses: actions/checkout@v4
         with:
           lfs: false
+      - name: Set up Java 21 for renamed advanced engine
+        uses: actions/setup-java@v4
+        with:
+          distribution: microsoft
+          java-version: "21"
+      - name: Compile complete renamed Java assistant
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          & javac --release 21 -encoding UTF-8 -d advanced\build\classes advanced\JarvisBrain.java
+          if ($LASTEXITCODE -ne 0) { throw "JARVIS Advanced Java source did not compile." }
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
