@@ -31,7 +31,9 @@ JARVIS can hand an explicitly requested screen/computer-use task to the upstream
 
 Voice examples:
 
-- `Use Freefall to inspect the current page` — starts a **dry-run** session.
+- `Use Freefall to inspect the current page` — starts a **dry-run** session (plans only; no input is injected).
+- `Freefall guide explain this error` — starts **read-only Guide** mode; it can explain and point, but never click or type.
+- `Freefall guide in Chrome to explain this page` — Guide mode scoped to Chrome.
 - `Freefall in Chrome to find the account settings page` — starts a **private Background** session scoped to Chrome.
 
 Freefall opens in a separate visible console. Review its data-sharing notice and approve it there; JARVIS never auto-accepts consent. The Windows client is preview software. Drive mode is not enabled by this integration, and JARVIS does not report a task as complete: check Freefall's own console for the result. Existing JARVIS OCR and automation remain available and unchanged.

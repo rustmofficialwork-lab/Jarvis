@@ -10,10 +10,12 @@ import freefall_bridge as bridge
 class FreefallBridgeTests(unittest.TestCase):
     def test_parse_freefall_requests(self):
         cases = [
-            ("use Freefall to inspect the current page", ("inspect the current page", None)),
-            ("freefall dry run summarize this screen", ("summarize this screen", None)),
-            ("freefall in Chrome to find the settings page", ("find the settings page", "Chrome")),
-            ("please use freefall on Microsoft Edge for a search", ("a search", "Microsoft Edge")),
+            ("use Freefall to inspect the current page", ("inspect the current page", None, "dry-run")),
+            ("freefall dry run summarize this screen", ("summarize this screen", None, "dry-run")),
+            ("freefall in Chrome to find the settings page", ("find the settings page", "Chrome", "background")),
+            ("please use freefall on Microsoft Edge for a search", ("a search", "Microsoft Edge", "background")),
+            ("freefall guide explain this error", ("explain this error", None, "guide")),
+            ("freefall guide in Chrome to explain this page", ("explain this page", "Chrome", "guide")),
         ]
         for command, expected in cases:
             with self.subTest(command=command):
@@ -39,6 +41,23 @@ class FreefallBridgeTests(unittest.TestCase):
             getattr(subprocess, "CREATE_NEW_CONSOLE", 0x10),
         )
         self.assertIn("not marked the task complete", reply)
+
+    def test_guide_mode_never_requests_input_mode(self):
+        with patch.object(bridge.shutil, "which", return_value="freefall-windows.exe"), \\
+             patch.object(bridge.subprocess, "Popen", return_value=Mock(pid=6)) as popen:
+            reply = bridge.run_freefall_task("explain this page", target_app="Chrome", mode="guide")
+
+        command = popen.call_args.args[0]
+        self.assertEqual(command[command.index("--mode") + 1], "guide")
+        self.assertEqual(command[command.index("--private") + 1], "chrome")
+        self.assertIn("never acts", reply)
+
+    def test_background_requires_a_target_app(self):
+        with patch.object(bridge.shutil, "which", return_value="freefall-windows.exe"), \\
+             patch.object(bridge.subprocess, "Popen") as popen:
+            reply = bridge.run_freefall_task("do something", mode="background")
+        self.assertIn("needs a target app", reply)
+        popen.assert_not_called()
 
     def test_target_app_uses_private_background_mode(self):
         with patch.object(bridge.shutil, "which", return_value="freefall-windows.exe"), \

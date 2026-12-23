@@ -31,13 +31,12 @@ _MAX_TASK_LENGTH = 1200
 _SESSION_SECONDS = "90"
 
 
-def parse_freefall_request(text: str) -> Optional[tuple[str, Optional[str]]]:
-    """Return (task, target_process) only for an explicit Freefall command.
+def parse_freefall_request(text: str) -> Optional[tuple[str, Optional[str], str]]:
+    """Return (task, target_process, mode) for an explicit Freefall command.
 
-    Examples:
-      'use freefall to inspect this page' -> dry-run
-      'freefall in chrome to search for ...' -> private Background session
+    Guide is read-only; a target app makes its screen scope private.
     """
+
     if not isinstance(text, str):
         return None
     value = text.strip()
@@ -88,13 +87,21 @@ def _resolve_target_process(target_app: str) -> str:
     return target
 
 
-def run_freefall_task(task: str, target_app: Optional[str] = None) -> str:
+def run_freefall_task(
+    task: str, target_app: Optional[str] = None, mode: str = "dry-run"
+) -> str:
     """Start a visible Freefall session; do not claim completion before it reports it."""
     if not isinstance(task, str) or not task.strip():
         return "Freefall needs a task description."
     task = task.strip()
     if len(task) > _MAX_TASK_LENGTH:
         return f"Freefall task is too long (maximum {_MAX_TASK_LENGTH} characters)."
+
+    mode = str(mode or "dry-run").strip().lower()
+    if mode not in {"dry-run", "background", "guide"}:
+        return "Freefall mode must be dry-run, background, or guide."
+    if mode == "background" and not target_app:
+        return "Background mode needs a target app; use 'freefall in Chrome to ...'."
 
     executable = shutil.which("freefall-windows") or shutil.which("freefall-windows.exe")
     if not executable:
@@ -106,7 +113,7 @@ def run_freefall_task(task: str, target_app: Optional[str] = None) -> str:
     command = [
         executable,
         "--text", task,
-        "--mode", "background" if target_app else "dry-run",
+        "--mode", mode,
         "--seconds", _SESSION_SECONDS,
     ]
     if target_app:
@@ -128,9 +135,14 @@ def run_freefall_task(task: str, target_app: Optional[str] = None) -> str:
     except (OSError, ValueError) as exc:
         return f"Could not start Freefall ({type(exc).__name__}: {str(exc)[:180]})."
 
-    mode = "private Background mode" if target_app else "dry-run mode"
+    mode_label = {
+        "dry-run": "dry-run mode (plans only; no input is injected)",
+        "background": "private Background mode (scoped to the selected app)",
+        "guide": "read-only Guide mode (explains and points; never acts)",
+    }[mode]
+    scope = f" Target app: {target_app}." if target_app else ""
     return (
-        f"Freefall started in a separate console (process {process.pid}) in {mode}. "
+        f"Freefall started in a separate console (process {process.pid}) in {mode_label}.{scope} "
         "Review its sharing notice and approve it there before any screen data is sent. "
         "JARVIS has not marked the task complete; check the Freefall console for its result."
     )
