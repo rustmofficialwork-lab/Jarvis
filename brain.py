@@ -152,7 +152,7 @@ def clear_chat_history() -> None:
 
 def load_config() -> dict:
     defaults = {
-        "ollama_model": "qwen2.5:1.5b",
+        "ollama_model": local_llm.MODEL_TAG,
         "gemini_api_key": "",
         "kokoro_voice": "am_michael",
         "wake_word_enabled": True,
@@ -173,9 +173,10 @@ def load_config() -> dict:
     if not isinstance(defaults.get("gemini_api_key"), str):
         defaults["gemini_api_key"] = ""
     if not isinstance(defaults.get("ollama_model"), str) or not defaults["ollama_model"].strip():
-        defaults["ollama_model"] = "qwen2.5:1.5b"
+        defaults["ollama_model"] = local_llm.MODEL_TAG
     else:
-        defaults["ollama_model"] = defaults["ollama_model"].strip()[:100]
+        # This build ships one managed local model; migrate older/custom labels.
+        defaults["ollama_model"] = local_llm.MODEL_TAG
     if not isinstance(defaults.get("kokoro_voice"), str) or not defaults["kokoro_voice"].strip():
         defaults["kokoro_voice"] = "am_michael"
     else:
@@ -208,21 +209,9 @@ def ensure_local_model_ready() -> bool:
 
 
 
-def _resolve_best_local_model(preferred: str) -> str:
-    try:
-        r = local_llm.request_get("http://127.0.0.1:11434/api/tags", timeout=0.8)
-        if r.status_code == 200:
-            installed = [m.get("name", "") for m in r.json().get("models", []) if m.get("name")]
-            if installed:
-                if preferred in installed:
-                    return preferred
-                for fast_candidate in ("qwen2.5:1.5b", "qwen3:1.7b", "gemma3:1b", "llama3.2:1b"):
-                    if fast_candidate in installed:
-                        return fast_candidate
-                return installed[0]
-    except Exception:
-        pass
-    return preferred or "qwen2.5:1.5b"
+def _resolve_best_local_model(preferred: str = "") -> str:
+    """Return the bundled model without probing a separate Ollama service."""
+    return local_llm.MODEL_TAG
 
 
 def _background_warmup_worker() -> None:
@@ -2429,7 +2418,7 @@ def stream_gemma_sentences(user_text: str):
         backend_used = "gemini-2.5-flash"
     else:
         if not ensure_local_model_ready():
-            yield "The local Qwen model is missing or incomplete. Run Start_Jarvis.bat to prepare the models."
+            yield "The local Qwen2.5 0.5B model is missing or incomplete. Run Start_Jarvis.bat to prepare the models."
             return
         token_iter = _stream_ollama_tokens(local_model, system_prompt, history_snapshot, clean_user)
 
