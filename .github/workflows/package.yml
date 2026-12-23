@@ -20,14 +20,14 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Validate Python syntax and Freefall bridge tests
+      - name: Validate Python syntax and desktop automation adapter tests
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          python -m py_compile brain.py freefall_bridge.py
+          python -m py_compile brain.py desktop_automation_adapter.py
           if ($LASTEXITCODE -ne 0) { throw "Python syntax validation failed." }
-          python -m unittest discover -s tests -p "test_freefall_bridge.py" -v
-          if ($LASTEXITCODE -ne 0) { throw "Freefall bridge tests failed; installer build stopped." }
+          python -m unittest discover -s tests -p "test_desktop_automation_adapter.py" -v
+          if ($LASTEXITCODE -ne 0) { throw "desktop automation adapter tests failed; installer build stopped." }
       - name: Download and verify optional Freefall Windows MSI
         shell: pwsh
         run: |
