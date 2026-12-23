@@ -111,8 +111,12 @@ def ensure_all_models():
         raise RuntimeError(f"Whisper model setup failed: {exc}") from exc
 
     try:
+        # Recent openWakeWord wheels intentionally omit pretrained ONNX assets.
+        # Download only the requested wake word plus its shared ONNX feature models.
+        from openwakeword.utils import download_models
         from openwakeword.model import Model as OwwModel
         print("Preparing hey_jarvis wake-word model ...", flush=True)
+        download_models(["hey_jarvis"])
         OwwModel(wakeword_models=["hey_jarvis"], inference_framework="onnx")
         print("Ready: hey_jarvis wake-word model", flush=True)
     except Exception as exc:
