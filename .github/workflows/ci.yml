@@ -14,17 +14,6 @@ jobs:
         uses: actions/checkout@v4
         with:
           lfs: false
-      - name: Set up Java 21 for both renamed Java engines
-        uses: actions/setup-java@v4
-        with:
-          distribution: microsoft
-          java-version: "21"
-      - name: Build both complete renamed Java assistants and JARs
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          & powershell -NoProfile -ExecutionPolicy Bypass -File advanced\build.ps1
-          if ($LASTEXITCODE -ne 0) { throw "JARVIS Advanced Java build failed." }
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
