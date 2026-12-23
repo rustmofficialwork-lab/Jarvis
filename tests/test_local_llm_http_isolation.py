@@ -44,7 +44,7 @@ class LocalLLMHttpIsolationTests(unittest.TestCase):
         remote_post = object()
         fake_requests = types.SimpleNamespace(HTTPError=RuntimeError)
         namespace = {
-            "requests": fake_requests,
+            "requests": fake_requests,\n            "MODEL_TAG": "qwen2.5:0.5b",
             "json": json,
             "_orig_get": lambda *a, **k: (calls.append(("get", a, k)) or remote_get),
             "_orig_post": lambda *a, **k: (calls.append(("post", a, k)) or remote_post),
@@ -82,7 +82,7 @@ class LocalLLMHttpIsolationTests(unittest.TestCase):
     def test_local_tags_get_uses_local_adapter(self):
         namespace, calls, _, _ = self._transport()
         response = namespace["request_get"]("http://127.0.0.1:11434/api/tags")
-        self.assertEqual(response.json()["models"][0]["name"], "qwen2.5:1.5b")
+        self.assertEqual(response.json()["models"][0]["name"], "qwen2.5:0.5b")
         self.assertEqual(calls, [])
 
     def test_remote_post_is_forwarded_without_interception(self):
