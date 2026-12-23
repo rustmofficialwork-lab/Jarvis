@@ -1,6 +1,7 @@
 import json
 import os
 import threading
+from urllib.parse import urlsplit
 import requests
 from llama_cpp import Llama
 
@@ -176,8 +177,16 @@ class _LocalOllamaResponse:
 
 
 def _is_local_ollama(url) -> bool:
-    value = str(url or "")
-    return "127.0.0.1:11434" in value or "localhost:11434" in value
+    """Match only the actual local Ollama origin, never URL text or query parameters."""
+    try:
+        parsed = urlsplit(str(url or "").strip())
+        return (
+            parsed.scheme.lower() == "http"
+            and parsed.hostname in {"127.0.0.1", "localhost"}
+            and parsed.port == 11434
+        )
+    except (TypeError, ValueError):
+        return False
 
 
 def request_get(url, *args, **kwargs):
