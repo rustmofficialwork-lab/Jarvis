@@ -112,5 +112,17 @@ class FreefallBridgeTests(unittest.TestCase):
         self.assertIn("OSError", reply)
 
 
+    def test_finds_standard_msi_install_when_path_is_stale(self):
+        with patch.object(bridge.shutil, "which", return_value=None), patch.dict(
+            bridge.os.environ, {"ProgramW6432": "C:/Program Files"}
+        ), patch.object(bridge.os.path, "isfile", return_value=True):
+            executable = bridge._find_freefall_executable()
+
+        self.assertEqual(
+            executable,
+            bridge.os.path.join("C:/Program Files", "Freefall", "bin", "freefall-windows.exe"),
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
