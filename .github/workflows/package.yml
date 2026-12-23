@@ -28,7 +28,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Python syntax validation failed." }
           python -m unittest discover -s tests -p "test_desktop_automation_adapter.py" -v
           if ($LASTEXITCODE -ne 0) { throw "desktop automation adapter tests failed; installer build stopped." }
-      - name: Download and verify optional Freefall Windows MSI
+      - name: Download and verify optional third-party automation engine MSI
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -39,7 +39,7 @@ jobs:
           $expected = "3d8e58fe9de50db96f83176f8855cac56ed002b3a0c885660820832f03c96da9"
           $actual = (Get-FileHash -Path $msi -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($actual -ne $expected) { Remove-Item $msi -Force; throw "Freefall MSI SHA-256 mismatch." }
-          Write-Host "Verified official Freefall v0.3.0 MSI ($actual)."
+          Write-Host "Verified upstream Freefall v0.3.0 MSI ($actual)."
       - name: Install Inno Setup
         shell: pwsh
         run: choco install innosetup --yes --no-progress
