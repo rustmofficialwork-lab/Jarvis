@@ -7,7 +7,7 @@ Windows desktop voice assistant using a local Qwen2.5 0.5B Instruct model, Whisp
 1. Download and run **JARVIS-Setup.exe** from the latest successful GitHub Actions workflow artifact.
 2. Complete the setup wizard. A Start Menu shortcut is created; a desktop shortcut is optional.
 3. Launch JARVIS. The launcher checks for 64-bit Python 3.11 and attempts to install it for the current Windows user with Windows Package Manager (winget) if missing.
-4. On first launch, JARVIS creates its Python environment, installs dependencies, and downloads required model assets. Internet access and several gigabytes of free disk space are required.
+4. On first launch, JARVIS creates its Python environment, installs dependencies, and downloads required model assets. Internet access is required for first-time setup. The Qwen2.5 0.5B model is about 491 MB; speech-recognition and text-to-speech assets require additional disk space.
 
 If automatic Python installation is unavailable, install Python 3.11 from the official Python website and launch JARVIS again.
 
