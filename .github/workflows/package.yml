@@ -28,6 +28,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Python syntax validation failed." }
           python -m unittest discover -s tests -p "test_freefall_bridge.py" -v
           if ($LASTEXITCODE -ne 0) { throw "Freefall bridge tests failed; installer build stopped." }
+      - name: Download and verify optional Freefall Windows MSI
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $uri = "https://github.com/walidboulanouar/freefall/releases/download/v0.3.0/Freefall-windows-x64.msi"
+          $msi = Join-Path $PWD "dist\Freefall-windows-x64.msi"
+          Invoke-WebRequest -Uri $uri -OutFile $msi
+          $expected = "3d8e58fe9de50db96f83176f8855cac56ed002b3a0c885660820832f03c96da9"
+          $actual = (Get-FileHash -Path $msi -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { Remove-Item $msi -Force; throw "Freefall MSI SHA-256 mismatch." }
+          Write-Host "Verified official Freefall v0.3.0 MSI ($actual)."
       - name: Install Inno Setup
         shell: pwsh
         run: choco install innosetup --yes --no-progress
