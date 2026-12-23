@@ -69,3 +69,24 @@ def test_screen_ocr_uses_a_unique_temporary_capture_path():
     function_source = source[start:end]
     assert "tempfile.mkstemp(prefix=f\"jarvis_ocr_{os.getpid()}_\"" in function_source
     assert "os.unlink(tmp_png)" in function_source
+
+
+
+def test_screen_ocr_temp_file_is_only_created_when_ocr_is_enabled():
+    source = Path(__file__).resolve().parents[1].joinpath("brain.py").read_text(encoding="utf-8")
+    start = source.index("def inspect_screen_context(")
+    end = source.index("\ndef ", start + 5)
+    function_source = source[start:end]
+    assert 'tmp_png = ""' in function_source
+    assert "if include_ocr:" in function_source
+    assert 'tempfile.mkstemp(prefix=f"jarvis_ocr_{os.getpid()}_"' in function_source
+    assert 'if tmp_png and os.path.exists(tmp_png):' in function_source
+
+
+def test_screen_inspection_timeout_is_reported_for_each_enabled_stage():
+    source = Path(__file__).resolve().parents[1].joinpath("brain.py").read_text(encoding="utf-8")
+    start = source.index("def inspect_screen_context(")
+    end = source.index("\ndef ", start + 5)
+    function_source = source[start:end]
+    assert 'if include_ocr:\n            ctx["ocr_error"] = timeout_message' in function_source
+    assert 'if include_ui:\n            ctx["ui_error"] = timeout_message' in function_source
