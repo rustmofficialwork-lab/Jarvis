@@ -321,3 +321,8 @@ class VoiceEngine:
             return rec.recognize_google(audio)
         except Exception:
             return ""
+
+# Keep the original public voice module as the import surface for both TTS and
+# real-time microphone control. Audio capture stays isolated to avoid coupling
+# the existing VoiceEngine implementation to optional microphone dependencies.
+from core.realtime_voice import RealtimeVoiceController, VoiceConfig  # noqa: E402
