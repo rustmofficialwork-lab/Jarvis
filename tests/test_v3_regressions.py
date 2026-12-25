@@ -212,7 +212,7 @@ class TestV3Regressions(unittest.TestCase):
                         "transport": "stdio",
                         "command": sys.executable,
                         "args": [],
-                        "allowed_tools": ["read_doc", "execute_shell"],
+                        "allowed_tools": ["read_doc", "execute_shell", "get_file_info"],
                         "agent_permissions": {
                             "brain": ["read_doc"],
                             "default": ["read_doc"]
@@ -223,7 +223,7 @@ class TestV3Regressions(unittest.TestCase):
             bridge = MCPBridge(cfg_path, enabled=True)
             self.assertTrue(bridge._authorized("docs", "read_doc", "brain")[0])
             self.assertFalse(bridge._authorized("docs", "execute_shell", "brain")[0])
-            self.assertFalse(bridge._authorized("docs", "read_doc", "unknown_agent")[0])
+            self.assertFalse(bridge._authorized("docs", "get_file_info", "unknown_agent")[0])
             self.assertFalse(MCPBridge(cfg_path, enabled=False).list_enabled_servers())
 
     def test_mcp_bridge_passes_env_dict(self) -> None:
