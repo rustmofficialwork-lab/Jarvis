@@ -393,6 +393,8 @@ class MCPBridge:
         """Compatibility helper for older stdio servers; new integrations use call_tool()."""
         if not self.enabled:
             return {"ok": False, "error": "MCP is globally disabled."}
+        if arguments is not None and not isinstance(arguments, dict):
+            return {"ok": False, "error": "MCP arguments must be a JSON object."}
         try:
             allowed, reason = self._authorized(server_name, tool_name, "default")
             if not allowed:
