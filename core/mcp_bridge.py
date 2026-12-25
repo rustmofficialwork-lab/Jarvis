@@ -354,10 +354,18 @@ class MCPBridge:
             if not allowed:
                 return {"ok": False, "error": reason}
             cfg = self._server(server_name)
-            if tool_name in set(cfg.get("require_confirmation_tools", []) or []) and not confirmed:
-                return {"ok": False, "confirmation_required": True,
-                        "error": "This tool requires explicit confirmation. Re-run the command with --confirm."}
             args = arguments if isinstance(arguments, dict) else {}
+            from core.safety import classify_command
+            safety = classify_command(qualified_name + " " + json.dumps(args, ensure_ascii=False))
+            if not safety.allowed:
+                return {"ok": False, "error": "Safety policy blocked this MCP call: " + "; ".join(safety.reasons)}
+            needs_confirmation = (
+                tool_name in set(cfg.get("require_confirmation_tools", []) or [])
+                or safety.risk == "confirm"
+            )
+            if needs_confirmation and not confirmed:
+                return {"ok": False, "confirmation_required": True,
+                        "error": "This MCP tool or its arguments require explicit confirmation. Re-run with --confirm after reviewing the arguments."}
             result = self._run(self._call_tool_validated_async(server_name, tool_name, args))
             with self._lock:
                 self._connected[server_name] = "connected" if result.get("ok") else "error"
@@ -384,9 +392,13 @@ class MCPBridge:
             if not allowed:
                 return {"ok": False, "error": reason}
             cfg = self._server(server_name)
-            if tool_name in set(cfg.get("require_confirmation_tools", []) or []):
+            from core.safety import classify_command
+            safety = classify_command(f"{server_name}::{tool_name} " + json.dumps(arguments or {}, ensure_ascii=False))
+            if not safety.allowed:
+                return {"ok": False, "error": "Safety policy blocked this MCP call: " + "; ".join(safety.reasons)}
+            if tool_name in set(cfg.get("require_confirmation_tools", []) or []) or safety.risk == "confirm":
                 return {"ok": False, "confirmation_required": True,
-                        "error": "This tool requires confirmation; use call_tool(..., confirmed=True)."}
+                        "error": "This tool requires confirmation; use the policy-controlled call_tool(..., confirmed=True)."}
             if str(cfg.get("transport", "stdio")).lower() != "stdio":
                 return {"ok": False, "error": "call_stdio_tool only supports stdio transport."}
             command = str(cfg.get("command", "")).strip()
