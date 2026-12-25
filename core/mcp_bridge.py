@@ -26,7 +26,11 @@ _DEFAULTS = {
     "allow_unlisted_tools": False,
     "protocol_mode": "auto",
 }
-_DENIED = {"execute_shell", "delete_database", "format_disk", "raw_sql_drop"}
+_DENIED = {
+    "execute_shell", "run_shell", "shell", "terminal", "execute_command",
+    "run_command", "powershell", "bash", "cmd", "delete_database",
+    "format_disk", "raw_sql_drop",
+}
 
 
 def _expand_env(value: Any) -> Any:
