@@ -92,6 +92,7 @@ class MCPBridge:
         self.enabled = bool(enabled)
         self.confirmation_callback = confirmation_callback
         self._lock = threading.RLock()
+        self._auth_cache: dict[tuple[str, str, str], Any] = {}
         self._last_errors: dict[str, str] = {}
         self._connected: dict[str, str] = {}
         self._load_config()
@@ -238,12 +239,18 @@ class MCPBridge:
         raise ValueError(f"Unsupported MCP transport: {transport}")
 
     def _build_oauth_auth(self, server_name: str, server_url: str, server_cfg: dict, auth_cfg: dict):
-        """Build an MCP OAuth auth handler with explicit persistence semantics.
+        """Build and reuse an MCP OAuth handler with explicit persistence semantics.
 
         ClientCredentialsAuth is SDK-managed and memory-only. BrowserAuth uses the
         SDK's encrypted FileOAuthStore and requires an externally protected key.
         """
         auth_type = str(auth_cfg.get("type", "")).lower()
+        cache_key = (server_name, server_url, auth_type)
+        with self._lock:
+            cached = self._auth_cache.get(cache_key)
+            if cached is not None:
+                return cached
+
         if auth_type == "oauth_client_credentials":
             from mcp.client.oauth import ClientCredentialsAuth
             client_id = os.environ.get(str(auth_cfg.get("client_id_env", "")), "")
@@ -251,12 +258,12 @@ class MCPBridge:
             issuer = str(auth_cfg.get("issuer", "")).strip()
             if not client_id or not client_secret or not issuer:
                 raise ValueError("OAuth requires client ID, client secret and issuer environment/config values.")
-            return ClientCredentialsAuth(
+            auth = ClientCredentialsAuth(
                 server_url, issuer=issuer, client_id=client_id, client_secret=client_secret,
                 scopes=list(auth_cfg.get("scopes") or []),
                 allow_insecure_http=bool(server_cfg.get("allow_insecure_http", False)),
             )
-        if auth_type == "oauth_browser":
+        elif auth_type == "oauth_browser":
             from mcp.client.oauth import BrowserAuth, FileOAuthStore
             key_env = str(auth_cfg.get("encryption_key_env", "MCP_OAUTH_STORE_KEY"))
             encryption_key = os.environ.get(key_env, "")
@@ -275,8 +282,12 @@ class MCPBridge:
             ).hexdigest()[:20]
             store = FileOAuthStore(str(store_dir), encryption_key=encryption_key)
             app_name = str(auth_cfg.get("app_name", "JARVIS")).strip() or "JARVIS"
-            return BrowserAuth(app_name, store=store)
-        raise ValueError(f"Unsupported MCP OAuth type: {auth_type}")
+            auth = BrowserAuth(app_name, store=store)
+        else:
+            raise ValueError(f"Unsupported MCP OAuth type: {auth_type}")
+
+        with self._lock:
+            return self._auth_cache.setdefault(cache_key, auth)
 
     async def _list_tools_async(self, server_name: str) -> list[dict]:
         async with self._client(server_name) as client:
