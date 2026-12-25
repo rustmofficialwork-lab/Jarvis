@@ -411,6 +411,9 @@ class JarvisApp:
             hud_started = self.hud.start()
         if self.config.proactive_enabled and not self.headless:
             self.proactive.start()
+        if self.mcp.enabled:
+            mcp_status = self.mcp.connect_all()
+            _safe_print("[MCP] " + json.dumps(mcp_status, ensure_ascii=False))
         if self.config.device_bridge_enabled:
             if self.device_bridge.start():
                 hint = f" (token file: {self.device_bridge.token_path})" if self.device_bridge.token_path else ""
@@ -450,7 +453,7 @@ class JarvisApp:
                     _safe_print(json.dumps(self.voice_ctrl.get_status(), indent=2))
                     continue
                 if low in {"mcp status", "/mcp"}:
-                    _safe_print(json.dumps({"enabled_servers": self.mcp.list_enabled_servers()}, indent=2))
+                    _safe_print(self.mcp.format_status())
                     continue
                 if low in {"exit", "quit", "bye"}:
                     break
