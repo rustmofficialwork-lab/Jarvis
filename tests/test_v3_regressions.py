@@ -296,16 +296,21 @@ class TestV3Regressions(unittest.TestCase):
             controller.shutdown()
 
     def test_voice_command_queue_drops_stale_work_after_disable(self) -> None:
+        executed: list[str] = []
         controller = RealtimeVoiceController(
-            command_handler=lambda _text: self.fail("stale command must not execute"),
+            command_handler=lambda command: executed.append(command) or "ok",
             config=VoiceConfig(enabled=False),
         )
         try:
-            controller._commands.put_nowait("open settings")
-            controller._enabled.clear()
-            controller._stop.set()
+            controller._enabled.set()
+            controller._stop.clear()
+            def dequeue_then_disable(timeout=0.25):
+                controller._enabled.clear()
+                controller._stop.set()
+                return "open settings"
+            controller._commands.get = dequeue_then_disable
             controller._command_loop()
-            self.assertTrue(controller._commands.empty())
+            self.assertEqual(executed, [])
         finally:
             controller.shutdown()
 
