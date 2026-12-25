@@ -34,6 +34,19 @@ class FloatingHUD:
         self._ready = threading.Event()
         self._running = False
 
+    def update_voice_status(self, state: str, detail: str = "") -> None:
+        """Map detailed microphone states onto the existing floating HUD states."""
+        mapping = {
+            "listening_command": "LISTENING",
+            "idle_wake_wait": "LISTENING",
+            "transcribing": "THINKING",
+            "processing": "THINKING",
+            "speaking": "SPEAKING",
+            "interrupted": "LISTENING",
+        }
+        self.voice_status = {"state": state, "detail": detail}
+        self.set_state(mapping.get(state, "IDLE"))
+
     def set_state(self, state: str) -> None:
         norm = state.upper()
         if norm not in STATE_COLORS:
