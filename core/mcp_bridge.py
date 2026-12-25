@@ -10,6 +10,7 @@ import json
 import logging
 import os
 import threading
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
@@ -25,6 +26,7 @@ _DEFAULTS = {
     "validate_arguments": True,
     "allow_unlisted_tools": False,
     "protocol_mode": "auto",
+    "discovery_retries": 1,
 }
 _DENIED = {
     "execute_shell", "run_shell", "shell", "terminal", "execute_command",
@@ -311,13 +313,28 @@ class MCPBridge:
             raise error[0]
         return result[0] if result else None
 
+    def _list_tools_with_retry(self, server_name: str) -> list[dict]:
+        """Retry idempotent tool discovery; never retry tool execution automatically."""
+        attempts = max(1, min(5, int(self.defaults.get("discovery_retries", 1)) + 1))
+        last_error: Optional[BaseException] = None
+        for attempt in range(attempts):
+            try:
+                return self._run(self._list_tools_async(server_name))
+            except Exception as exc:
+                last_error = exc
+                if attempt + 1 < attempts:
+                    time.sleep(min(0.2 * (attempt + 1), 1.0))
+        if last_error is not None:
+            raise last_error
+        return []
+
     def get_agent_tool_schemas(self, agent_name: str = "default") -> list[dict]:
         if not self.enabled:
             return []
         schemas = []
         for server_name in self.list_enabled_servers():
             try:
-                for tool in self._run(self._list_tools_async(server_name)):
+                for tool in self._list_tools_with_retry(server_name):
                     allowed, _ = self._authorized(server_name, tool["name"], agent_name)
                     if not allowed:
                         continue
@@ -369,6 +386,12 @@ class MCPBridge:
                 tool_name in set(cfg.get("require_confirmation_tools", []) or [])
                 or safety.risk == "confirm"
             )
+            if needs_confirmation and not confirmed and self.confirmation_callback is not None:
+                try:
+                    confirmed = bool(self.confirmation_callback(server_name, tool_name, args))
+                except Exception:
+                    log.exception("MCP confirmation callback failed; denying tool execution.")
+                    confirmed = False
             if needs_confirmation and not confirmed:
                 return {"ok": False, "confirmation_required": True,
                         "error": "This MCP tool or its arguments require explicit confirmation. Re-run with --confirm after reviewing the arguments."}
@@ -454,7 +477,7 @@ class MCPBridge:
         """Probe enabled servers and cache connection diagnostics; no long-lived sessions."""
         for server_name in self.list_enabled_servers():
             try:
-                self._run(self._list_tools_async(server_name))
+                self._list_tools_with_retry(server_name)
                 self._connected[server_name] = "connected"
                 self._last_errors.pop(server_name, None)
             except Exception as exc:
