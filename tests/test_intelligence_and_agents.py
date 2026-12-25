@@ -92,6 +92,13 @@ class TestSkillsAndSelfHealing(unittest.TestCase):
             )
             ok_good, name = loader.synthesize_and_promote("math_helper", good_code, good_test)
             self.assertTrue(ok_good, msg=name)
+            original = (tmp / "skills" / f"{name}.py").read_text(encoding="utf-8")
+            overwrite_ok, overwrite_msg = loader.synthesize_and_promote(
+                "math_helper", "def square(n): return -1\\n", good_test
+            )
+            self.assertFalse(overwrite_ok)
+            self.assertIn("not overwritten", overwrite_msg)
+            self.assertEqual((tmp / "skills" / f"{name}.py").read_text(encoding="utf-8"), original)
             exec_res = loader.execute(name, "square", {"n": 5})
             self.assertEqual(exec_res["output"], "25")
 
