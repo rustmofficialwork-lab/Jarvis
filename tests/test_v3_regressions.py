@@ -225,6 +225,9 @@ class TestV3Regressions(unittest.TestCase):
             self.assertTrue(bridge._authorized("docs", "read_doc", "brain")[0])
             self.assertFalse(bridge._authorized("docs", "execute_shell", "brain")[0])
             self.assertFalse(bridge._authorized("docs", "get_file_info", "unknown_agent")[0])
+            bad_args = bridge.call_tool("docs::read_doc", ["not", "an", "object"])
+            self.assertFalse(bad_args["ok"])
+            self.assertIn("JSON object", bad_args["error"])
             self.assertFalse(MCPBridge(cfg_path, enabled=False).list_enabled_servers())
 
     def test_mcp_bridge_passes_env_dict(self) -> None:
