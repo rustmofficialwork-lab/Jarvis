@@ -81,6 +81,24 @@
         "default": ["fetch_summary"]
       }
     },
+    "user_oauth": {
+      "enabled": false,
+      "transport": "streamable_http",
+      "url": "https://mcp.example.com/mcp",
+      "allow_insecure_http": false,
+      "auth": {
+        "type": "oauth_browser",
+        "app_name": "JARVIS",
+        "encryption_key_env": "MCP_OAUTH_STORE_KEY"
+      },
+      "allowed_tools": ["get_status"],
+      "denied_tools": [],
+      "require_confirmation_tools": [],
+      "agent_permissions": {
+        "brain": ["get_status"],
+        "default": ["get_status"]
+      }
+    },
     "legacy_sse_example": {
       "enabled": false,
       "transport": "sse",
