@@ -293,6 +293,13 @@ class TestV3Regressions(unittest.TestCase):
                     {"allow_insecure_http": False},
                     {"type": "oauth_browser", "app_name": "JARVIS"},
                 )
+                auth_again = bridge._build_oauth_auth(
+                    "remote_server",
+                    "https://mcp.example.com/mcp",
+                    {"allow_insecure_http": False},
+                    {"type": "oauth_browser", "app_name": "JARVIS"},
+                )
+                self.assertIs(auth_again, auth)
                 self.assertIsInstance(auth, FakeBrowserAuth)
                 self.assertEqual(created["app_name"], "JARVIS")
                 self.assertEqual(created["key"], key)
