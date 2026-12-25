@@ -6,6 +6,7 @@ All tools are disabled unless explicitly enabled and allow-listed in data/mcp_se
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import os
@@ -198,18 +199,8 @@ class MCPBridge:
                 if not token:
                     raise ValueError("MCP bearer token environment variable is missing.")
                 headers["Authorization"] = f"Bearer {token}"
-            elif auth_type == "oauth_client_credentials":
-                from mcp.client.oauth import ClientCredentialsAuth
-                client_id = os.environ.get(str(auth_cfg.get("client_id_env", "")), "")
-                client_secret = os.environ.get(str(auth_cfg.get("client_secret_env", "")), "")
-                issuer = str(auth_cfg.get("issuer", "")).strip()
-                if not client_id or not client_secret or not issuer:
-                    raise ValueError("OAuth requires client ID, client secret and issuer environment/config values.")
-                auth = ClientCredentialsAuth(
-                    url, issuer=issuer, client_id=client_id, client_secret=client_secret,
-                    scopes=list(auth_cfg.get("scopes") or []),
-                    allow_insecure_http=bool(cfg.get("allow_insecure_http", False)),
-                )
+            elif auth_type in {"oauth_client_credentials", "oauth_browser"}:
+                auth = self._build_oauth_auth(server_name, url, cfg, auth_cfg)
             elif auth_type != "none":
                 raise ValueError(f"Unsupported MCP auth type: {auth_type}")
             http_timeout = httpx2.Timeout(
@@ -245,6 +236,47 @@ class MCPBridge:
                 yield client
             return
         raise ValueError(f"Unsupported MCP transport: {transport}")
+
+    def _build_oauth_auth(self, server_name: str, server_url: str, server_cfg: dict, auth_cfg: dict):
+        """Build an MCP OAuth auth handler with explicit persistence semantics.
+
+        ClientCredentialsAuth is SDK-managed and memory-only. BrowserAuth uses the
+        SDK's encrypted FileOAuthStore and requires an externally protected key.
+        """
+        auth_type = str(auth_cfg.get("type", "")).lower()
+        if auth_type == "oauth_client_credentials":
+            from mcp.client.oauth import ClientCredentialsAuth
+            client_id = os.environ.get(str(auth_cfg.get("client_id_env", "")), "")
+            client_secret = os.environ.get(str(auth_cfg.get("client_secret_env", "")), "")
+            issuer = str(auth_cfg.get("issuer", "")).strip()
+            if not client_id or not client_secret or not issuer:
+                raise ValueError("OAuth requires client ID, client secret and issuer environment/config values.")
+            return ClientCredentialsAuth(
+                server_url, issuer=issuer, client_id=client_id, client_secret=client_secret,
+                scopes=list(auth_cfg.get("scopes") or []),
+                allow_insecure_http=bool(server_cfg.get("allow_insecure_http", False)),
+            )
+        if auth_type == "oauth_browser":
+            from mcp.client.oauth import BrowserAuth, FileOAuthStore
+            key_env = str(auth_cfg.get("encryption_key_env", "MCP_OAUTH_STORE_KEY"))
+            encryption_key = os.environ.get(key_env, "")
+            if len(encryption_key) != 64:
+                raise ValueError(
+                    f"Encrypted OAuth token storage requires {key_env} to contain a 64-character "
+                    "hex key (generate once with secrets.token_hex(32)); it must be kept outside the token-store directory."
+                )
+            try:
+                bytes.fromhex(encryption_key)
+            except ValueError as exc:
+                raise ValueError(f"{key_env} must be a valid 64-character hexadecimal key.") from exc
+            # Hash the server name so config labels cannot escape the private token directory.
+            store_dir = self.config_path.parent / "mcp_oauth_tokens" / hashlib.sha256(
+                server_name.encode("utf-8")
+            ).hexdigest()[:20]
+            store = FileOAuthStore(str(store_dir), encryption_key=encryption_key)
+            app_name = str(auth_cfg.get("app_name", "JARVIS")).strip() or "JARVIS"
+            return BrowserAuth(app_name, store=store)
+        raise ValueError(f"Unsupported MCP OAuth type: {auth_type}")
 
     async def _list_tools_async(self, server_name: str) -> list[dict]:
         async with self._client(server_name) as client:
