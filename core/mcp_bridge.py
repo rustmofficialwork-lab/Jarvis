@@ -247,7 +247,7 @@ class MCPBridge:
                 tools.append({
                     "name": str(tool.name),
                     "description": str(getattr(tool, "description", "") or ""),
-                    "inputSchema": getattr(tool, "inputSchema", {}) or {},
+                    "inputSchema": getattr(tool, "input_schema", {}) or {},
                 })
             return tools
 
@@ -261,8 +261,8 @@ class MCPBridge:
                     for item in (getattr(result, "content", []) or [])
                     if getattr(item, "type", "") == "text"
                 ],
-                "structuredContent": getattr(result, "structuredContent", None),
-                "isError": bool(getattr(result, "isError", False)),
+                "structuredContent": getattr(result, "structured_content", None),
+                "isError": bool(getattr(result, "is_error", False)),
             }
             encoded = json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
             max_bytes = int(self.defaults.get("max_result_bytes", 65536))
