@@ -164,7 +164,7 @@ class MCPBridge:
                 env=env or None,
                 cwd=str(cfg["cwd"]) if cfg.get("cwd") else None,
             )
-            client_obj = Client(params, read_timeout_seconds=timeout)
+            client_obj = Client(params, read_timeout_seconds=timeout, mode=str(self.defaults.get("protocol_mode", "auto")))
             async with client_obj as client:
                 yield client
             return
@@ -211,7 +211,7 @@ class MCPBridge:
             transport_obj = streamable_http_client(url, http_client=http_client)
             async with http_client:
                 async with transport_obj as transport_streams:
-                    async with Client(transport_streams, read_timeout_seconds=timeout) as client:
+                    async with Client(transport_obj, read_timeout_seconds=timeout, mode=str(self.defaults.get("protocol_mode", "auto"))) as client:
                         yield client
             return
         if transport == "sse":
@@ -363,6 +363,22 @@ class MCPBridge:
                 self._connected[server_name] = "error"
                 self._last_errors[server_name] = str(exc)
             return {"ok": False, "error": str(exc)}
+
+    def connect_all(self) -> dict:
+        """Probe enabled servers and cache connection diagnostics; no long-lived sessions."""
+        for server_name in self.list_enabled_servers():
+            try:
+                self._run(self._list_tools_async(server_name))
+                self._connected[server_name] = "connected"
+                self._last_errors.pop(server_name, None)
+            except Exception as exc:
+                self._connected[server_name] = "error"
+                self._last_errors[server_name] = str(exc)
+        return self.get_status()
+
+    def shutdown(self) -> None:
+        """Connections are scoped to each operation and already closed."""
+        return None
 
     def get_status(self) -> dict:
         return {
