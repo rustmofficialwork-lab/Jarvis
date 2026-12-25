@@ -85,7 +85,8 @@ class JarvisApp:
         self.benchmark = SelfBenchmark(self.config.data_dir / "benchmark.json")
         self.llm = LLMRouter(self.config, cache=self.cache)
         self.reflex = ReflexEngine(self.config.data_dir / "learned_reflexes.json")
-        self.brain = Brain(self.config, self.memory, self.reflex)
+        self.mcp = MCPBridge(self.config.mcp_config_path, enabled=self.config.mcp_enabled)
+        self.brain = Brain(self.config, self.memory, self.reflex, mcp_bridge=self.mcp)
         self.skills = SkillsLoader(
             base_dir=self.config.base_dir,
             skills_dir=self.config.skills_dir,
@@ -102,9 +103,8 @@ class JarvisApp:
             llm=self.llm,
             max_attempts=self.config.max_heal_attempts,
         )
-        self.swarm = MultiAgentSwarm(self.llm, self.skills)
+        self.swarm = MultiAgentSwarm(self.llm, self.skills, mcp_bridge=self.mcp)
         self.builder = AutonomousBuilder(self.config.workspace_dir, self.llm)
-        self.mcp = MCPBridge(self.config.data_dir / "mcp_servers.json")
         self.voice = VoiceEngine(self.config)
         self.bg_worker = BackgroundWorker(
             max_workers=3,
@@ -180,6 +180,7 @@ class JarvisApp:
             "snapshots": self.time_machine.list_snapshots(10),
             "background_jobs": self.bg_worker.list_jobs(10),
             "mcp_enabled": self.mcp.list_enabled_servers(),
+            "mcp": self.mcp.get_status(),
             "voice": self.voice_ctrl.get_status() if hasattr(self, "voice_ctrl") else {"enabled": False},
         }
 
@@ -381,6 +382,7 @@ class JarvisApp:
         self.hud.stop()
         self.dashboard.stop()
         self.device_bridge.stop()
+        self.mcp.shutdown()
         self.bg_worker.shutdown()
 
 
