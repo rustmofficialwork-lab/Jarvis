@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import json
+import queue
 import sys
 import tempfile
 import unittest
@@ -307,7 +308,9 @@ class TestV3Regressions(unittest.TestCase):
         try:
             controller._enabled.set()
             controller._stop.clear()
-            def dequeue_then_disable(timeout=0.25):
+            def dequeue_then_disable(block=True, timeout=None):
+                if not block:
+                    raise queue.Empty
                 controller._enabled.clear()
                 controller._stop.set()
                 return "open settings"
