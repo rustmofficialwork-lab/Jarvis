@@ -97,8 +97,8 @@ class RealtimeVoiceController:
         self._vosk = None
         self._wake = None
         self._backend = "none"
+        self._models_loaded = False
         self._online_recognizer = sr.Recognizer() if sr is not None else None
-        self._load_models()
         if self.cfg.enabled:
             self.enable_listening()
 
@@ -117,6 +117,9 @@ class RealtimeVoiceController:
                 "online_stt_allowed": self.cfg.allow_online_stt}
 
     def _load_models(self) -> None:
+        if self._models_loaded:
+            return
+        self._models_loaded = True
         pref = self.cfg.stt_provider.lower()
         if pref in {"auto", "faster_whisper"} and WhisperModel is not None:
             try:
@@ -147,8 +150,16 @@ class RealtimeVoiceController:
         if sd is None or np is None:
             self._status("unavailable", "Install sounddevice and numpy to enable microphone input.")
             return False
+        if self._enabled.is_set():
+            return True
+        self._status("initializing", "Loading speech models after explicit microphone opt-in.")
+        try:
+            self._load_models()
+        except Exception as exc:
+            self._status("unavailable", f"Speech model initialization failed: {exc}")
+            return False
         if self._backend == "none":
-            self._status("unavailable", "No offline STT model is available. Install a model before enabling voice.")
+            self._status("unavailable", "No permitted STT backend is available. Install an offline model or explicitly enable online STT.")
             return False
         with self._lock:
             if self._enabled.is_set():
