@@ -123,6 +123,10 @@ class SkillsLoader:
         draft_test = self.drafts_dir / f"test_{safe_name}.py"
         final_path = self.skills_dir / f"{safe_name}.py"
 
+        # Skill synthesis creates new modules; never silently replace a working skill.
+        if final_path.exists():
+            return False, f"Skill already exists and was not overwritten: {safe_name}"
+
         ok, reasons = check_self_edit_allowed(final_path, skill_code, self.base_dir)
         if not ok:
             audit_log(self.logs_dir, "skill_synthesis_blocked", {"skill": safe_name, "reasons": reasons})
