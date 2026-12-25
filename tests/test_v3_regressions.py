@@ -30,6 +30,7 @@ from core.supervisor import _extract_missing_module
 from core.time_machine import TimeMachine
 from core.voice import VoiceEngine
 from core.realtime_voice import RealtimeVoiceController, VoiceConfig
+from core.voice import RealtimeVoiceController as PublicRealtimeVoiceController
 from main import JarvisApp
 from skills import files_skill, web_skill
 
@@ -331,6 +332,9 @@ class TestV3Regressions(unittest.TestCase):
             self.assertIn("Previous attempt failed:", seen_errors[1])
             self.assertIn("SyntaxError", seen_errors[1])
             self.assertIn("a + b", target.read_text(encoding="utf-8"))
+
+    def test_realtime_voice_is_exposed_from_core_voice(self) -> None:
+        self.assertIs(PublicRealtimeVoiceController, RealtimeVoiceController)
 
     def test_realtime_voice_does_not_load_models_before_opt_in(self) -> None:
         controller = RealtimeVoiceController(
