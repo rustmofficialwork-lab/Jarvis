@@ -5,6 +5,7 @@ import json
 import queue
 import sys
 import tempfile
+import types
 import unittest
 import urllib.error
 import urllib.request
@@ -253,6 +254,79 @@ class TestV3Regressions(unittest.TestCase):
             self.assertFalse(bad_args["ok"])
             self.assertIn("JSON object", bad_args["error"])
             self.assertFalse(MCPBridge(cfg_path, enabled=False).list_enabled_servers())
+
+    def test_mcp_browser_oauth_uses_encrypted_persistent_store(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            bridge = MCPBridge(root / "data" / "mcp_servers.json", enabled=True)
+            created = {}
+
+            class FakeFileOAuthStore:
+                def __init__(self, path, encryption_key=None):
+                    created["path"] = Path(path)
+                    created["key"] = encryption_key
+
+            class FakeBrowserAuth:
+                def __init__(self, app_name, store=None):
+                    created["app_name"] = app_name
+                    created["store"] = store
+
+            mcp_module = types.ModuleType("mcp")
+            mcp_module.__path__ = []
+            client_module = types.ModuleType("mcp.client")
+            client_module.__path__ = []
+            oauth_module = types.ModuleType("mcp.client.oauth")
+            oauth_module.FileOAuthStore = FakeFileOAuthStore
+            oauth_module.BrowserAuth = FakeBrowserAuth
+            modules = {
+                "mcp": mcp_module,
+                "mcp.client": client_module,
+                "mcp.client.oauth": oauth_module,
+            }
+            key = "a" * 64
+            with mock.patch.dict(sys.modules, modules), mock.patch.dict(
+                "os.environ", {"MCP_OAUTH_STORE_KEY": key}
+            ):
+                auth = bridge._build_oauth_auth(
+                    "remote_server",
+                    "https://mcp.example.com/mcp",
+                    {"allow_insecure_http": False},
+                    {"type": "oauth_browser", "app_name": "JARVIS"},
+                )
+                self.assertIsInstance(auth, FakeBrowserAuth)
+                self.assertEqual(created["app_name"], "JARVIS")
+                self.assertEqual(created["key"], key)
+                self.assertTrue(
+                    created["path"].is_relative_to(root / "data" / "mcp_oauth_tokens")
+                )
+                with mock.patch.dict("os.environ", {"MCP_OAUTH_STORE_KEY": "not-a-key"}):
+                    with self.assertRaisesRegex(ValueError, "64-character"):
+                        bridge._build_oauth_auth(
+                            "remote_server", "https://mcp.example.com/mcp", {},
+                            {"type": "oauth_browser"},
+                        )
+
+    def test_voice_doctor_reports_readiness_without_opening_microphone(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            controller = RealtimeVoiceController(
+                command_handler=lambda _text: "ok",
+                config=VoiceConfig(
+                    enabled=False,
+                    vosk_hi_path=str(root / "missing-hi-model"),
+                    vosk_en_path=str(root / "missing-en-model"),
+                ),
+            )
+            try:
+                report = controller.get_diagnostics()
+                self.assertFalse(report["enabled"])
+                self.assertFalse(report["microphone_open"])
+                self.assertFalse(report["models_loaded"])
+                self.assertFalse(report["model_directories"]["vosk_hindi"]["exists"])
+                self.assertFalse(report["model_directories"]["vosk_english"]["exists"])
+                self.assertIn("sounddevice", report["dependencies"])
+            finally:
+                controller.shutdown()
 
     def test_mcp_supervisor_routes_qualified_tools_and_status(self) -> None:
         class FakeBridge:
