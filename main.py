@@ -449,7 +449,8 @@ class JarvisApp:
         try:
             # Windowless launch (e.g. Windows pythonw.exe via Launch_JARVIS.bat / toggle_jarvis.vbs)
             if not _has_interactive_stdin():
-                if not hud_started and not self.config.device_bridge_enabled:
+                voice_active = bool(self.voice_ctrl.get_status().get("enabled"))
+                if not hud_started and not self.config.device_bridge_enabled and not voice_active:
                     return 0
                 while self._running:
                     time.sleep(0.25)
