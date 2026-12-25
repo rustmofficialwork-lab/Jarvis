@@ -24,4 +24,5 @@ playwright>=1.45.0
 
 # Optional MCP SDK v2 (Python 3.11+; core JARVIS remains usable without this extra).
 mcp>=2.4.1; python_version >= "3.11"
+httpx2
 jsonschema>=4.26.0
