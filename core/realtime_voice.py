@@ -116,6 +116,33 @@ class RealtimeVoiceController:
                 "detail": self._detail, "stt_backend": self._backend,
                 "online_stt_allowed": self.cfg.allow_online_stt}
 
+    def get_diagnostics(self) -> dict:
+        """Report voice prerequisites without opening the microphone or downloading models."""
+        model_paths = {
+            "vosk_hindi": str(Path(self.cfg.vosk_hi_path)),
+            "vosk_english": str(Path(self.cfg.vosk_en_path)),
+        }
+        return {
+            **self.get_status(),
+            "dependencies": {
+                "numpy": np is not None,
+                "sounddevice": sd is not None,
+                "faster_whisper": WhisperModel is not None,
+                "vosk": VoskModel is not None,
+                "openwakeword": OpenWakeWordModel is not None,
+                "speech_recognition": sr is not None,
+            },
+            "model_directories": {
+                name: {"path": path, "exists": Path(path).is_dir()}
+                for name, path in model_paths.items()
+            },
+            "whisper_model": self.cfg.whisper_model,
+            "models_loaded": self._models_loaded,
+            "wake_word_engine_loaded": self._wake is not None,
+            "microphone_open": self._stream is not None,
+            "note": "Diagnostics do not request microphone access or download model files.",
+        }
+
     def _load_models(self) -> None:
         if self._models_loaded:
             return
