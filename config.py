@@ -157,6 +157,17 @@ class JarvisConfig:
     wake_word: str = "jarvis"
     tts_voice: str = "en-IN-NeerjaNeural"
     stt_engine: str = "auto"
+    voice_auto_start: bool = False
+    voice_wake_word: str = "hey jarvis"
+    voice_language_mode: str = "hinglish"
+    voice_stt_provider: str = "auto"
+    voice_allow_online_stt: bool = False
+    voice_online_locale: str = "en-IN"
+    voice_whisper_model: str = "small"
+    voice_vosk_hi_path: str = "models/vosk-model-small-hi-0.22"
+    voice_vosk_en_path: str = "models/vosk-model-small-en-in-0.4"
+    voice_barge_in_enabled: bool = True
+    voice_dedup_window_sec: float = 4.0
     biometrics_enabled: bool = False
     sensitive_pin: str = ""
 
@@ -227,6 +238,17 @@ class JarvisConfig:
             wake_word=os.environ.get("JARVIS_WAKE_WORD", "jarvis").strip().lower(),
             tts_voice=os.environ.get("JARVIS_TTS_VOICE", "en-IN-NeerjaNeural").strip(),
             stt_engine=os.environ.get("JARVIS_STT_ENGINE", "auto").strip().lower(),
+            voice_auto_start=_parse_bool(os.environ.get("VOICE_AUTO_START"), False),
+            voice_wake_word=os.environ.get("VOICE_WAKE_WORD", "hey jarvis").strip(),
+            voice_language_mode=os.environ.get("VOICE_LANGUAGE_MODE", "hinglish").strip().lower(),
+            voice_stt_provider=os.environ.get("VOICE_STT_PROVIDER", "auto").strip().lower(),
+            voice_allow_online_stt=_parse_bool(os.environ.get("VOICE_ALLOW_ONLINE_STT"), False),
+            voice_online_locale=os.environ.get("VOICE_ONLINE_LOCALE", "en-IN").strip(),
+            voice_whisper_model=os.environ.get("VOICE_WHISPER_MODEL", "small").strip(),
+            voice_vosk_hi_path=os.environ.get("VOICE_VOSK_HI_PATH", "models/vosk-model-small-hi-0.22").strip(),
+            voice_vosk_en_path=os.environ.get("VOICE_VOSK_EN_PATH", "models/vosk-model-small-en-in-0.4").strip(),
+            voice_barge_in_enabled=_parse_bool(os.environ.get("VOICE_BARGE_IN_ENABLED"), True),
+            voice_dedup_window_sec=max(0.5, float(os.environ.get("VOICE_DEDUP_WINDOW_SEC", "4.0"))),
             biometrics_enabled=_parse_bool(os.environ.get("JARVIS_BIOMETRICS_ENABLED"), False),
             sensitive_pin=os.environ.get("JARVIS_SENSITIVE_PIN", "").strip(),
             tone_mode=os.environ.get("JARVIS_TONE_MODE", "auto").strip().lower(),
