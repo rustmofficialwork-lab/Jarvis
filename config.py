@@ -139,6 +139,8 @@ class JarvisConfig:
     snapshots_dir: Path = field(default_factory=lambda: BASE_DIR / "snapshots")
     skills_dir: Path = field(default_factory=lambda: BASE_DIR / "skills")
     drafts_dir: Path = field(default_factory=lambda: BASE_DIR / "skills" / "drafts")
+    mcp_enabled: bool = False
+    mcp_config_path: Path = field(default_factory=lambda: BASE_DIR / "data" / "mcp_servers.json")
 
     # Providers
     provider_order: List[str] = field(
@@ -229,6 +231,8 @@ class JarvisConfig:
             snapshots_dir=root / "snapshots",
             skills_dir=root / "skills",
             drafts_dir=root / "skills" / "drafts",
+            mcp_enabled=_parse_bool(os.environ.get("MCP_ENABLED"), False),
+            mcp_config_path=Path(os.environ.get("MCP_CONFIG_PATH", str(root / "data" / "mcp_servers.json"))),
             provider_order=order,
             gemini_api_key=gemini_key.strip(),
             gemini_fast_model=os.environ.get("GEMINI_FAST_MODEL", "gemini-4-hydrogen").strip(),
