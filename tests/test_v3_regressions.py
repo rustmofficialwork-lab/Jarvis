@@ -237,6 +237,17 @@ class TestV3Regressions(unittest.TestCase):
             confirmation = prompting_bridge.call_tool("docs::read_doc", {"path": "notes.txt"}, agent_name="brain")
             self.assertTrue(confirmation["confirmation_required"])
             self.assertEqual(callback_calls, [("docs", "read_doc", {"path": "notes.txt"})])
+            retry_bridge = MCPBridge(cfg_path, enabled=True)
+            attempts = []
+            def flaky_discovery(coro):
+                coro.close()
+                attempts.append(1)
+                if len(attempts) == 1:
+                    raise RuntimeError("temporary discovery failure")
+                return []
+            retry_bridge._run = flaky_discovery
+            self.assertEqual(retry_bridge._list_tools_with_retry("docs"), [])
+            self.assertEqual(len(attempts), 2)
             bad_args = bridge.call_tool("docs::read_doc", ["not", "an", "object"])
             self.assertFalse(bad_args["ok"])
             self.assertIn("JSON object", bad_args["error"])
