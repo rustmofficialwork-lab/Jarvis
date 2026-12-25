@@ -152,6 +152,10 @@ class RealtimeVoiceController:
             return False
         if self._enabled.is_set():
             return True
+        for old_thread in (self._audio_thread, self._command_thread):
+            if old_thread and old_thread.is_alive():
+                self._status("unavailable", "Previous voice worker is still shutting down; try voice on again shortly.")
+                return False
         self._status("initializing", "Loading speech models after explicit microphone opt-in.")
         try:
             self._load_models()
@@ -177,10 +181,12 @@ class RealtimeVoiceController:
         self._enabled.clear()
         self._stop.set()
         self._close_stream()
-        for thread in (self._audio_thread, self._command_thread):
+        old_audio, old_command = self._audio_thread, self._command_thread
+        for thread in (old_audio, old_command):
             if thread and thread.is_alive() and thread is not threading.current_thread():
                 thread.join(timeout=2.0)
-        self._audio_thread = self._command_thread = None
+        self._audio_thread = old_audio if old_audio and old_audio.is_alive() else None
+        self._command_thread = old_command if old_command and old_command.is_alive() else None
         self._drain(self._frames)
         self._drain(self._commands)
         self._status("disabled", "Microphone released. Keyboard input remains active.")
@@ -307,6 +313,8 @@ class RealtimeVoiceController:
                     except Exception as exc:
                         log.warning("Transcription failed: %s", exc)
                         transcript = ""
+                    if not self._enabled.is_set() or self._stop.is_set():
+                        break
                     self._accept_transcript(transcript, last_wake)
 
         self._close_stream()
