@@ -21,6 +21,26 @@ Core JARVIS runs on pure Python stdlib fallbacks so first launch never breaks on
 pip install -r requirements-optional.txt
 ```
 
+## MCP Tools (Optional)
+
+MCP is disabled by default. The official MCP Python SDK v2 requires Python 3.11 or newer; JARVIS's core CLI can still run without the optional MCP package.
+
+1. Install optional dependencies: `pip install -r requirements-optional.txt`.
+2. Copy `data/mcp_servers.example.json` to `data/mcp_servers.json` if bootstrap has not created it.
+3. Set `MCP_ENABLED=true` in your local `.env` and set the top-level `"enabled"` field in `data/mcp_servers.json` to `true`.
+4. Enable only the server you intend to use. Add its exact tool names to `allowed_tools`; use `agent_permissions` to restrict the Brain and Operator agents. Servers and tools remain disabled unless explicitly enabled and allow-listed.
+5. Keep API tokens in environment variables referenced by `token_env`; do not put secrets in the JSON file or commit local `.env` / `data/mcp_servers.json`.
+
+Supported transports: stdio and Streamable HTTP through MCP SDK v2, plus legacy SSE for compatible servers. HTTP endpoints must use HTTPS; plain HTTP is accepted only for loopback addresses. Authentication supports bearer tokens from environment variables and OAuth client credentials on Streamable HTTP.
+
+Commands:
+- `mcp status` — connection and error status.
+- `mcp tools` — tools allowed for the Brain agent.
+- `/mcp call server::tool {"key":"value"}` — explicitly call an allow-listed tool.
+- Add `--confirm` only after reviewing arguments for a tool listed in `require_confirmation_tools`.
+
+When enabled, the Brain can select an allow-listed MCP tool for a request. Tool arguments are schema-validated before execution. Tools listed in `require_confirmation_tools` are never auto-run by the Brain; they require an explicit CLI confirmation command.
+
 ## API Keys (Optional)
 
 Edit `.env` (auto-created from `.env.example` on first run):
@@ -37,7 +57,7 @@ Edit `.env` (auto-created from `.env.example` on first run):
 4. **Immutable Safety & Self-Healing** (`core/safety.py`, `core/supervisor.py`, `core/self_healing.py`, `core/time_machine.py`): AST safety validation, protected immutable core files, 5-step sandbox auto-fix loop, circuit-breaker supervisor, and one-command Time-Machine rollback.
 5. **Multi-Agent Swarm, Vision & Automation** (`core/agents.py`, `core/vision.py`, `core/desktop_automation.py`, `core/background_worker.py`, `core/proactive.py`, `core/device_bridge.py`): Planner/Coder/Operator/Verifier swarm, screen vision, hybrid OS/Playwright automation, thread-pool worker, proactive health alerts, and token-authenticated phone/LAN bridge.
 6. **Autonomous Builder** (`core/builder.py`): Turns ideas into multi-file websites, playable HTML5 games, or Python tools inside `workspace/` (with LLM generation + offline starter templates + safety/syntax verification).
-7. **MCP Bridge & Live Status Dashboard** (`core/mcp_bridge.py`, `core/dashboard.py`): Stdio JSON-RPC 2.0 MCP connector (`data/mcp_servers.json`) and zero-dependency localhost dashboard (`http://127.0.0.1:8765`) with CSRF-protected rollback controls.
+7. **MCP Bridge & Live Status Dashboard** (`core/mcp_bridge.py`, `core/dashboard.py`): Policy-controlled MCP SDK client for stdio, Streamable HTTP and legacy SSE (`data/mcp_servers.json`) and zero-dependency localhost dashboard (`http://127.0.0.1:8765`) with CSRF-protected rollback controls.
 8. **GitHub-Ready Zero-Touch Setup** (`Start_JARVIS.bat`, `start.sh`, `bootstrap.py`, `updater.py`, `.gitignore`): Safe `.gitignore` excluding secrets/data/models, auto-config bootstrap, and optional release checker (`JARVIS_GITHUB_REPO`).
 
 ## Run Automated Tests
