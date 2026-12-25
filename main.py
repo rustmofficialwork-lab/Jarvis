@@ -47,8 +47,7 @@ from core.self_healing import SelfHealingEngine  # noqa: E402
 from core.supervisor import MCPToolSupervisor  # noqa: E402
 from core.skills_loader import SkillsLoader  # noqa: E402
 from core.time_machine import TimeMachine  # noqa: E402
-from core.voice import VoiceEngine  # noqa: E402
-from core.realtime_voice import RealtimeVoiceController, VoiceConfig  # noqa: E402
+from core.voice import RealtimeVoiceController, VoiceConfig, VoiceEngine  # noqa: E402
 from updater import check_for_update  # noqa: E402
 
 
