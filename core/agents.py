@@ -78,11 +78,24 @@ class CoderAgent:
 
 
 class OperatorAgent:
-    def __init__(self, skills: SkillsLoader, llm: LLMRouter):
+    def __init__(self, skills: SkillsLoader, llm: LLMRouter, mcp_bridge=None):
         self.skills = skills
         self.llm = llm
+        self.mcp_bridge = mcp_bridge
+
+    def list_mcp_tools(self) -> list[dict]:
+        if self.mcp_bridge is None or not getattr(self.mcp_bridge, "enabled", False):
+            return []
+        return self.mcp_bridge.get_agent_tool_schemas(agent_name="operator")
+
+    def invoke_mcp_tool(self, qualified_name: str, arguments: Optional[dict] = None) -> dict:
+        if self.mcp_bridge is None:
+            return {"ok": False, "error": "MCP unavailable (offline mode).", "offline": True}
+        return self.mcp_bridge.call_tool(qualified_name, arguments, agent_name="operator")
 
     def execute(self, step: AgentStep, context: Optional[Dict[str, object]] = None) -> Dict[str, object]:
+        if step.skill.startswith("mcp::"):
+            return self.invoke_mcp_tool(step.skill[len("mcp::"):], step.params)
         if step.skill and step.action:
             return self.skills.execute(step.skill, step.action, step.params, context=context)
         resp = self.llm.generate(step.description, system="You are OperatorAgent. Complete this step concisely.", tier="fast")
@@ -104,10 +117,10 @@ class VerifierAgent:
 
 
 class MultiAgentSwarm:
-    def __init__(self, llm: LLMRouter, skills: SkillsLoader):
+    def __init__(self, llm: LLMRouter, skills: SkillsLoader, mcp_bridge=None):
         self.planner = PlannerAgent(llm)
         self.coder = CoderAgent(llm)
-        self.operator = OperatorAgent(skills, llm)
+        self.operator = OperatorAgent(skills, llm, mcp_bridge=mcp_bridge)
         self.verifier = VerifierAgent()
         self.skills = skills
 
@@ -118,6 +131,7 @@ class MultiAgentSwarm:
         context: Optional[Dict[str, object]] = None,
     ) -> Dict[str, object]:
         available = [str(s["name"]) for s in self.skills.list_skills()]
+        available.extend(f"mcp::{t['qualified_name']}" for t in self.operator.list_mcp_tools())
         steps = self.planner.plan(goal, available)
         trace: List[Dict[str, object]] = []
         all_ok = True
