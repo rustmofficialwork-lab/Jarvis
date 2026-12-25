@@ -216,6 +216,32 @@ class JarvisApp:
             audit_log(self.config.logs_dir, "command_blocked", {"command": text, "reasons": verdict.reasons})
             return f"Safety block: {'; '.join(verdict.reasons)}"
 
+        if low in {"mcp status", "/mcp", "/mcp status"}:
+            return self.mcp.format_status()
+        if low in {"mcp tools", "/mcp tools"}:
+            tools = self.brain.register_mcp_tools(agent_name="brain")
+            return json.dumps(tools, ensure_ascii=False, indent=2) if tools else "No authorized MCP tools are available. Check MCP_ENABLED and server allow-lists."
+        mcp_match = re.match(
+            r"^/?mcp\\s+call\\s+([A-Za-z0-9_.-]+::[A-Za-z0-9_.-]+)(?:\\s+(\\{.*\\}))?(?:\\s+(--confirm))?$",
+            text, flags=re.IGNORECASE | re.DOTALL,
+        )
+        if mcp_match:
+            qualified = mcp_match.group(1)
+            try:
+                args = json.loads(mcp_match.group(2) or "{}")
+                if not isinstance(args, dict):
+                    raise ValueError("Arguments must be a JSON object.")
+            except (json.JSONDecodeError, ValueError) as exc:
+                return f"Invalid MCP arguments: {exc}"
+            result = self.brain.invoke_mcp_tool(
+                qualified, args, confirmed=bool(mcp_match.group(3))
+            )
+            audit_log(self.config.logs_dir, "mcp_tool_call", {
+                "tool": qualified, "ok": bool(result.get("ok")),
+                "confirmation_required": bool(result.get("confirmation_required")),
+            })
+            return json.dumps(result, ensure_ascii=False, indent=2)
+
         self.hud.set_state("THINKING")
         start = time.perf_counter()
         decision = self.brain.route(text)
