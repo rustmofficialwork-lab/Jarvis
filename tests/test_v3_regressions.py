@@ -343,6 +343,17 @@ class TestV3Regressions(unittest.TestCase):
         finally:
             controller.shutdown()
 
+    def test_windowless_voice_autostart_keeps_runtime_alive(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            app = JarvisApp(base_dir=Path(td), headless=True)
+            app.voice_ctrl.get_status = lambda: {"enabled": True}
+            def stop_loop(_seconds):
+                app._running = False
+            with mock.patch.object(sys, "stdin", None), mock.patch.object(sys, "stdout", None), mock.patch(
+                "main.time.sleep", side_effect=stop_loop
+            ):
+                self.assertEqual(app.run_interactive(), 0)
+
     def test_voice_command_queue_drops_stale_work_after_disable(self) -> None:
         executed: list[str] = []
         controller = RealtimeVoiceController(
