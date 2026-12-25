@@ -353,6 +353,9 @@ class RealtimeVoiceController:
                 command = self._commands.get(timeout=0.25)
             except queue.Empty:
                 continue
+            # Discard queued work if listening was disabled after dequeue.
+            if not self._enabled.is_set() or self._stop.is_set():
+                continue
             self._status("processing", "Executing recognized command.")
             try:
                 reply = self.command_handler(command)
