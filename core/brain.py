@@ -33,6 +33,11 @@ class Brain:
             return []
         return bridge.get_agent_tool_schemas(agent_name=agent_name)
 
+    def get_mcp_status(self) -> dict:
+        if self.mcp_bridge is None:
+            return {"enabled": False, "servers": {}, "offline": True}
+        return self.mcp_bridge.get_status()
+
     def invoke_mcp_tool(self, qualified_name: str, arguments: dict | None = None,
                         agent_name: str = "brain", confirmed: bool = False) -> dict:
         if self.mcp_bridge is None:
