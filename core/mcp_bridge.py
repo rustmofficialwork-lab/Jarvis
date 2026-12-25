@@ -379,6 +379,9 @@ class MCPBridge:
             if not allowed:
                 return {"ok": False, "error": reason}
             cfg = self._server(server_name)
+            if tool_name in set(cfg.get("require_confirmation_tools", []) or []):
+                return {"ok": False, "confirmation_required": True,
+                        "error": "This tool requires confirmation; use call_tool(..., confirmed=True)."}
             if str(cfg.get("transport", "stdio")).lower() != "stdio":
                 return {"ok": False, "error": "call_stdio_tool only supports stdio transport."}
             command = str(cfg.get("command", "")).strip()
@@ -401,7 +404,7 @@ class MCPBridge:
             import subprocess
             proc = subprocess.run(
                 [command, *args],
-                input=json.dumps(init_req) + "\\n" + json.dumps(tool_req) + "\\n",
+                input=json.dumps(init_req) + "\n" + json.dumps(tool_req) + "\n",
                 capture_output=True, text=True, timeout=max(1, int(timeout)),
                 env=proc_env, check=False,
             )
