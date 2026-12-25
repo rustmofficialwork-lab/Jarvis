@@ -16,6 +16,7 @@ import argparse
 import json
 import re
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Dict, Optional
@@ -43,6 +44,7 @@ from core.rag import LocalRAG  # noqa: E402
 from core.reflex import ReflexEngine  # noqa: E402
 from core.safety import audit_log, classify_command  # noqa: E402
 from core.self_healing import SelfHealingEngine  # noqa: E402
+from core.supervisor import MCPToolSupervisor  # noqa: E402
 from core.skills_loader import SkillsLoader  # noqa: E402
 from core.time_machine import TimeMachine  # noqa: E402
 from core.voice import VoiceEngine  # noqa: E402
@@ -86,7 +88,12 @@ class JarvisApp:
         self.benchmark = SelfBenchmark(self.config.data_dir / "benchmark.json")
         self.llm = LLMRouter(self.config, cache=self.cache)
         self.reflex = ReflexEngine(self.config.data_dir / "learned_reflexes.json")
-        self.mcp = MCPBridge(self.config.mcp_config_path, enabled=self.config.mcp_enabled)
+        self.mcp = MCPBridge(
+            self.config.mcp_config_path,
+            enabled=self.config.mcp_enabled,
+            confirmation_callback=self._confirm_mcp_tool,
+        )
+        self.mcp_supervisor = MCPToolSupervisor(self.mcp)
         self.brain = Brain(self.config, self.memory, self.reflex, mcp_bridge=self.mcp)
         self.skills = SkillsLoader(
             base_dir=self.config.base_dir,
@@ -156,6 +163,20 @@ class JarvisApp:
         )
         self._running = False
 
+    def _confirm_mcp_tool(self, server_name: str, tool_name: str, arguments: dict) -> bool:
+        """Ask for an explicit main-thread confirmation; background/voice calls fail closed."""
+        if threading.current_thread() is not threading.main_thread() or not _has_interactive_stdin():
+            return False
+        _safe_print(
+            f"[MCP CONFIRM] {server_name}::{tool_name}\n"
+            + json.dumps(arguments, ensure_ascii=False, indent=2)
+        )
+        try:
+            answer = input("Type YES to execute this MCP tool: ").strip()
+        except (EOFError, KeyboardInterrupt, RuntimeError, OSError):
+            return False
+        return answer == "YES"
+
     def _skill_context(self) -> Dict[str, object]:
         return {
             "config": self.config,
@@ -182,6 +203,7 @@ class JarvisApp:
             "background_jobs": self.bg_worker.list_jobs(10),
             "mcp_enabled": self.mcp.list_enabled_servers(),
             "mcp": self.mcp.get_status(),
+            "mcp_supervisor": self.mcp_supervisor.get_mcp_status(),
             "voice": self.voice_ctrl.get_status() if hasattr(self, "voice_ctrl") else {"enabled": False},
         }
 
@@ -218,9 +240,9 @@ class JarvisApp:
             return f"Safety block: {'; '.join(verdict.reasons)}"
 
         if low in {"mcp status", "/mcp", "/mcp status"}:
-            return self.mcp.format_status()
+            return json.dumps(self.mcp_supervisor.get_mcp_status(), ensure_ascii=False, indent=2)
         if low in {"mcp tools", "/mcp tools"}:
-            tools = self.brain.register_mcp_tools(agent_name="brain")
+            tools = self.mcp_supervisor.list_mcp_tools(agent_name="brain")
             return json.dumps(tools, ensure_ascii=False, indent=2) if tools else "No authorized MCP tools are available. Check MCP_ENABLED and server allow-lists."
         mcp_match = re.match(
             r"^/?mcp\s+call\s+([A-Za-z0-9_.-]+::[A-Za-z0-9_.-]+)(?:\s+(\{.*\}))?(?:\s+(--confirm))?$",
@@ -234,8 +256,8 @@ class JarvisApp:
                     raise ValueError("Arguments must be a JSON object.")
             except (json.JSONDecodeError, ValueError) as exc:
                 return f"Invalid MCP arguments: {exc}"
-            result = self.brain.invoke_mcp_tool(
-                qualified, args, confirmed=bool(mcp_match.group(3))
+            result = self.mcp_supervisor.invoke_mcp_tool(
+                qualified, args, agent_name="brain", confirmed=bool(mcp_match.group(3))
             )
             audit_log(self.config.logs_dir, "mcp_tool_call", {
                 "tool": qualified, "ok": bool(result.get("ok")),
@@ -453,7 +475,7 @@ class JarvisApp:
                     _safe_print(json.dumps(self.voice_ctrl.get_status(), indent=2))
                     continue
                 if low in {"mcp status", "/mcp"}:
-                    _safe_print(self.mcp.format_status())
+                    _safe_print(json.dumps(self.mcp_supervisor.get_mcp_status(), ensure_ascii=False, indent=2))
                     continue
                 if low in {"exit", "quit", "bye"}:
                     break
