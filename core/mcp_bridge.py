@@ -210,9 +210,8 @@ class MCPBridge:
             http_client = httpx2.AsyncClient(headers=headers, timeout=http_timeout, auth=auth)
             transport_obj = streamable_http_client(url, http_client=http_client)
             async with http_client:
-                async with transport_obj as transport_streams:
-                    async with Client(transport_obj, read_timeout_seconds=timeout, mode=str(self.defaults.get("protocol_mode", "auto"))) as client:
-                        yield client
+                async with Client(transport_obj, read_timeout_seconds=timeout, mode=str(self.defaults.get("protocol_mode", "auto"))) as client:
+                    yield client
             return
         if transport == "sse":
             url = str(cfg.get("url", "")).strip()
@@ -230,9 +229,8 @@ class MCPBridge:
                     raise ValueError("MCP bearer token environment variable is missing.")
                 headers["Authorization"] = f"Bearer {token}"
             transport_obj = sse_client(url, headers=headers)
-            async with transport_obj as transport_streams:
-                async with Client(transport_streams, read_timeout_seconds=timeout, mode="legacy") as client:
-                    yield client
+            async with Client(transport_obj, read_timeout_seconds=timeout, mode="legacy") as client:
+                yield client
             return
         raise ValueError(f"Unsupported MCP transport: {transport}")
 
