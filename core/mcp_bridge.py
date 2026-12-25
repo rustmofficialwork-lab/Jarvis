@@ -352,6 +352,8 @@ class MCPBridge:
             return {"ok": False, "error": "MCP is globally disabled."}
         if "::" not in qualified_name:
             return {"ok": False, "error": "Tool name must be server::tool."}
+        if arguments is not None and not isinstance(arguments, dict):
+            return {"ok": False, "error": "MCP arguments must be a JSON object."}
         server_name, tool_name = qualified_name.split("::", 1)
         try:
             allowed, reason = self._authorized(server_name, tool_name, agent_name)
