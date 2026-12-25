@@ -9,9 +9,7 @@ import asyncio
 import json
 import logging
 import os
-import re
 import threading
-from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 from urllib.parse import urlparse
@@ -104,7 +102,7 @@ class MCPBridge:
         self.defaults = {**_DEFAULTS, **(defaults if isinstance(defaults, dict) else {})}
         servers = raw.get("servers", {})
         self.configs = servers if isinstance(servers, dict) else {}
-        self.global_denied = _DENIED | set(raw.get("global_denied_tools", []) or [])
+        self.global_denied = _DENIED | {str(v) for v in (raw.get("global_denied_tools", []) or []) if isinstance(v, str)}
 
     def reload(self) -> None:
         self._load_config()
@@ -121,6 +119,8 @@ class MCPBridge:
         return [n for n, c in self.configs.items() if isinstance(c, dict) and c.get("enabled")]
 
     def _authorized(self, server: str, tool: str, agent_name: str = "default") -> tuple[bool, str]:
+        if not self.enabled:
+            return False, "MCP is globally disabled."
         cfg = self._server(server)
         if tool in self.global_denied or tool in set(cfg.get("denied_tools", []) or []):
             return False, "Tool is blocked by JARVIS MCP policy."
@@ -250,27 +250,6 @@ class MCPBridge:
                     "inputSchema": getattr(tool, "input_schema", {}) or {},
                 })
             return tools
-
-    async def _call_tool_async(self, server_name: str, tool_name: str, arguments: dict) -> dict:
-        async with self._client(server_name) as client:
-            result = await client.call_tool(tool_name, arguments)
-            payload = {
-                "content": [
-                    {"type": getattr(item, "type", "text"),
-                     "text": getattr(item, "text", "")}
-                    for item in (getattr(result, "content", []) or [])
-                    if getattr(item, "type", "") == "text"
-                ],
-                "structuredContent": getattr(result, "structured_content", None),
-                "isError": bool(getattr(result, "is_error", False)),
-            }
-            encoded = json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
-            max_bytes = int(self.defaults.get("max_result_bytes", 65536))
-            if len(encoded) > max_bytes:
-                return {"ok": False, "error": f"MCP result exceeded {max_bytes} byte limit."}
-            if payload["isError"]:
-                return {"ok": False, "error": payload}
-            return {"ok": True, "result": payload}
 
     async def _call_tool_validated_async(self, server_name: str, tool_name: str, arguments: dict) -> dict:
         async with self._client(server_name) as client:
