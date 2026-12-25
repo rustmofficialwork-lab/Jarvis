@@ -200,6 +200,32 @@ class TestV3Regressions(unittest.TestCase):
         finally:
             dash.stop()
 
+    def test_mcp_bridge_enforces_global_and_agent_allowlists(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            cfg_path = Path(td) / "mcp_servers.json"
+            cfg_path.write_text(json.dumps({
+                "enabled": True,
+                "global_denied_tools": ["execute_shell"],
+                "servers": {
+                    "docs": {
+                        "enabled": True,
+                        "transport": "stdio",
+                        "command": sys.executable,
+                        "args": [],
+                        "allowed_tools": ["read_doc", "execute_shell"],
+                        "agent_permissions": {
+                            "brain": ["read_doc"],
+                            "default": ["read_doc"]
+                        }
+                    }
+                }
+            }), encoding="utf-8")
+            bridge = MCPBridge(cfg_path, enabled=True)
+            self.assertTrue(bridge._authorized("docs", "read_doc", "brain")[0])
+            self.assertFalse(bridge._authorized("docs", "execute_shell", "brain")[0])
+            self.assertFalse(bridge._authorized("docs", "read_doc", "unknown_agent")[0])
+            self.assertFalse(MCPBridge(cfg_path, enabled=False).list_enabled_servers())
+
     def test_mcp_bridge_passes_env_dict(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -221,7 +247,7 @@ class TestV3Regressions(unittest.TestCase):
                             "enabled": True,
                             "command": sys.executable,
                             "args": [str(srv)],
-                            "env": {"MY_MCP_TEST_ENV": "jarvis-env-ok"},
+                            "env": {"MY_MCP_TEST_ENV": "jarvis-env-ok"},\n                            "allowed_tools": ["ping"],
                         }
                     }
                 }),
