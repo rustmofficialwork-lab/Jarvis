@@ -223,7 +223,7 @@ class JarvisApp:
             tools = self.brain.register_mcp_tools(agent_name="brain")
             return json.dumps(tools, ensure_ascii=False, indent=2) if tools else "No authorized MCP tools are available. Check MCP_ENABLED and server allow-lists."
         mcp_match = re.match(
-            r"^/?mcp\s+call\s+([A-Za-z0-9_.-]+::[A-Za-z0-9_.-]+)(?:\s+(\\{.*\\}))?(?:\s+(--confirm))?$",
+            r"^/?mcp\s+call\s+([A-Za-z0-9_.-]+::[A-Za-z0-9_.-]+)(?:\s+(\{.*\}))?(?:\s+(--confirm))?$",
             text, flags=re.IGNORECASE | re.DOTALL,
         )
         if mcp_match:
