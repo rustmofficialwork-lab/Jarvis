@@ -34,6 +34,15 @@ def _parse_int(val: str | None, default: int) -> int:
         return default
 
 
+def _parse_float(val: str | None, default: float) -> float:
+    if val is None or not val.strip():
+        return default
+    try:
+        return float(val.strip())
+    except ValueError:
+        return default
+
+
 def load_dotenv_file(env_path: Path | None = None, override: bool = False) -> Dict[str, str]:
     """Load simple KEY=VALUE pairs from .env without requiring python-dotenv."""
     path = env_path or (BASE_DIR / ".env")
@@ -248,7 +257,7 @@ class JarvisConfig:
             voice_vosk_hi_path=os.environ.get("VOICE_VOSK_HI_PATH", "models/vosk-model-small-hi-0.22").strip(),
             voice_vosk_en_path=os.environ.get("VOICE_VOSK_EN_PATH", "models/vosk-model-small-en-in-0.4").strip(),
             voice_barge_in_enabled=_parse_bool(os.environ.get("VOICE_BARGE_IN_ENABLED"), True),
-            voice_dedup_window_sec=max(0.5, float(os.environ.get("VOICE_DEDUP_WINDOW_SEC", "4.0"))),
+            voice_dedup_window_sec=max(0.5, _parse_float(os.environ.get("VOICE_DEDUP_WINDOW_SEC"), 4.0)),
             biometrics_enabled=_parse_bool(os.environ.get("JARVIS_BIOMETRICS_ENABLED"), False),
             sensitive_pin=os.environ.get("JARVIS_SENSITIVE_PIN", "").strip(),
             tone_mode=os.environ.get("JARVIS_TONE_MODE", "auto").strip().lower(),
