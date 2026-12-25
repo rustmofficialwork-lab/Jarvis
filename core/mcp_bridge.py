@@ -367,6 +367,61 @@ class MCPBridge:
                 self._last_errors[server_name] = str(exc)
             return {"ok": False, "error": str(exc)}
 
+    def call_stdio_tool(
+        self, server_name: str, tool_name: str,
+        arguments: Optional[Dict[str, object]] = None, timeout: int = 20,
+    ) -> Dict[str, object]:
+        """Compatibility helper for older stdio servers; new integrations use call_tool()."""
+        if not self.enabled:
+            return {"ok": False, "error": "MCP is globally disabled."}
+        try:
+            allowed, reason = self._authorized(server_name, tool_name, "default")
+            if not allowed:
+                return {"ok": False, "error": reason}
+            cfg = self._server(server_name)
+            if str(cfg.get("transport", "stdio")).lower() != "stdio":
+                return {"ok": False, "error": "call_stdio_tool only supports stdio transport."}
+            command = str(cfg.get("command", "")).strip()
+            if not command:
+                return {"ok": False, "error": "Missing MCP server command."}
+            args = [str(v) for v in (cfg.get("args") or [])]
+            raw_env = cfg.get("env", {})
+            proc_env = {**os.environ, **{str(k): str(v) for k, v in raw_env.items()}} if isinstance(raw_env, dict) else None
+            init_req = {
+                "jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": {
+                    "protocolVersion": "2024-11-05", "capabilities": {},
+                    "clientInfo": {"name": "JARVIS-v4", "version": "4.0.2"},
+                },
+            }
+            tool_req = {
+                "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                "params": {"name": tool_name, "arguments": arguments or {}},
+            }
+            import subprocess
+            proc = subprocess.run(
+                [command, *args],
+                input=json.dumps(init_req) + "\\n" + json.dumps(tool_req) + "\\n",
+                capture_output=True, text=True, timeout=max(1, int(timeout)),
+                env=proc_env, check=False,
+            )
+            responses = []
+            for line in proc.stdout.splitlines():
+                try:
+                    item = json.loads(line.strip())
+                    if isinstance(item, dict):
+                        responses.append(item)
+                except json.JSONDecodeError:
+                    continue
+            response = next((item for item in responses if item.get("id") == 2), None)
+            if response and "result" in response:
+                return {"ok": True, "result": response["result"]}
+            if response and "error" in response:
+                return {"ok": False, "error": str(response["error"])}
+            return {"ok": False, "error": proc.stderr.strip() or "No JSON-RPC tool response received."}
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
     def connect_all(self) -> dict:
         """Probe enabled servers and cache connection diagnostics; no long-lived sessions."""
         for server_name in self.list_enabled_servers():
