@@ -1,0 +1,11 @@
+{
+  "servers": {
+    "example_filesystem": {
+      "enabled": false,
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "./workspace"],
+      "env": {},
+      "description": "Optional MCP filesystem server example"
+    }
+  }
+}

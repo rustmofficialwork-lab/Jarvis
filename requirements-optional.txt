@@ -1,0 +1,24 @@
+# Optional AI SDKs (REST stdlib fallback works without these!)
+google-genai>=1.0.0
+groq>=0.9.0
+openai>=1.60.0
+python-dotenv>=1.0.1
+
+# Optional Voice Stack (graceful fallback to text/CLI if missing)
+edge-tts>=6.1.12
+faster-whisper>=1.0.3
+sounddevice>=0.4.7
+numpy>=1.26.0
+pyttsx3>=2.90
+SpeechRecognition>=3.10.4
+
+# Optional Vision, System Telemetry & Automation
+psutil>=5.9.8
+mss>=9.0.1
+Pillow>=10.3.0
+pyautogui>=0.9.54
+pypdf>=4.2.0
+playwright>=1.45.0
+
+# Optional MCP Official SDK (stdlib JSON-RPC stdio client works without it!)
+mcp>=1.0.0

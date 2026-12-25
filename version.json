@@ -1,0 +1,7 @@
+{
+  "name": "JARVIS",
+  "version": "4.0.2",
+  "channel": "stable",
+  "architecture": "self-healing-multi-agent-voice-assistant",
+  "min_python": "3.10"
+}
