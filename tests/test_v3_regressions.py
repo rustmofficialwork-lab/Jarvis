@@ -22,6 +22,7 @@ from core.desktop_automation import open_application
 from core.device_bridge import DeviceBridgeServer
 from core.llm_clients import LLMRouter, _extract_openai_response_text
 from core.mcp_bridge import MCPBridge
+from core.supervisor import MCPToolSupervisor
 from core.reflex import ReflexEngine
 from core.self_healing import SelfHealingEngine
 from core.skills_loader import SkillsLoader
@@ -215,6 +216,7 @@ class TestV3Regressions(unittest.TestCase):
                         "command": sys.executable,
                         "args": [],
                         "allowed_tools": ["read_doc", "execute_shell", "get_file_info"],
+                        "require_confirmation_tools": ["read_doc"],
                         "agent_permissions": {
                             "brain": ["read_doc"],
                             "default": ["read_doc"]
@@ -226,10 +228,41 @@ class TestV3Regressions(unittest.TestCase):
             self.assertTrue(bridge._authorized("docs", "read_doc", "brain")[0])
             self.assertFalse(bridge._authorized("docs", "execute_shell", "brain")[0])
             self.assertFalse(bridge._authorized("docs", "get_file_info", "unknown_agent")[0])
+            callback_calls = []
+            prompting_bridge = MCPBridge(
+                cfg_path,
+                enabled=True,
+                confirmation_callback=lambda server, tool, args: callback_calls.append((server, tool, args)) or False,
+            )
+            confirmation = prompting_bridge.call_tool("docs::read_doc", {"path": "notes.txt"}, agent_name="brain")
+            self.assertTrue(confirmation["confirmation_required"])
+            self.assertEqual(callback_calls, [("docs", "read_doc", {"path": "notes.txt"})])
             bad_args = bridge.call_tool("docs::read_doc", ["not", "an", "object"])
             self.assertFalse(bad_args["ok"])
             self.assertIn("JSON object", bad_args["error"])
             self.assertFalse(MCPBridge(cfg_path, enabled=False).list_enabled_servers())
+
+    def test_mcp_supervisor_routes_qualified_tools_and_status(self) -> None:
+        class FakeBridge:
+            enabled = True
+
+            def get_agent_tool_schemas(self, agent_name="default"):
+                return [{"qualified_name": "docs::read_doc", "agent": agent_name}]
+
+            def call_tool(self, qualified_name, arguments=None, agent_name="default", confirmed=False):
+                return {"ok": True, "qualified_name": qualified_name, "arguments": arguments,
+                        "agent": agent_name, "confirmed": confirmed}
+
+            def get_status(self):
+                return {"enabled": True, "servers": {"docs": {"state": "connected"}}}
+
+        supervisor = MCPToolSupervisor(FakeBridge())
+        self.assertEqual(supervisor.list_mcp_tools("brain")[0]["qualified_name"], "docs::read_doc")
+        result = supervisor.invoke_mcp_tool("docs::read_doc", {"path": "notes.txt"}, "brain", True)
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["qualified_name"], "docs::read_doc")
+        self.assertTrue(result["confirmed"])
+        self.assertEqual(supervisor.get_mcp_status()["servers"]["docs"]["state"], "connected")
 
     def test_mcp_bridge_passes_env_dict(self) -> None:
         with tempfile.TemporaryDirectory() as td:
