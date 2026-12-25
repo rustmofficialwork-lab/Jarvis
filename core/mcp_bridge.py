@@ -92,7 +92,7 @@ class MCPBridge:
         self.enabled = bool(enabled)
         self.confirmation_callback = confirmation_callback
         self._lock = threading.RLock()
-        self._auth_cache: dict[tuple[str, str, str], Any] = {}
+        self._auth_cache: dict[tuple[str, ...], Any] = {}
         self._last_errors: dict[str, str] = {}
         self._connected: dict[str, str] = {}
         self._load_config()
@@ -245,12 +245,8 @@ class MCPBridge:
         SDK's encrypted FileOAuthStore and requires an externally protected key.
         """
         auth_type = str(auth_cfg.get("type", "")).lower()
-        cache_key = (server_name, server_url, auth_type)
-        with self._lock:
-            cached = self._auth_cache.get(cache_key)
-            if cached is not None:
-                return cached
-
+        client_id = client_secret = issuer = encryption_key = ""
+        key_env = ""
         if auth_type == "oauth_client_credentials":
             from mcp.client.oauth import ClientCredentialsAuth
             client_id = os.environ.get(str(auth_cfg.get("client_id_env", "")), "")
@@ -258,11 +254,7 @@ class MCPBridge:
             issuer = str(auth_cfg.get("issuer", "")).strip()
             if not client_id or not client_secret or not issuer:
                 raise ValueError("OAuth requires client ID, client secret and issuer environment/config values.")
-            auth = ClientCredentialsAuth(
-                server_url, issuer=issuer, client_id=client_id, client_secret=client_secret,
-                scopes=list(auth_cfg.get("scopes") or []),
-                allow_insecure_http=bool(server_cfg.get("allow_insecure_http", False)),
-            )
+            fingerprint_source = "\0".join((client_id, client_secret, issuer))
         elif auth_type == "oauth_browser":
             from mcp.client.oauth import BrowserAuth, FileOAuthStore
             key_env = str(auth_cfg.get("encryption_key_env", "MCP_OAUTH_STORE_KEY"))
@@ -276,6 +268,25 @@ class MCPBridge:
                 bytes.fromhex(encryption_key)
             except ValueError as exc:
                 raise ValueError(f"{key_env} must be a valid 64-character hexadecimal key.") from exc
+            fingerprint_source = encryption_key
+        else:
+            raise ValueError(f"Unsupported MCP OAuth type: {auth_type}")
+
+        # Include a one-way credential fingerprint so rotation never reuses stale auth.
+        fingerprint = hashlib.sha256(fingerprint_source.encode("utf-8")).hexdigest()
+        cache_key = (server_name, server_url, auth_type, fingerprint)
+        with self._lock:
+            cached = self._auth_cache.get(cache_key)
+            if cached is not None:
+                return cached
+
+        if auth_type == "oauth_client_credentials":
+            auth = ClientCredentialsAuth(
+                server_url, issuer=issuer, client_id=client_id, client_secret=client_secret,
+                scopes=list(auth_cfg.get("scopes") or []),
+                allow_insecure_http=bool(server_cfg.get("allow_insecure_http", False)),
+            )
+        else:
             # Hash the server name so config labels cannot escape the private token directory.
             store_dir = self.config_path.parent / "mcp_oauth_tokens" / hashlib.sha256(
                 server_name.encode("utf-8")
@@ -283,8 +294,6 @@ class MCPBridge:
             store = FileOAuthStore(str(store_dir), encryption_key=encryption_key)
             app_name = str(auth_cfg.get("app_name", "JARVIS")).strip() or "JARVIS"
             auth = BrowserAuth(app_name, store=store)
-        else:
-            raise ValueError(f"Unsupported MCP OAuth type: {auth_type}")
 
         with self._lock:
             return self._auth_cache.setdefault(cache_key, auth)
