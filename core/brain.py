@@ -20,10 +20,26 @@ class RouteDecision:
 
 
 class Brain:
-    def __init__(self, config: JarvisConfig, memory: MemoryEngine, reflex: ReflexEngine):
+    def __init__(self, config: JarvisConfig, memory: MemoryEngine, reflex: ReflexEngine, mcp_bridge=None):
         self.config = config
         self.memory = memory
         self.reflex = reflex
+        self.mcp_bridge = mcp_bridge
+
+    def register_mcp_tools(self, mcp_bridge=None, agent_name: str = "brain") -> list[dict]:
+        """Return only tools the MCP policy authorizes for this agent."""
+        bridge = mcp_bridge or self.mcp_bridge
+        if bridge is None or not getattr(bridge, "enabled", False):
+            return []
+        return bridge.get_agent_tool_schemas(agent_name=agent_name)
+
+    def invoke_mcp_tool(self, qualified_name: str, arguments: dict | None = None,
+                        agent_name: str = "brain", confirmed: bool = False) -> dict:
+        if self.mcp_bridge is None:
+            return {"ok": False, "error": "MCP is unavailable or disabled."}
+        return self.mcp_bridge.call_tool(
+            qualified_name, arguments, agent_name=agent_name, confirmed=confirmed
+        )
 
     def select_tone(self, text: str) -> str:
         mode = self.config.tone_mode
