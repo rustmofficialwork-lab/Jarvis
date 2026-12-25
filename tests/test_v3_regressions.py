@@ -247,7 +247,8 @@ class TestV3Regressions(unittest.TestCase):
                             "enabled": True,
                             "command": sys.executable,
                             "args": [str(srv)],
-                            "env": {"MY_MCP_TEST_ENV": "jarvis-env-ok"},\n                            "allowed_tools": ["ping"],
+                            "env": {"MY_MCP_TEST_ENV": "jarvis-env-ok"},
+                            "allowed_tools": ["ping"],
                         }
                     }
                 }),
