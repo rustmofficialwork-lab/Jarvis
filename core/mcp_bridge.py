@@ -272,6 +272,39 @@ class MCPBridge:
                 return {"ok": False, "error": payload}
             return {"ok": True, "result": payload}
 
+    async def _call_tool_validated_async(self, server_name: str, tool_name: str, arguments: dict) -> dict:
+        async with self._client(server_name) as client:
+            listing = await client.list_tools()
+            spec = next(
+                (item for item in (getattr(listing, "tools", []) or []) if str(item.name) == tool_name),
+                None,
+            )
+            if spec is None:
+                return {"ok": False, "error": "Tool is not currently advertised by the MCP server."}
+            if self.defaults.get("validate_arguments", True):
+                valid, why = _json_schema_valid(
+                    getattr(spec, "input_schema", {}) or {"type": "object"}, arguments
+                )
+                if not valid:
+                    return {"ok": False, "error": why}
+            result = await client.call_tool(tool_name, arguments)
+            payload = {
+                "content": [
+                    {"type": getattr(item, "type", "text"), "text": getattr(item, "text", "")}
+                    for item in (getattr(result, "content", []) or [])
+                    if getattr(item, "type", "") == "text"
+                ],
+                "structuredContent": getattr(result, "structured_content", None),
+                "isError": bool(getattr(result, "is_error", False)),
+            }
+            encoded = json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
+            max_bytes = int(self.defaults.get("max_result_bytes", 65536))
+            if len(encoded) > max_bytes:
+                return {"ok": False, "error": f"MCP result exceeded {max_bytes} byte limit."}
+            if payload["isError"]:
+                return {"ok": False, "error": payload}
+            return {"ok": True, "result": payload}
+
     def _run(self, coro):
         try:
             asyncio.get_running_loop()
@@ -345,15 +378,7 @@ class MCPBridge:
                 return {"ok": False, "confirmation_required": True,
                         "error": "This tool requires explicit confirmation. Re-run the command with --confirm."}
             args = arguments if isinstance(arguments, dict) else {}
-            tool_specs = self._run(self._list_tools_async(server_name))
-            spec = next((t for t in tool_specs if t["name"] == tool_name), None)
-            if spec is None:
-                return {"ok": False, "error": "Tool is not currently advertised by the MCP server."}
-            if self.defaults.get("validate_arguments", True):
-                valid, why = _json_schema_valid(spec.get("inputSchema") or {"type": "object"}, args)
-                if not valid:
-                    return {"ok": False, "error": why}
-            result = self._run(self._call_tool_async(server_name, tool_name, args))
+            result = self._run(self._call_tool_validated_async(server_name, tool_name, args))
             with self._lock:
                 self._connected[server_name] = "connected" if result.get("ok") else "error"
                 if result.get("ok"):
