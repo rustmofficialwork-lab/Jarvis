@@ -45,6 +45,7 @@ from core.self_healing import SelfHealingEngine  # noqa: E402
 from core.skills_loader import SkillsLoader  # noqa: E402
 from core.time_machine import TimeMachine  # noqa: E402
 from core.voice import VoiceEngine  # noqa: E402
+from core.realtime_voice import RealtimeVoiceController, VoiceConfig  # noqa: E402
 from updater import check_for_update  # noqa: E402
 
 
@@ -130,6 +131,27 @@ class JarvisApp:
             enabled=(self.config.hud_enabled and not self.headless),
             on_open_dashboard=lambda: self.dashboard.start(open_browser=True),
             on_quit=self.shutdown,
+            on_toggle_listen=lambda: getattr(self, "voice_ctrl", None) and self.voice_ctrl.toggle_listening(),
+        )
+        self.voice_ctrl = RealtimeVoiceController(
+            command_handler=self.handle_command,
+            tts_speak=lambda text: self.voice.speak(text, blocking=True),
+            tts_stop=self.voice.stop_speaking,
+            tts_is_speaking=lambda: self.voice.speaking,
+            status_callback=self.hud.update_voice_status,
+            config=VoiceConfig(
+                enabled=self.config.voice_auto_start,
+                wake_word=self.config.voice_wake_word,
+                language_mode=self.config.voice_language_mode,
+                stt_provider=self.config.voice_stt_provider,
+                allow_online_stt=self.config.voice_allow_online_stt,
+                online_locale=self.config.voice_online_locale,
+                whisper_model=self.config.voice_whisper_model,
+                vosk_hi_path=str(self.config.base_dir / self.config.voice_vosk_hi_path),
+                vosk_en_path=str(self.config.base_dir / self.config.voice_vosk_en_path),
+                barge_in_enabled=self.config.voice_barge_in_enabled,
+                dedup_window_sec=self.config.voice_dedup_window_sec,
+            ),
         )
         self._running = False
 
@@ -158,6 +180,7 @@ class JarvisApp:
             "snapshots": self.time_machine.list_snapshots(10),
             "background_jobs": self.bg_worker.list_jobs(10),
             "mcp_enabled": self.mcp.list_enabled_servers(),
+            "voice": self.voice_ctrl.get_status() if hasattr(self, "voice_ctrl") else {"enabled": False},
         }
 
     def handle_command(self, raw_text: str) -> str:
@@ -319,7 +342,21 @@ class JarvisApp:
                     break
                 if not raw:
                     continue
-                if raw.lower() in {"exit", "quit", "bye"}:
+                low = raw.lower()
+                if low in {"voice on", "/voice on"}:
+                    _safe_print("Voice listening enabled." if self.voice_ctrl.enable_listening() else "Voice input unavailable; check optional packages and local STT model.")
+                    continue
+                if low in {"voice off", "/voice off"}:
+                    self.voice_ctrl.disable_listening()
+                    _safe_print("Voice listening disabled.")
+                    continue
+                if low in {"voice status", "/voice status"}:
+                    _safe_print(json.dumps(self.voice_ctrl.get_status(), indent=2))
+                    continue
+                if low in {"mcp status", "/mcp"}:
+                    _safe_print(json.dumps({"enabled_servers": self.mcp.list_enabled_servers()}, indent=2))
+                    continue
+                if low in {"exit", "quit", "bye"}:
                     break
                 if raw.lower() == "dashboard":
                     raw = "open dashboard"
@@ -338,6 +375,8 @@ class JarvisApp:
 
     def shutdown(self) -> None:
         self._running = False
+        if hasattr(self, "voice_ctrl"):
+            self.voice_ctrl.shutdown()
         self.proactive.stop()
         self.hud.stop()
         self.dashboard.stop()
