@@ -53,6 +53,17 @@ class TestReflexBrainLLM(unittest.TestCase):
             self.assertEqual(brain.select_tone("urgent error fix"), "crisp")
             self.assertEqual(brain.select_tone("draft formal email"), "professional")
 
+    def test_brain_exposes_mcp_status(self):
+        class FakeMCP:
+            def get_status(self):
+                return {"enabled": True, "servers": {"docs": {"state": "connected"}}}
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            cfg = JarvisConfig.from_env(tmp, load_env=False)
+            brain = Brain(cfg, MemoryEngine(tmp / "data" / "mem.db"), ReflexEngine(), mcp_bridge=FakeMCP())
+            self.assertEqual(brain.get_mcp_status()["servers"]["docs"]["state"], "connected")
+
     def test_llm_offline_fallback_and_cache(self):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
