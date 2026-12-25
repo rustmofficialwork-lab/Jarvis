@@ -146,7 +146,6 @@ class RealtimeVoiceController:
     def _load_models(self) -> None:
         if self._models_loaded:
             return
-        self._models_loaded = True
         pref = self.cfg.stt_provider.lower()
         if pref in {"auto", "faster_whisper"} and WhisperModel is not None:
             try:
@@ -172,6 +171,8 @@ class RealtimeVoiceController:
                 self._wake = OpenWakeWordModel(wakeword_models=["hey_jarvis"])
             except Exception as exc:
                 log.info("openWakeWord unavailable; transcript wake-word fallback active: %s", exc)
+        # Retry model discovery on a later explicit voice-on if no STT backend loaded.
+        self._models_loaded = self._backend != "none"
 
     def enable_listening(self) -> bool:
         if sd is None or np is None:
