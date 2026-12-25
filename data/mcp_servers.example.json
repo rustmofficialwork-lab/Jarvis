@@ -1,11 +1,102 @@
 {
+  "version": 1,
+  "enabled": false,
+  "defaults": {
+    "connect_timeout_sec": 15.0,
+    "call_timeout_sec": 30.0,
+    "http_read_timeout_sec": 60.0,
+    "max_result_bytes": 65536,
+    "validate_arguments": true,
+    "allow_unlisted_tools": false,
+    "protocol_mode": "auto"
+  },
+  "global_denied_tools": [
+    "execute_shell",
+    "delete_database",
+    "format_disk",
+    "raw_sql_drop"
+  ],
   "servers": {
-    "example_filesystem": {
+    "local_filesystem": {
       "enabled": false,
+      "transport": "stdio",
       "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-filesystem", "./workspace"],
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-filesystem",
+        "./workspace"
+      ],
       "env": {},
-      "description": "Optional MCP filesystem server example"
+      "allowed_tools": [
+        "list_directory",
+        "read_file",
+        "get_file_info"
+      ],
+      "denied_tools": [],
+      "require_confirmation_tools": [],
+      "agent_permissions": {
+        "brain": ["list_directory", "read_file", "get_file_info"],
+        "operator": ["list_directory", "read_file", "get_file_info"],
+        "default": ["list_directory"]
+      }
+    },
+    "remote_tools": {
+      "enabled": false,
+      "transport": "streamable_http",
+      "url": "https://mcp.example.com/mcp",
+      "allow_insecure_http": false,
+      "auth": {
+        "type": "bearer_env",
+        "token_env": "MCP_REMOTE_TOKEN"
+      },
+      "headers": {
+        "X-Client-App": "JARVIS-v4"
+      },
+      "allowed_tools": ["list_items", "get_status"],
+      "denied_tools": [],
+      "require_confirmation_tools": ["create_ticket"],
+      "agent_permissions": {
+        "brain": ["list_items", "get_status"],
+        "operator": ["list_items", "get_status"],
+        "default": ["get_status"]
+      }
+    },
+    "service_oauth": {
+      "enabled": false,
+      "transport": "streamable_http",
+      "url": "https://api.example.com/mcp",
+      "allow_insecure_http": false,
+      "auth": {
+        "type": "oauth_client_credentials",
+        "issuer": "https://auth.example.com",
+        "client_id_env": "MCP_OAUTH_CLIENT_ID",
+        "client_secret_env": "MCP_OAUTH_CLIENT_SECRET",
+        "scopes": ["tools:read"]
+      },
+      "allowed_tools": ["fetch_summary"],
+      "denied_tools": [],
+      "require_confirmation_tools": [],
+      "agent_permissions": {
+        "brain": ["fetch_summary"],
+        "default": ["fetch_summary"]
+      }
+    },
+    "legacy_sse_example": {
+      "enabled": false,
+      "transport": "sse",
+      "url": "https://mcp.example.com/sse",
+      "allow_insecure_http": false,
+      "auth": {
+        "type": "bearer_env",
+        "token_env": "MCP_SSE_TOKEN"
+      },
+      "allowed_tools": ["ping_service"],
+      "denied_tools": [],
+      "require_confirmation_tools": [],
+      "agent_permissions": {
+        "brain": ["ping_service"],
+        "default": ["ping_service"]
+      }
     }
   }
 }
