@@ -37,6 +37,10 @@ try:
     from openwakeword.model import Model as OpenWakeWordModel
 except ImportError:
     OpenWakeWordModel = None
+try:
+    import speech_recognition as sr
+except ImportError:
+    sr = None
 
 
 @dataclass
@@ -93,6 +97,7 @@ class RealtimeVoiceController:
         self._vosk = None
         self._wake = None
         self._backend = "none"
+        self._online_recognizer = sr.Recognizer() if sr is not None else None
         self._load_models()
         if self.cfg.enabled:
             self.enable_listening()
@@ -128,11 +133,11 @@ class RealtimeVoiceController:
                         break
                     except Exception as exc:
                         log.warning("Vosk model unavailable at %s: %s", path, exc)
-        if self.cfg.allow_online_stt and pref == "online":
+        if self.cfg.allow_online_stt and pref == "online" and self._online_recognizer is not None:
             self._backend = "online-google"
         if self.cfg.stt_provider == "auto" and self._backend == "none":
             self._backend = "none"
-        if self.cfg.wake_word and OpenWakeWordModel is not None:
+        if self.cfg.wake_word.lower().strip() in {"hey jarvis", "jarvis"} and OpenWakeWordModel is not None:
             try:
                 self._wake = OpenWakeWordModel(wakeword_models=["hey_jarvis"])
             except Exception as exc:
@@ -223,6 +228,13 @@ class RealtimeVoiceController:
             rec = KaldiRecognizer(self._vosk, self.cfg.sample_rate)
             rec.AcceptWaveform(pcm.tobytes())
             return str(json.loads(rec.FinalResult()).get("text", "")).strip()
+        if self.cfg.allow_online_stt and self._online_recognizer is not None and sr is not None:
+            audio = sr.AudioData(pcm.tobytes(), self.cfg.sample_rate, 2)
+            locale = "hi-IN" if self.cfg.language_mode == "hi" else self.cfg.online_locale
+            try:
+                return str(self._online_recognizer.recognize_google(audio, language=locale)).strip()
+            except sr.UnknownValueError:
+                return ""
         return ""
 
     def _wake_detected(self, pcm) -> bool:
