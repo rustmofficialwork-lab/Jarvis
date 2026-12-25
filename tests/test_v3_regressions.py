@@ -295,6 +295,20 @@ class TestV3Regressions(unittest.TestCase):
         finally:
             controller.shutdown()
 
+    def test_voice_command_queue_drops_stale_work_after_disable(self) -> None:
+        controller = RealtimeVoiceController(
+            command_handler=lambda _text: self.fail("stale command must not execute"),
+            config=VoiceConfig(enabled=False),
+        )
+        try:
+            controller._commands.put_nowait("open settings")
+            controller._enabled.clear()
+            controller._stop.set()
+            controller._command_loop()
+            self.assertTrue(controller._commands.empty())
+        finally:
+            controller.shutdown()
+
     def test_voice_none_stdout_and_no_player_fallback(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             cfg = JarvisConfig.from_env(Path(td))
