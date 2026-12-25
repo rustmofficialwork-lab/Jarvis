@@ -82,6 +82,7 @@ class MCPBridge:
         confirmation_callback: Optional[Callable[[str, str, dict], bool]] = None,
     ) -> None:
         self.config_path = Path(config_path)
+        self._env_enabled = bool(enabled)
         self.enabled = bool(enabled)
         self.confirmation_callback = confirmation_callback
         self._lock = threading.RLock()
@@ -98,6 +99,7 @@ class MCPBridge:
             raw = {}
             self._last_errors["config"] = str(exc)
         self.config = raw
+        self.enabled = self._env_enabled and bool(raw.get("enabled", True))
         defaults = raw.get("defaults", {})
         self.defaults = {**_DEFAULTS, **(defaults if isinstance(defaults, dict) else {})}
         servers = raw.get("servers", {})
@@ -223,11 +225,14 @@ class MCPBridge:
             from mcp.client.sse import sse_client
             headers = {str(k): str(v) for k, v in (cfg.get("headers") or {}).items()}
             auth_cfg = cfg.get("auth", {}) if isinstance(cfg.get("auth"), dict) else {}
-            if auth_cfg.get("type") == "bearer_env":
+            auth_type = str(auth_cfg.get("type", "none")).lower()
+            if auth_type == "bearer_env":
                 token = os.environ.get(str(auth_cfg.get("token_env", "")), "")
                 if not token:
                     raise ValueError("MCP bearer token environment variable is missing.")
                 headers["Authorization"] = f"Bearer {token}"
+            elif auth_type != "none":
+                raise ValueError(f"Auth type '{auth_type}' is not supported for legacy SSE transport.")
             transport_obj = sse_client(url, headers=headers)
             async with Client(transport_obj, read_timeout_seconds=timeout, mode="legacy") as client:
                 yield client
