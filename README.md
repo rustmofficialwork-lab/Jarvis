@@ -31,10 +31,12 @@ MCP is disabled by default. The official MCP Python SDK v2 requires Python 3.11 
 4. Enable only the server you intend to use. Add its exact tool names to `allowed_tools`; use `agent_permissions` to restrict the Brain and Operator agents. Servers and tools remain disabled unless explicitly enabled and allow-listed.
 5. Keep API tokens in environment variables referenced by `token_env`; do not put secrets in the JSON file or commit local `.env` / `data/mcp_servers.json`.
 
-Supported transports: stdio and Streamable HTTP through MCP SDK v2, plus legacy SSE for compatible servers. HTTP endpoints must use HTTPS; plain HTTP is accepted only for loopback addresses. Authentication supports bearer tokens from environment variables and OAuth client credentials on Streamable HTTP.
+Supported transports: stdio and Streamable HTTP through MCP SDK v2, plus legacy SSE for compatible servers. HTTP endpoints must use HTTPS; plain HTTP is accepted only for loopback addresses. Authentication supports bearer tokens from environment variables, OAuth client credentials, and browser-based OAuth on Streamable HTTP. Client-credentials tokens remain in memory as provided by the SDK. For encrypted tokens persisted between runs, configure `auth.type: "oauth_browser"`; set `MCP_OAUTH_STORE_KEY` in the local `.env` to a 64-character hex key generated once with `python -c "import secrets; print(secrets.token_hex(32))"`. Keep this key private and separate from the token-store directory. The SDK's `FileOAuthStore` encrypts browser-OAuth tokens; if the key is missing or invalid, JARVIS refuses to start that OAuth connection.
 
 Commands:
 - `mcp status` — connection and error status.
+- `mcp check` — actively probes enabled MCP servers and reports connection errors.
+- `voice doctor` — checks optional voice dependencies and model-folder readiness without opening the microphone.
 - `mcp tools` — tools allowed for the Brain agent.
 - `/mcp call server::tool {"key":"value"}` — explicitly call an allow-listed tool.
 - Add `--confirm` only after reviewing arguments for a tool listed in `require_confirmation_tools`.
