@@ -238,6 +238,12 @@ class JarvisApp:
             audit_log(self.config.logs_dir, "command_blocked", {"command": text, "reasons": verdict.reasons})
             return f"Safety block: {'; '.join(verdict.reasons)}"
 
+        if low in {"mcp check", "/mcp check"}:
+            if not self.mcp.enabled:
+                return "MCP is disabled. Enable MCP_ENABLED and the selected server in data/mcp_servers.json first."
+            return json.dumps(self.mcp.connect_all(), ensure_ascii=False, indent=2)
+        if low in {"voice doctor", "/voice doctor"}:
+            return json.dumps(self.voice_ctrl.get_diagnostics(), ensure_ascii=False, indent=2)
         if low in {"mcp status", "/mcp", "/mcp status"}:
             return json.dumps(self.mcp_supervisor.get_mcp_status(), ensure_ascii=False, indent=2)
         if low in {"mcp tools", "/mcp tools"}:
