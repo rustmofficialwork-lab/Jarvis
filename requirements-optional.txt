@@ -1,0 +1,31 @@
+# Optional AI SDKs (REST stdlib fallback works without these!)
+google-genai>=1.0.0
+groq>=0.9.0
+python-dotenv>=1.0.1
+
+# Optional Secure Credential Storage (recommended)
+keyring>=24.0.0
+cryptography>=41.0.0
+
+# Optional Voice Stack (graceful fallback to OS-native TTS / text if missing)
+edge-tts>=6.1.12
+faster-whisper>=1.0.3
+sounddevice>=0.4.7
+numpy>=1.26.0
+pyttsx3>=2.90
+SpeechRecognition>=3.10.4
+openwakeword>=0.6.0
+vosk>=0.3.45
+
+# Optional Vision, System Telemetry & Automation
+psutil>=5.9.8
+mss>=9.0.1
+Pillow>=10.3.0
+pyautogui>=0.9.54
+pypdf>=4.2.0
+playwright>=1.45.0
+
+# Optional MCP SDK v2 (Python 3.11+; core JARVIS remains usable without this extra).
+mcp[cli]>=2.4.1; python_version >= "3.11"
+httpx2
+jsonschema>=4.26.0

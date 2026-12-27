@@ -1,0 +1,19 @@
+# Local secrets and runtime configuration
+.env
+.env.*
+!.env.example
+data/mcp_servers.json
+data/mcp_oauth_tokens*
+data/*token*
+logs/
+snapshots/
+sandbox/
+workspace/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+models/

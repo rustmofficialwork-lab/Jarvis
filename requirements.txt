@@ -1,0 +1,3 @@
+# Minimal core requirements (pure stdlib fallbacks exist even if install fails!)
+# Heavy voice/vision/browser packages live in requirements-optional.txt so first
+# launch never breaks on missing C compilers or offline machines.
