@@ -168,6 +168,13 @@ class TestProviderApiSmokeCheck(unittest.TestCase):
         self.assertFalse(ok)
         self.assertEqual(detail, "No model selected")
 
+    def test_legacy_groq_model_override_is_migrated(self):
+        with tempfile.TemporaryDirectory() as td, mock.patch.dict(
+            "os.environ", {"GROQ_FAST_MODEL": "openai/gpt-oss-20b"}
+        ):
+            config = JarvisConfig.from_env(Path(td), load_env=False)
+        self.assertEqual(config.groq_fast_model, "llama-3.1-8b-instant")
+
 
 class TestSkillsAndSelfHealing(unittest.TestCase):
     def test_skill_synthesis_and_safety_block(self):
