@@ -68,7 +68,7 @@ class VoiceConfig:
     barge_in_enabled: bool = True
     dedup_window_sec: float = 4.0
     energy_threshold: float = 0.012
-    silence_frames: int = 16
+    silence_frames: int = 11
     max_utterance_sec: float = 12.0
     wake_threshold: float = 0.55
     follow_up_window_sec: float = 10.0
@@ -493,7 +493,7 @@ class RealtimeVoiceController:
             self._status("processing", "Executing recognized command.")
             cue_timer: Optional[threading.Timer] = None
             if self.tts_speak and self._enabled.is_set():
-                cue_timer = threading.Timer(0.75, lambda: self._speak_cue_async("thinking"))
+                cue_timer = threading.Timer(0.65, lambda: self._speak_cue_async("thinking"))
                 cue_timer.daemon = True
                 cue_timer.start()
             try:

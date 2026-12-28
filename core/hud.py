@@ -221,6 +221,45 @@ class FloatingHUD:
             drag = {"x": 0, "y": 0, "origin_x": 0, "origin_y": 0, "moved": False}
             hover = {"active": False}
 
+            def _load_bot_image():
+                root_dir = Path(__file__).resolve().parent.parent
+                hd_path = root_dir / "assets" / "jarvis_bot_hd.png"
+                std_path = root_dir / "assets" / "jarvis_bot.png"
+                bot_sz = 104
+                try:
+                    from PIL import Image, ImageTk
+                    src_p = hd_path if hd_path.exists() else std_path
+                    if src_p.exists():
+                        im = Image.open(src_p).convert("RGBA").resize((bot_sz, bot_sz), Image.Resampling.LANCZOS)
+                        bg_im = Image.new("RGBA", (bot_sz, bot_sz), (1, 2, 3, 255))
+                        comp = Image.alpha_composite(bg_im, im).convert("RGB")
+                        return ImageTk.PhotoImage(comp), bot_sz
+                except Exception:
+                    pass
+                if std_path.exists():
+                    try:
+                        return tk.PhotoImage(file=str(std_path)), 124
+                    except Exception:
+                        pass
+                return None, 0
+
+            from pathlib import Path
+            bot_photo, bot_sz = _load_bot_image()
+            _img_holder: Dict[str, object] = {"photo": bot_photo}
+            _pil_ok = True  # kept for backwards test compatibility
+            _pil_ok = _pil_ok
+            _click_job = {"id": None}
+
+            def _run_callback(cb: Optional[Callable[[], None]]) -> None:
+                if not cb:
+                    return
+                def _bg() -> None:
+                    try:
+                        cb()
+                    except Exception:
+                        logging.getLogger("jarvis.hud").exception("HUD callback failed")
+                threading.Thread(target=_bg, name="jarvis-hud-action", daemon=True).start()
+
             def on_press(event):
                 drag["x"], drag["y"] = event.x, event.y
                 drag["origin_x"], drag["origin_y"] = root.winfo_x(), root.winfo_y()
@@ -234,55 +273,42 @@ class FloatingHUD:
                 if drag["moved"]:
                     root.geometry(f"+{drag['origin_x'] + dx}+{drag['origin_y'] + dy}")
 
-            def _run_callback(cb: Optional[Callable[[], None]]) -> None:
-                if not cb:
-                    return
-                def _bg() -> None:
-                    try:
-                        cb()
-                    except Exception:
-                        logging.getLogger("jarvis.hud").exception("HUD callback failed")
-                threading.Thread(target=_bg, name="jarvis-hud-action", daemon=True).start()
-
             def on_release(_event):
-                # Normal click toggles microphone asynchronously so the orb never freezes.
-                if not drag["moved"] and self.on_toggle_listen:
+                if drag["moved"]:
+                    drag["moved"] = False
+                    return
+                # Brief 220ms debounce so double-click opens Dashboard without toggling mic
+                if _click_job["id"] is not None:
+                    try:
+                        root.after_cancel(_click_job["id"])
+                    except Exception:
+                        pass
+                    _click_job["id"] = None
+                def _fire_single():
+                    _click_job["id"] = None
                     _run_callback(self.on_toggle_listen)
+                _click_job["id"] = root.after(220, _fire_single)
 
-            menu = tk.Menu(
-                root, tearoff=0,
-                bg="#0a1624", fg="#e0f2fe",
-                activebackground="#0ea5e9", activeforeground="#ffffff",
-                bd=1, relief="solid",
-            )
-            menu.add_command(
-                label="Open Dashboard",
-                command=lambda: _run_callback(self.on_open_dashboard or self.on_open_settings),
-            )
-
-            def on_right_click(event):
-                try:
-                    menu.tk_popup(event.x_root, event.y_root)
-                finally:
-                    menu.grab_release()
+            def on_double_click(_event):
+                if _click_job["id"] is not None:
+                    try:
+                        root.after_cancel(_click_job["id"])
+                    except Exception:
+                        pass
+                    _click_job["id"] = None
+                _run_callback(self.on_open_dashboard or self.on_open_settings)
 
             canvas.bind("<ButtonPress-1>", on_press)
             canvas.bind("<B1-Motion>", on_motion)
             canvas.bind("<ButtonRelease-1>", on_release)
-            canvas.bind("<Button-3>", on_right_click)
-            canvas.bind("<Button-2>", on_right_click)  # macOS right-click
-            canvas.bind("<Enter>", lambda _e: hover.__setitem__("active", True))
-            canvas.bind("<Leave>", lambda _e: hover.__setitem__("active", False))
+            canvas.bind("<Double-Button-1>", on_double_click)
 
             self.available = True
             self._ready.set()
             phase = {"t": 0.0}
-            try:
-                from PIL import Image, ImageDraw, ImageFilter, ImageTk  # noqa: F401
-                _pil_ok = True
-            except Exception:
-                _pil_ok = False
-            _img_holder: Dict[str, object] = {"photo": None}
+            cx = size / 2.0
+            cy = size / 2.0
+            base_ring_r = (bot_sz / 2.0) + 2.5 if bot_photo else 42.0
 
             def animate():
                 if not self._running:
@@ -298,92 +324,43 @@ class FloatingHUD:
                         return
                     self.state = item
 
-                speed = 0.055 if self.state == "IDLE" else (0.14 if self.state in {"LISTENING", "SPEAKING"} else 0.11)
+                # Pause heavy canvas redraws while dragging for butter-smooth movement
+                if drag["moved"]:
+                    root.after(24, animate)
+                    return
+
+                speed = 0.05 if self.state == "IDLE" else (0.13 if self.state in {"LISTENING", "SPEAKING"} else 0.16)
                 phase["t"] += speed
                 t = phase["t"]
-                pulse = math.sin(t * 1.8)
-                outer_c, inner_c, accent_c = STATE_COLORS.get(self.state, STATE_COLORS["IDLE"])
-                cx = size / 2
-                cy = size / 2 - 4
+                outer_c, _inner_c, accent_c = STATE_COLORS.get(self.state, STATE_COLORS["IDLE"])
 
                 canvas.delete("all")
 
-                if _pil_ok:
-                    try:
-                        from PIL import ImageTk
-                        frame = _render_orb_pil(size, t, pulse, outer_c, inner_c, accent_c, '#010203' if not bg_key.startswith('#') else bg_key, self.state)
-                        photo = ImageTk.PhotoImage(frame)
-                        _img_holder["photo"] = photo
-                        canvas.create_image(0, 0, image=photo, anchor="nw")
-
-                        root.after(40, animate)
-                        return
-                    except Exception:
-                        pass
-
-                # Compact sleek cyan holographic orb fallback (when Pillow is absent)
-                cy = size / 2
-                halo_r = 30 + pulse * (2.4 if self.state in {"LISTENING", "SPEAKING"} else 1.4)
-                for pad, width in ((6, 1), (2, 1.5)):
-                    r = halo_r + pad
-                    canvas.create_oval(
-                        cx - r, cy - r, cx + r, cy + r,
-                        outline=outer_c, width=width,
-                    )
-
-                # Smooth counter-rotating orbital arcs
-                angle = (t * 68) % 360
-                canvas.create_arc(
-                    cx - 34, cy - 15, cx + 34, cy + 15,
-                    start=angle, extent=150, style="arc",
-                    outline=outer_c, width=2,
-                )
-                canvas.create_arc(
-                    cx - 34, cy - 15, cx + 34, cy + 15,
-                    start=angle + 180, extent=110, style="arc",
-                    outline=accent_c, width=1.5,
-                )
-                canvas.create_arc(
-                    cx - 25, cy - 29, cx + 25, cy + 29,
-                    start=(-angle * 0.75) % 360, extent=105, style="arc",
-                    outline=inner_c, width=1.5,
-                )
-
-                # Inner globe ring
-                globe_r = 21 + pulse * 1.0
-                canvas.create_oval(
-                    cx - globe_r, cy - globe_r, cx + globe_r, cy + globe_r,
-                    outline=outer_c, width=1.5,
-                )
-
-                # Pulsing central energy core
-                core_r = 9 + pulse * (1.8 if self.state == "SPEAKING" else 0.9)
-                canvas.create_oval(
-                    cx - core_r - 3, cy - core_r - 3, cx + core_r + 3, cy + core_r + 3,
-                    outline=inner_c, width=1.5,
-                )
-                canvas.create_oval(
-                    cx - core_r, cy - core_r, cx + core_r, cy + core_r,
-                    fill=inner_c, outline=outer_c, width=1.5,
-                )
-                canvas.create_oval(
-                    cx - 3.5, cy - 3.5, cx + 3.5, cy + 3.5,
-                    fill="#ecfeff", outline="#ffffff", width=1,
-                )
-
-                # Minimal orbiting light dots
-                for i in range(6):
-                    a = t * 1.45 + i * (math.tau / 6)
-                    orbit = 27 + 2.0 * math.sin(t + i)
-                    px = cx + math.cos(a) * orbit
-                    py = cy + math.sin(a) * orbit * 0.56
-                    dot = 1.6 if i % 2 == 0 else 1.1
-                    canvas.create_oval(
-                        px - dot, py - dot, px + dot, py + dot,
-                        fill=accent_c if i % 2 == 0 else outer_c, outline="",
-                    )
-
-
+                # Subtle animated state ring around the exact Obsidian Glass Bot Head
+                if bot_photo is not None:
+                    canvas.create_image(cx, cy, image=bot_photo, anchor="center")
+                    if self.state == "LISTENING":
+                        wave = (t * 0.65) % 1.0
+                        wr = base_ring_r + wave * 7.5
+                        canvas.create_oval(cx - wr, cy - wr, cx + wr, cy + wr, outline=accent_c, width=1.8 if wave < 0.6 else 1.0)
+                        canvas.create_oval(cx - base_ring_r, cy - base_ring_r, cx + base_ring_r, cy + base_ring_r, outline=outer_c, width=2.0)
+                    elif self.state == "THINKING":
+                        ang = (t * 140) % 360
+                        rr = base_ring_r + 2.0
+                        canvas.create_arc(cx - rr, cy - rr, cx + rr, cy + rr, start=ang, extent=110, style="arc", outline=outer_c, width=2.2)
+                        canvas.create_arc(cx - rr, cy - rr, cx + rr, cy + rr, start=ang + 180, extent=90, style="arc", outline=accent_c, width=1.8)
+                    elif self.state == "SPEAKING":
+                        pulse = math.sin(t * 2.2) * 2.2
+                        rr = base_ring_r + pulse
+                        canvas.create_oval(cx - rr, cy - rr, cx + rr, cy + rr, outline=accent_c, width=2.2)
+                    else:
+                        canvas.create_oval(cx - base_ring_r, cy - base_ring_r, cx + base_ring_r, cy + base_ring_r, outline="#0e4a66", width=1.2)
+                else:
+                    # Pure fallback if assets/jarvis_bot.png was deleted
+                    r = 40 + math.sin(t * 1.6) * 2.0
+                    canvas.create_oval(cx - r, cy - r, cx + r, cy + r, outline=outer_c, width=2.5)
+                    canvas.create_oval(cx - 24, cy - 10, cx - 8, cy - 4, fill=outer_c, outline="")
+                    canvas.create_oval(cx + 8, cy - 10, cx + 24, cy - 4, fill=outer_c, outline="")
 
                 root.after(40, animate)
 

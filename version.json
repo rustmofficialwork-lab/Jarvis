@@ -1,6 +1,6 @@
 {
   "name": "JARVIS",
-  "version": "5.8.0",
+  "version": "5.9.1",
   "channel": "stable",
   "architecture": "voice-first-cross-platform-multi-agent-assistant",
   "min_python": "3.10"

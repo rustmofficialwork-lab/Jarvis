@@ -260,10 +260,11 @@ class VoiceEngine:
                 return False
 
             async def _synth() -> None:
-                selected_voice = self.config.tts_voice
+                from config import ensure_male_tts_voice
+                selected_voice = ensure_male_tts_voice(self.config.tts_voice)
                 if re.search(r"[\u0900-\u097F]", text) and not selected_voice.lower().startswith("hi-"):
                     selected_voice = "hi-IN-MadhurNeural"
-                comm = edge_tts.Communicate(text, selected_voice)
+                comm = edge_tts.Communicate(text, selected_voice, rate="+6%", pitch="-6Hz")
                 await comm.save(str(tmp_mp3))
 
             try:
@@ -310,6 +311,10 @@ class VoiceEngine:
                             break
                 except Exception:
                     pass
+            try:
+                self._pyttsx_engine.setProperty("rate", 182)
+            except Exception:
+                pass
             self._pyttsx_engine.say(text)
             self._pyttsx_engine.runAndWait()
             return True
@@ -336,7 +341,7 @@ class VoiceEngine:
             ps = (
                 "Add-Type -AssemblyName System.Speech; "
                 "$s=New-Object System.Speech.Synthesis.SpeechSynthesizer; "
-                "try { $s.SelectVoiceByHints([System.Speech.Synthesis.VoiceGender]::Male) } catch {}; "
+                "$s.Rate = 1; try { $s.SelectVoiceByHints([System.Speech.Synthesis.VoiceGender]::Male) } catch {}; "
                 f"$s.Speak('{safe}')"
             )
             cmd = ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps]

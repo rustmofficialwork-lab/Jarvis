@@ -153,7 +153,7 @@ class JarvisApp:
         )
         self.voice_ctrl = RealtimeVoiceController(
             command_handler=self.handle_command,
-            tts_speak=lambda text: self.voice.speak(text, blocking=True),
+            tts_speak=lambda text: self.voice.speak_stream(text),
             tts_stop=self.voice.stop_speaking,
             tts_is_speaking=lambda: self.voice.speaking,
             status_callback=self.hud.update_voice_status,

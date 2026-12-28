@@ -23,7 +23,7 @@ class TestV51Upgrades(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.base = Path(self.tmp.name)
         self.cfg = JarvisConfig.from_env(base_dir=self.base, load_env=False)
-        self.cfg.version = "5.8.0"
+        self.cfg.version = "5.9.1"
         self.memory = MemoryEngine(
             db_path=self.base / "data" / "jarvis.db",
             learned_reflexes_path=self.base / "data" / "learned_reflexes.json",
@@ -38,9 +38,9 @@ class TestV51Upgrades(unittest.TestCase):
 
     def test_version_alignment_and_dynamic_prompt(self) -> None:
         ver = load_version_info(Path(__file__).resolve().parent.parent)
-        self.assertEqual(ver["version"], "5.8.0")
+        self.assertEqual(ver["version"], "5.9.1")
         prompt = self.brain.build_system_prompt(tone="crisp")
-        self.assertIn("JARVIS v5.8.0", prompt)
+        self.assertIn("JARVIS v5.9.1", prompt)
         self.assertNotIn("JARVIS v4", prompt)
         self.assertEqual(self.cfg.ollama_model, "qwen2.5:1.5b")
         self.assertEqual(

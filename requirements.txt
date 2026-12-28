@@ -1,3 +1,5 @@
-# Minimal core requirements (pure stdlib fallbacks exist even if install fails!)
-# Heavy voice/vision/browser packages live in requirements-optional.txt so first
-# launch never breaks on missing C compilers or offline machines.
+# Core JARVIS requirements — ensures crisp bot HUD + working mic on first launch.
+Pillow>=10.0.0
+numpy>=1.24.0
+sounddevice>=0.4.6
+SpeechRecognition>=3.10.0

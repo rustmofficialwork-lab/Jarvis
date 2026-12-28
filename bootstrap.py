@@ -40,7 +40,7 @@ def ensure_default_files(base_dir: Path = BASE_DIR) -> List[str]:
             json.dumps(
                 {
                     "name": "JARVIS",
-                    "version": "5.8.0",
+                    "version": "5.9.1",
                     "channel": "stable",
                     "min_python": "3.10",
                 },

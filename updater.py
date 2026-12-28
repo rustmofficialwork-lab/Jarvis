@@ -23,7 +23,7 @@ def check_for_update(repo: str, current_version: Optional[str] = None, timeout: 
     if not repo or "/" not in repo:
         return {"ok": False, "update_available": False, "reason": "no_repo_configured"}
 
-    local_ver = current_version or load_version_info(BASE_DIR).get("version", "5.8.0")
+    local_ver = current_version or load_version_info(BASE_DIR).get("version", "5.9.1")
     url = f"https://api.github.com/repos/{repo}/releases/latest"
     req = urllib.request.Request(
         url,

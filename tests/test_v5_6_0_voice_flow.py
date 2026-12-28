@@ -21,7 +21,7 @@ class TestV560VoiceFlow(unittest.TestCase):
     def test_voice_config_10s_followup_defaults(self) -> None:
         cfg = VoiceConfig()
         self.assertEqual(cfg.follow_up_window_sec, 10.0)
-        self.assertEqual(cfg.silence_frames, 16)
+        self.assertEqual(cfg.silence_frames, 11)
 
     def test_command_loop_speaks_thinking_cue_and_opens_followup(self) -> None:
         spoken: list[str] = []

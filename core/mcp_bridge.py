@@ -494,7 +494,7 @@ class MCPBridge:
                 "jsonrpc": "2.0", "id": 1, "method": "initialize",
                 "params": {
                     "protocolVersion": "2024-11-05", "capabilities": {},
-                    "clientInfo": {"name": "JARVIS", "version": __import__("config").load_version_info().get("version", "5.8.0")},
+                    "clientInfo": {"name": "JARVIS", "version": __import__("config").load_version_info().get("version", "5.9.1")},
                 },
             }
             tool_req = {

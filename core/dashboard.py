@@ -4,6 +4,7 @@ from __future__ import annotations
 import hmac
 import html
 import json
+from pathlib import Path
 import secrets
 import threading
 import webbrowser
@@ -205,16 +206,12 @@ class StatusDashboard:
             </label>"""
 
         toggles_html = "".join([
-            _toggle_row("voice_barge_in_enabled", "Barge-in (Interrupt)", "Stop JARVIS instantly when you start speaking"),
-            _toggle_row("voice_auto_start", "Auto-Start Mic", "Begin listening automatically on launch"),
-            _toggle_row("voice_allow_online_stt", "Online STT Fallback", "Allow cloud speech recognition if offline misses"),
-            _toggle_row("hud_enabled", "Floating Orb HUD", "Show the sleek cyan desktop orb"),
-            _toggle_row("auto_heal", "Self-Healing", "Auto-diagnose & repair runtime issues"),
-            _toggle_row("auto_skill_synthesis", "Auto Skill Synthesis", "Draft new skills safely when needed"),
-            _toggle_row("proactive_enabled", "Proactive Alerts", "Allow timed system & task notifications"),
-            _toggle_row("auto_backup", "Auto Backups", "Keep automatic snapshots before edits"),
-            _toggle_row("mcp_enabled", "MCP Bridge", "Enable connected external MCP tool servers"),
-            _toggle_row("browser_auto_install", "Browser Auto-Install", "Allow Playwright browser setup when needed"),
+            _toggle_row("voice_barge_in_enabled", "Barge-in (Interrupt)", "Stop speaking instantly when you talk"),
+            _toggle_row("voice_auto_start", "Auto-Start Mic", "Start listening automatically on launch"),
+            _toggle_row("voice_allow_online_stt", "Online STT Fallback", "Use online speech recognition when offline model is absent"),
+            _toggle_row("hud_enabled", "Floating Bot HUD", "Show the Obsidian Glass Bot on desktop"),
+            _toggle_row("auto_heal", "Auto Repair", "Automatically fix minor runtime errors"),
+            _toggle_row("proactive_enabled", "Proactive Alerts", "Timed reminders & system alerts"),
         ])
 
         settings_disabled_note = "" if has_settings_api else "<div class='notice'>Settings save API is not attached in this standalone instance.</div>"
@@ -243,7 +240,12 @@ class StatusDashboard:
   body {{ margin:0; font-family:'Segoe UI',system-ui,-apple-system,sans-serif; background:radial-gradient(circle at top right, #0a2038 0%, var(--bg) 48%); color:var(--text); min-height:100vh; padding:24px 28px 40px; }}
   .wrap {{ max-width:1180px; margin:0 auto; }}
   header {{ display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:14px; margin-bottom:20px; }}
-  .brand h1 {{ margin:0; font-size:1.55rem; letter-spacing:.03em; color:var(--cyan); }}
+  .brand {{ display:flex; align-items:center; gap:14px; }}
+  .brand-avatar {{ width:52px; height:52px; border-radius:50%; border:1.5px solid var(--border-strong); box-shadow:0 0 18px rgba(0,217,255,.28); background:#010203; object-fit:cover; }}
+  .brand h1 {{ margin:0; font-size:1.5rem; letter-spacing:.03em; color:var(--cyan); display:flex; align-items:center; gap:8px; }}
+  .live-dot {{ width:9px; height:9px; border-radius:50%; background:#475569; display:inline-block; }}
+  .live-dot.on {{ background:#00ffb8; box-shadow:0 0 10px #00ffb8; }}
+  .card {{ backdrop-filter:blur(10px); }}
   .sub {{ color:var(--muted); font-size:.86rem; margin-top:4px; }}
   .tabs {{ display:flex; gap:8px; flex-wrap:wrap; border-bottom:1px solid var(--border); padding-bottom:12px; margin-bottom:22px; }}
   .tab {{ background:var(--surface); color:var(--muted); border:1px solid var(--border); border-radius:10px; padding:9px 16px; font-size:.88rem; font-weight:600; cursor:pointer; transition:all .15s; }}
@@ -297,17 +299,19 @@ class StatusDashboard:
 <div class="wrap">
   <header>
     <div class="brand">
-      <h1>JARVIS Control Center</h1>
-      <div class="sub">Unified Localhost Dashboard & Settings · v{cfg_version} · Local Model: qwen2.5:1.5b (Pinned)</div>
+      <img class="brand-avatar" src="/assets/jarvis_bot.png" alt="JARVIS" onerror="this.style.display='none'" />
+      <div>
+        <h1>JARVIS Control Center <span class="live-dot {'on' if v_on else ''}" id="hdr-live-dot"></span></h1>
+        <div class="sub">Obsidian Edition · v{cfg_version} · Local Model: qwen2.5:1.5b (Pinned)</div>
+      </div>
     </div>
     <div class="btn-group"><button type="button" class="btn-ghost" onclick="location.reload()">Refresh Status</button><button type="button" class="btn-ghost" style="border-color:rgba(251,113,133,.4);color:#fecdd3;" onclick="quitJarvis()">Quit</button></div>
   </header>
 
   <nav class="tabs">
-    <button type="button" class="tab active" onclick="showTab('overview', this)">Overview</button>
+    <button type="button" class="tab active" onclick="showTab('overview', this)">Home</button>
     <button type="button" class="tab" onclick="showTab('apis', this)">API Keys</button>
     <button type="button" class="tab" onclick="showTab('voice', this)">Voice & Controls</button>
-    <button type="button" class="tab" onclick="showTab('logs', this)">Snapshots & Logs</button>
   </nav>
 
   {settings_disabled_note}
@@ -334,31 +338,21 @@ class StatusDashboard:
     </div>
     <div class="grid">
       <div class="card">
-        <h2>Active Skills ({len(skills)})</h2>
-        {skill_pills}
+        <h2>Quick Summary</h2>
+        <div class="stat-line"><span class="muted">Active voice</span><b>{html.escape(current_voice)}</b></div>
+        <div class="stat-line"><span class="muted">API calls</span><b>{usage.get('total_calls',0)}</b></div>
+        <div class="stat-line"><span class="muted">Est. cost</span><b>${usage.get('estimated_cost_usd',0.0)}</b></div>
       </div>
       <div class="card">
         <div class="row-between">
-          <h2 style="margin:0;">Memory Stats</h2>
-          <button type="button" class="btn-ghost" onclick="pruneMemory()">Prune Expired</button>
+          <h2 style="margin:0;">Memory</h2>
+          <button type="button" class="btn-ghost" onclick="pruneMemory()">Clean Old</button>
         </div>
         <div style="margin-top:10px;">
-          <div class="stat-line"><span class="muted">Short-term turns</span><b>{mem.get('short_term_turns',0)}</b></div>
-          <div class="stat-line"><span class="muted">Long-term prefs</span><b>{mem.get('long_term_items',0)}</b></div>
-          <div class="stat-line"><span class="muted">Episodic items</span><b>{mem.get('episodic_items',0)}</b></div>
-          <div class="stat-line"><span class="muted">Promoted reflexes</span><b>{mem.get('promoted_reflexes',0)}</b></div>
+          <div class="stat-line"><span class="muted">Saved prefs</span><b>{mem.get('long_term_items',0)}</b></div>
+          <div class="stat-line"><span class="muted">Recent turns</span><b>{mem.get('short_term_turns',0)}</b></div>
+          <div class="stat-line"><span class="muted">Episodes</span><b>{mem.get('episodic_items',0)}</b></div>
         </div>
-      </div>
-      <div class="card">
-        <h2>API Usage & Cost</h2>
-        <div class="stat-line"><span class="muted">Total calls</span><b>{usage.get('total_calls',0)}</b></div>
-        <div class="stat-line"><span class="muted">Est. cost</span><b>${usage.get('estimated_cost_usd',0.0)}</b></div>
-        <div class="stat-line"><span class="muted">Weak spots</span><b>{len(bench.get('weak_spots',[]))}</b></div>
-        <div class="stat-line"><span class="muted">Active voice</span><b>{html.escape(current_voice)}</b></div>
-      </div>
-      <div class="card">
-        <h2>Self-Heal History</h2>
-        <ul>{heal_rows}</ul>
       </div>
     </div>
   </section>
@@ -421,16 +415,7 @@ class StatusDashboard:
     </div>
   </section>
 
-  <section id="panel-logs" class="panel">
-    <div class="card" style="margin-bottom:16px;">
-      <h2>Time-Machine Snapshots</h2>
-      <table><tr><th>ID</th><th>Label</th><th>Action</th></tr>{snap_rows}</table>
-    </div>
-    <div class="card">
-      <h2>Raw Telemetry JSON</h2>
-      <pre>{esc_json}</pre>
-    </div>
-  </section>
+
 </div>
 
 <div id="toast" class="toast"></div>
@@ -572,6 +557,8 @@ async function refreshLiveStatus() {{
       badge.textContent = (v.state || 'disabled').toUpperCase();
       badge.className = v.enabled ? 'badge ok' : 'badge';
     }}
+    const hdrDot = document.getElementById('hdr-live-dot');
+    if (hdrDot) hdrDot.className = v.enabled ? 'live-dot on' : 'live-dot';
     if (backend) backend.textContent = 'STT: ' + (v.stt_backend || 'auto');
     if (btn) btn.textContent = v.enabled ? 'Turn Mic OFF' : 'Turn Mic ON';
     if (heard) heard.textContent = v.last_heard || '—';
@@ -661,6 +648,20 @@ async function rollback(id) {{
                         self._send_json(200, {"ok": True, "settings": dash._safe_settings(data)})
                     except Exception as exc:
                         self._send_json(500, {"ok": False, "error": str(exc)})
+                    return
+                if route == "/assets/jarvis_bot.png":
+                    asset = Path(__file__).resolve().parent.parent / "assets" / "jarvis_bot.png"
+                    if asset.is_file():
+                        body = asset.read_bytes()
+                        self.send_response(200)
+                        self.send_header("Content-Type", "image/png")
+                        self.send_header("Cache-Control", "public, max-age=3600")
+                        self.send_header("Content-Length", str(len(body)))
+                        self.end_headers()
+                        self.wfile.write(body)
+                        return
+                    self.send_response(404)
+                    self.end_headers()
                     return
                 if route in {"/", "/index.html"}:
                     body = dash._render_html().encode("utf-8")
