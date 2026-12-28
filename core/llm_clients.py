@@ -483,7 +483,15 @@ class LLMRouter:
             start = time.perf_counter()
             try:
                 req_timeout = self._task_timeout(resolved_task, provider)
-                text, model = self._call_with_retry(provider, prompt, system, tier, temperature, max_tokens)
+                if provider in cloud_providers:
+                    remaining_budget = cloud_route_budget_sec - (time.perf_counter() - route_started)
+                    if remaining_budget <= 0:
+                        errors.append(f"{provider}: skipped after cloud fallback time budget")
+                        continue
+                    req_timeout = min(req_timeout, max(1, int(remaining_budget)))
+                text, model = self._call_with_retry(
+                    provider, prompt, system, tier, temperature, max_tokens, timeout=req_timeout
+                )
                 latency = (time.perf_counter() - start) * 1000.0
                 if self._validate_response(text):
                     cost = self._estimate_cost(provider, prompt + system, text)
@@ -551,21 +559,22 @@ class LLMRouter:
         tier: str,
         temperature: float,
         max_tokens: int,
+        timeout: int = 8,
     ) -> tuple[str, str]:
         """Make one bounded request; let the router fail over instead of retrying slowly."""
         if provider == "gemini":
-            return self._call_gemini(prompt, system, tier, temperature, max_tokens)
+            return self._call_gemini(prompt, system, tier, temperature, max_tokens, timeout=timeout)
         if provider in {"cerebras", "openrouter", "nvidia"}:
-            return self._call_openai_compatible(provider, prompt, system, temperature, max_tokens)
+            return self._call_openai_compatible(provider, prompt, system, temperature, max_tokens, timeout=timeout)
         if provider == "groq":
-            return self._call_groq(prompt, system, tier, temperature, max_tokens)
+            return self._call_groq(prompt, system, tier, temperature, max_tokens, timeout=timeout)
         if provider == "openai":
-            return self._call_openai(prompt, system, tier, temperature, max_tokens)
+            return self._call_openai(prompt, system, tier, temperature, max_tokens, timeout=timeout)
         if provider == "ollama":
-            return self._call_ollama(prompt, system, temperature, max_tokens)
+            return self._call_ollama(prompt, system, temperature, max_tokens, timeout=timeout)
         raise ValueError(f"Unknown provider: {provider}")
 
-    def _call_gemini(self, prompt: str, system: str, tier: str, temperature: float, max_tokens: int) -> tuple[str, str]:
+    def _call_gemini(self, prompt: str, system: str, tier: str, temperature: float, max_tokens: int, timeout: int = 8) -> tuple[str, str]:
         """Call Gemini over bounded-time REST so a stalled provider cannot block fallback."""
         model = self.config.gemini_pro_model if tier == "pro" else self.config.gemini_fast_model
         ver = self.config.gemini_api_version or "v1"
@@ -577,7 +586,7 @@ class LLMRouter:
         if system:
             payload["systemInstruction"] = {"parts": [{"text": system}]}
         data = _http_json(
-            url, payload, {"x-goog-api-key": self.config.gemini_api_key}, timeout=8
+            url, payload, {"x-goog-api-key": self.config.gemini_api_key}, timeout=timeout
         )
         cands = data.get("candidates") or []
         if not cands:
@@ -588,7 +597,7 @@ class LLMRouter:
 
     def _call_openai_compatible(
         self, provider: str, prompt: str, system: str,
-        temperature: float, max_tokens: int,
+        temperature: float, max_tokens: int, timeout: int = 8,
     ) -> tuple[str, str]:
         """Call Cerebras, OpenRouter or NVIDIA NIM through OpenAI-compatible APIs."""
         if provider == "cerebras":
@@ -619,14 +628,14 @@ class LLMRouter:
             url,
             {"model": model, "messages": messages, "temperature": temperature, "max_tokens": max_tokens},
             headers,
-            timeout=8,
+            timeout=timeout,
         )
         choices = data.get("choices") or []
         if not choices:
             return "", model
         return str((choices[0].get("message") or {}).get("content", "")).strip(), model
 
-    def _call_groq(self, prompt: str, system: str, tier: str, temperature: float, max_tokens: int) -> tuple[str, str]:
+    def _call_groq(self, prompt: str, system: str, tier: str, temperature: float, max_tokens: int, timeout: int = 8) -> tuple[str, str]:
         """Use bounded-time REST instead of SDK defaults that may wait too long."""
         model = self.config.groq_pro_model if tier == "pro" else self.config.groq_fast_model
         messages = ([{"role": "system", "content": system}] if system else []) + [
@@ -636,19 +645,19 @@ class LLMRouter:
             "https://api.groq.com/openai/v1/chat/completions",
             {"model": model, "messages": messages, "temperature": temperature, "max_tokens": max_tokens},
             {"Authorization": f"Bearer {self.config.groq_api_key}"},
-            timeout=8,
+            timeout=timeout,
         )
         choices = data.get("choices") or []
         if not choices:
             return "", model
         return str((choices[0].get("message") or {}).get("content", "")).strip(), model
 
-    def _call_openai(self, prompt: str, system: str, tier: str, temperature: float, max_tokens: int) -> tuple[str, str]:
+    def _call_openai(self, prompt: str, system: str, tier: str, temperature: float, max_tokens: int, timeout: int = 8) -> tuple[str, str]:
         """Call OpenAI using its SDK when available, with a REST fallback when it is not installed."""
         model = self.config.openai_pro_model if tier == "pro" else self.config.openai_fast_model
         try:
             from openai import OpenAI  # type: ignore
-            client = OpenAI(api_key=self.config.openai_api_key)
+            client = OpenAI(api_key=self.config.openai_api_key, timeout=timeout, max_retries=0)
             if hasattr(client, "responses"):
                 kwargs: dict = {
                     "model": model,
@@ -674,10 +683,10 @@ class LLMRouter:
             payload: dict = {"model": model, "input": prompt, "max_output_tokens": max_tokens}
             if system:
                 payload["instructions"] = system
-            data = _http_json(url, payload, {"Authorization": f"Bearer {self.config.openai_api_key}"}, timeout=8)
+            data = _http_json(url, payload, {"Authorization": f"Bearer {self.config.openai_api_key}"}, timeout=timeout)
             return _extract_openai_response_text(data), model
 
-    def _call_ollama(self, prompt: str, system: str, temperature: float, max_tokens: int) -> tuple[str, str]:
+    def _call_ollama(self, prompt: str, system: str, temperature: float, max_tokens: int, timeout: int = 10) -> tuple[str, str]:
         """Send a chat-completion request to the configured local Ollama endpoint."""
         base = self.config.ollama_base_url.rstrip("/")
         url = f"{base}/chat/completions"
@@ -688,7 +697,7 @@ class LLMRouter:
             url,
             {"model": self.config.ollama_model, "messages": messages, "temperature": temperature, "max_tokens": max_tokens},
             {},
-            timeout=10,
+            timeout=timeout,
         )
         choices = data.get("choices") or []
         if not choices:
