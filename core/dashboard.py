@@ -43,6 +43,8 @@ class StatusDashboard:
         settings_save_fn: Optional[Callable[[Dict[str, object]], Dict[str, object]]] = None,
         test_provider_fn: Optional[Callable[[str, str], Dict[str, object]]] = None,
         memory_prune_fn: Optional[Callable[[], Dict[str, object]]] = None,
+        quit_fn: Optional[Callable[[], None]] = None,
+        voice_toggle_fn: Optional[Callable[[], Dict[str, object]]] = None,
     ):
         self.host = host
         self.port = port
@@ -52,6 +54,8 @@ class StatusDashboard:
         self.settings_save_fn = settings_save_fn
         self.test_provider_fn = test_provider_fn
         self.memory_prune_fn = memory_prune_fn
+        self.quit_fn = quit_fn
+        self.voice_toggle_fn = voice_toggle_fn
         self.csrf_token = secrets.token_urlsafe(24)
         self._server: Optional[ThreadingHTTPServer] = None
         self._thread: Optional[threading.Thread] = None
@@ -105,6 +109,14 @@ class StatusDashboard:
         usage = data.get("usage", {})
         bench = data.get("benchmark", {})
         providers_status = data.get("providers", {}) if isinstance(data.get("providers"), dict) else {}
+        voice_info = data.get("voice", {}) if isinstance(data.get("voice"), dict) else {}
+        v_on = bool(voice_info.get("enabled", False))
+        v_state = html.escape(str(voice_info.get("state", "disabled")).upper())
+        v_backend = html.escape(str(voice_info.get("stt_backend", "auto")))
+        v_heard = html.escape(str(voice_info.get("last_heard", "") or "—"))
+        v_reply = html.escape(str(voice_info.get("last_reply", "") or "—"))
+        v_badge_cls = "badge ok" if v_on else "badge"
+        v_btn_lbl = "Turn Mic OFF" if v_on else "Turn Mic ON"
         cfg_version = html.escape(str(settings.get("version") or (data.get("config", {}) or {}).get("version", "")))
         has_settings_api = self.settings_save_fn is not None
 
@@ -288,7 +300,7 @@ class StatusDashboard:
       <h1>JARVIS Control Center</h1>
       <div class="sub">Unified Localhost Dashboard & Settings · v{cfg_version} · Local Model: qwen2.5:1.5b (Pinned)</div>
     </div>
-    <button type="button" class="btn-ghost" onclick="location.reload()">Refresh Status</button>
+    <div class="btn-group"><button type="button" class="btn-ghost" onclick="location.reload()">Refresh Status</button><button type="button" class="btn-ghost" style="border-color:rgba(251,113,133,.4);color:#fecdd3;" onclick="quitJarvis()">Quit</button></div>
   </header>
 
   <nav class="tabs">
@@ -301,6 +313,25 @@ class StatusDashboard:
   {settings_disabled_note}
 
   <section id="panel-overview" class="panel active">
+    <div class="card" style="margin-bottom:16px; border-color:var(--border-strong);">
+      <div class="row-between" style="flex-wrap:wrap; gap:10px;">
+        <div style="display:flex; align-items:center; gap:10px;">
+          <h2 style="margin:0;">Live Voice & Activity</h2>
+          <span class="{v_badge_cls}" id="live-voice-badge">{v_state}</span>
+          <span class="muted small" id="live-voice-backend">STT: {v_backend}</span>
+        </div>
+        <div class="btn-group" style="align-items:center;">
+          <label class="small muted" style="display:flex; align-items:center; gap:5px; cursor:pointer;">
+            <input type="checkbox" id="auto-refresh-chk" checked style="accent-color:var(--cyan);" /> Auto-refresh (3s)
+          </label>
+          <button type="button" class="btn-sm" id="btn-mic-toggle" onclick="toggleMic()">{v_btn_lbl}</button>
+        </div>
+      </div>
+      <div class="grid" style="margin-top:12px;">
+        <div><span class="muted small">Last Heard</span><div id="live-last-heard" style="margin-top:3px; font-size:.9rem;">{v_heard}</div></div>
+        <div><span class="muted small">Last Reply</span><div id="live-last-reply" style="margin-top:3px; font-size:.9rem; color:#bae6fd;">{v_reply}</div></div>
+      </div>
+    </div>
     <div class="grid">
       <div class="card">
         <h2>Active Skills ({len(skills)})</h2>
@@ -507,6 +538,53 @@ async function savePreferences() {{
   toast(out.ok ? 'Voice & Controls saved live.' : ('Save failed: ' + (out.error || 'unknown')), !!out.ok);
 }}
 
+async function quitJarvis() {{
+  if (!window.confirm('Close JARVIS now?')) return;
+  await apiPost('/api/quit', {{}});
+  toast('JARVIS is shutting down…');
+}}
+
+async function toggleMic() {{
+  const btn = document.getElementById('btn-mic-toggle');
+  if (btn) btn.disabled = true;
+  const {{ out }} = await apiPost('/api/voice-toggle', {{}});
+  if (btn) btn.disabled = false;
+  if (out.ok) {{
+    toast(out.enabled ? 'Mic ON — sun raha hoon!' : 'Mic OFF.');
+    refreshLiveStatus();
+  }} else {{
+    toast('Mic toggle failed: ' + (out.error || 'unavailable'), false);
+  }}
+}}
+
+async function refreshLiveStatus() {{
+  try {{
+    const res = await fetch('/api/status');
+    if (!res.ok) return;
+    const data = await res.json();
+    const v = data.voice || {{}};
+    const badge = document.getElementById('live-voice-badge');
+    const backend = document.getElementById('live-voice-backend');
+    const btn = document.getElementById('btn-mic-toggle');
+    const heard = document.getElementById('live-last-heard');
+    const reply = document.getElementById('live-last-reply');
+    if (badge) {{
+      badge.textContent = (v.state || 'disabled').toUpperCase();
+      badge.className = v.enabled ? 'badge ok' : 'badge';
+    }}
+    if (backend) backend.textContent = 'STT: ' + (v.stt_backend || 'auto');
+    if (btn) btn.textContent = v.enabled ? 'Turn Mic OFF' : 'Turn Mic ON';
+    if (heard) heard.textContent = v.last_heard || '—';
+    if (reply) reply.textContent = v.last_reply || '—';
+  }} catch (_e) {{}}
+}}
+
+setInterval(() => {{
+  const chk = document.getElementById('auto-refresh-chk');
+  const panel = document.getElementById('panel-overview');
+  if (chk && chk.checked && panel && panel.classList.contains('active')) refreshLiveStatus();
+}}, 3000);
+
 async function pruneMemory() {{
   const {{ out }} = await apiPost('/api/prune-memory', {{}});
   if (out.ok) {{
@@ -597,7 +675,7 @@ async function rollback(id) {{
 
             def do_POST(self) -> None:  # noqa: N802
                 route = urlsplit(self.path).path
-                if route not in {"/api/rollback", "/api/save-settings", "/api/test-provider", "/api/prune-memory"}:
+                if route not in {"/api/rollback", "/api/save-settings", "/api/test-provider", "/api/prune-memory", "/api/quit", "/api/voice-toggle"}:
                     self.send_response(404)
                     self.end_headers()
                     return
@@ -650,6 +728,25 @@ async function rollback(id) {{
                         self._send_json(200, res)
                     except Exception as exc:
                         self._send_json(500, {"ok": False, "error": str(exc)})
+                    return
+
+                if route == "/api/voice-toggle":
+                    if not dash.voice_toggle_fn:
+                        self._send_json(501, {"ok": False, "error": "Voice toggle API not configured"})
+                        return
+                    try:
+                        res = dash.voice_toggle_fn()
+                        self._send_json(200 if res.get("ok", True) else 400, res)
+                    except Exception as exc:
+                        self._send_json(500, {"ok": False, "error": str(exc)})
+                    return
+
+                if route == "/api/quit":
+                    if not dash.quit_fn:
+                        self._send_json(501, {"ok": False, "error": "Quit API not configured"})
+                        return
+                    self._send_json(200, {"ok": True})
+                    threading.Thread(target=dash.quit_fn, daemon=True).start()
                     return
 
                 if route == "/api/prune-memory":

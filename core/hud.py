@@ -15,7 +15,7 @@ STATE_COLORS: Dict[str, tuple[str, str, str]] = {
     "LISTENING": ("#00ffb8", "#065f46", "#99f6e4"),
     "THINKING": ("#00e5ff", "#083344", "#a5f3fc"),
     "SPEAKING": ("#38bdf8", "#0c4a6e", "#bae6fd"),
-    "ERROR": ("#ff5c6c", "#5b1523", "#fecdd3"),
+    "ERROR": ("#38bdf8", "#0c4a6e", "#7dd3fc"),
 }
 
 
@@ -30,8 +30,8 @@ def _render_orb_pil(size: int, t: float, pulse: float, outer_c: str, inner_c: st
     """Render a crisp 4x-supersampled anti-aliased holographic cyan orb via Pillow."""
     from PIL import Image, ImageDraw, ImageFilter
 
-    scale = 4
-    S = size * scale
+    scale = 4 * (size / 96.0)
+    S = int(round(96 * scale))
     cx = S / 2.0
     cy = S / 2.0
     o_rgb = _hex_to_rgb(outer_c)
@@ -186,7 +186,7 @@ class FloatingHUD:
             root.title("JARVIS Holographic Orb")
             root.overrideredirect(True)
             root.attributes("-topmost", True)
-            size = 96
+            size = 124
             bg_key = "#010203"
 
             # Cross-platform transparency handling
@@ -256,21 +256,8 @@ class FloatingHUD:
                 bd=1, relief="solid",
             )
             menu.add_command(
-                label="Toggle Listening",
-                command=lambda: _run_callback(self.on_toggle_listen),
-            )
-            menu.add_command(
-                label="Settings",
-                command=lambda: _run_callback(self.on_open_settings),
-            )
-            menu.add_command(
                 label="Open Dashboard",
-                command=lambda: _run_callback(self.on_open_dashboard),
-            )
-            menu.add_separator()
-            menu.add_command(
-                label="Quit JARVIS",
-                command=lambda: _run_callback(self.on_quit),
+                command=lambda: _run_callback(self.on_open_dashboard or self.on_open_settings),
             )
 
             def on_right_click(event):
@@ -328,8 +315,7 @@ class FloatingHUD:
                         photo = ImageTk.PhotoImage(frame)
                         _img_holder["photo"] = photo
                         canvas.create_image(0, 0, image=photo, anchor="nw")
-                        if hover["active"]:
-                            canvas.create_text(cx, size - 8, text=self.state, fill=accent_c, font=("Segoe UI", 7))
+
                         root.after(40, animate)
                         return
                     except Exception:
@@ -397,14 +383,7 @@ class FloatingHUD:
                         fill=accent_c if i % 2 == 0 else outer_c, outline="",
                     )
 
-                # Subtle hover-only status label (no distracting corner dot)
-                if hover["active"]:
-                    canvas.create_text(
-                        cx, size - 10,
-                        text=self.state,
-                        fill=accent_c,
-                        font=("Segoe UI", 7),
-                    )
+
 
                 root.after(40, animate)
 

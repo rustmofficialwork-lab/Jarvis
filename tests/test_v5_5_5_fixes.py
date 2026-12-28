@@ -1,4 +1,4 @@
-"""Tests for v5.6.2: male voice default, warning suppression, and unified Dashboard."""
+"""Tests for v5.8.0: male voice default, warning suppression, and unified Dashboard."""
 from __future__ import annotations
 
 import json
@@ -15,7 +15,7 @@ class TestV555Fixes(unittest.TestCase):
     def test_male_voice_defaults(self) -> None:
         cfg = JarvisConfig.from_env(load_env=False)
         self.assertEqual(cfg.tts_voice, "en-IN-PrabhatNeural")
-        self.assertEqual(cfg.version, "5.6.2")
+        self.assertEqual(cfg.version, "5.8.0")
         voice_src = (Path(__file__).resolve().parent.parent / "core" / "voice.py").read_text(encoding="utf-8")
         self.assertIn("hi-IN-MadhurNeural", voice_src)
         self.assertNotIn("hi-IN-SwaraNeural", voice_src)
@@ -30,7 +30,7 @@ class TestV555Fixes(unittest.TestCase):
 
         def _get_settings() -> dict:
             return {
-                "version": "5.6.2",
+                "version": "5.8.0",
                 "providers": {"cerebras": True, "groq": False, "gemini": False, "openrouter": False, "nvidia": False},
                 "tts_voice": "en-IN-PrabhatNeural",
             }
@@ -48,7 +48,7 @@ class TestV555Fixes(unittest.TestCase):
         dash = StatusDashboard(
             host="127.0.0.1",
             port=0,
-            snapshot_fn=lambda: {"config": {"version": "5.6.2", "cloud_keys_configured": ["cerebras"]}},
+            snapshot_fn=lambda: {"config": {"version": "5.8.0", "cloud_keys_configured": ["cerebras"]}},
             rollback_fn=lambda _sid: {"ok": True},
             settings_get_fn=_get_settings,
             settings_save_fn=_save_settings,

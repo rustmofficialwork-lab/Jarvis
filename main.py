@@ -134,6 +134,8 @@ class JarvisApp:
             settings_save_fn=self._dashboard_save_settings,
             test_provider_fn=self._dashboard_test_provider,
             memory_prune_fn=self._dashboard_prune_memory,
+            quit_fn=self.shutdown,
+            voice_toggle_fn=self._dashboard_toggle_voice,
         )
         self.device_bridge = DeviceBridgeServer(
             host=self.config.device_bridge_host,
@@ -260,16 +262,18 @@ class JarvisApp:
 
         env_path = self.config.base_dir / ".env"
         cred_store = SecureCredentialStore(self.config.base_dir)
+        prov_by_id = {m["id"].lower(): (name, m) for name, m in PROVIDERS.items()}
         keys = payload.get("keys")
         if isinstance(keys, dict):
             for provider, raw_val in keys.items():
                 pid = str(provider).strip().lower()
-                if pid not in PROVIDERS:
+                entry = prov_by_id.get(pid)
+                if not entry:
                     continue
                 key = str(raw_val or "").strip()
                 if not key:
                     continue
-                meta = PROVIDERS[pid]
+                _name, meta = entry
                 cred_store.set_secret(meta["env"], key, mirror_env=True)
                 setattr(self.config, meta["key_attr"], key)
 
@@ -322,18 +326,25 @@ class JarvisApp:
         from core.settings_ui import PROVIDERS, check_provider_connection
 
         pid = (provider or "").strip().lower()
-        meta = PROVIDERS.get(pid)
-        if not meta:
+        prov_by_id = {m["id"].lower(): (name, m) for name, m in PROVIDERS.items()}
+        entry = prov_by_id.get(pid)
+        if not entry:
             return {"ok": False, "detail": f"Unknown provider: {pid}"}
+        prov_name, meta = entry
         key = (api_key or "").strip() or str(getattr(self.config, meta["key_attr"], "") or "").strip()
         if not key:
             return {"ok": False, "detail": "Not configured"}
         ok, detail = check_provider_connection(
-            pid,
+            prov_name,
             key,
             gemini_api_version=self.config.gemini_api_version,
         )
         return {"ok": ok, "detail": detail}
+
+    def _dashboard_toggle_voice(self) -> Dict[str, object]:
+        """Toggle live voice listening directly from the unified Dashboard."""
+        enabled = self.voice_ctrl.toggle_listening()
+        return {"ok": True, "enabled": enabled, "voice": self.voice_ctrl.get_status()}
 
     def _dashboard_prune_memory(self) -> Dict[str, object]:
         """Trigger safe memory expiration pruning from the unified Dashboard."""

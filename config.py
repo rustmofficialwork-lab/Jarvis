@@ -136,7 +136,7 @@ def ensure_directories(base_dir: Path = BASE_DIR) -> None:
 def load_version_info(base_dir: Path = BASE_DIR) -> Dict[str, str]:
     """Load version metadata, falling back to the built-in version values."""
     version_file = base_dir / "version.json"
-    default = {"name": "JARVIS", "version": "5.6.2", "channel": "stable"}
+    default = {"name": "JARVIS", "version": "5.8.0", "channel": "stable"}
     if not version_file.exists():
         return default
     try:
@@ -202,7 +202,7 @@ class JarvisConfig:
     voice_wake_word: str = "hey jarvis"
     voice_language_mode: str = "hinglish"
     voice_stt_provider: str = "auto"
-    voice_allow_online_stt: bool = False
+    voice_allow_online_stt: bool = True
     voice_online_locale: str = "en-IN"
     voice_whisper_model: str = "small"
     voice_vosk_hi_path: str = "models/vosk-model-small-hi-0.22"
@@ -239,7 +239,7 @@ class JarvisConfig:
     # Version
     browser_auto_install: bool = False
     auto_backup: bool = True
-    version: str = "5.6.2"
+    version: str = "5.8.0"
 
     @classmethod
     def from_env(cls, base_dir: Path | None = None, load_env: bool = True) -> "JarvisConfig":
@@ -295,7 +295,7 @@ class JarvisConfig:
             voice_wake_word=os.environ.get("VOICE_WAKE_WORD", "hey jarvis").strip(),
             voice_language_mode=os.environ.get("VOICE_LANGUAGE_MODE", "hinglish").strip().lower(),
             voice_stt_provider=os.environ.get("VOICE_STT_PROVIDER", "auto").strip().lower(),
-            voice_allow_online_stt=_parse_bool(os.environ.get("VOICE_ALLOW_ONLINE_STT"), False),
+            voice_allow_online_stt=_parse_bool(os.environ.get("VOICE_ALLOW_ONLINE_STT"), True),
             voice_online_locale=os.environ.get("VOICE_ONLINE_LOCALE", "en-IN").strip(),
             voice_whisper_model=os.environ.get("VOICE_WHISPER_MODEL", "small").strip(),
             voice_vosk_hi_path=os.environ.get("VOICE_VOSK_HI_PATH", "models/vosk-model-small-hi-0.22").strip(),
@@ -322,7 +322,7 @@ class JarvisConfig:
             github_repo=os.environ.get("JARVIS_GITHUB_REPO", "").strip(),
             browser_auto_install=_parse_bool(os.environ.get("JARVIS_BROWSER_AUTO_INSTALL"), False),
             auto_backup=_parse_bool(os.environ.get("JARVIS_AUTO_BACKUP"), True),
-            version=ver.get("version", "5.6.2"),
+            version=ver.get("version", "5.8.0"),
         )
 
     def configured_cloud_providers(self) -> List[str]:

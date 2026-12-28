@@ -106,6 +106,8 @@ class RealtimeVoiceController:
         self._lock = threading.RLock()
         self._state = "disabled"
         self._detail = "Microphone is off."
+        self._last_heard = ""
+        self._last_reply = ""
         self._last_commands = collections.deque(maxlen=20)
         self._whisper = None
         self._vosk = None
@@ -129,7 +131,8 @@ class RealtimeVoiceController:
     def get_status(self) -> dict:
         return {"enabled": self._enabled.is_set(), "state": self._state,
                 "detail": self._detail, "stt_backend": self._backend,
-                "online_stt_allowed": self.cfg.allow_online_stt}
+                "online_stt_allowed": self.cfg.allow_online_stt,
+                "last_heard": self._last_heard, "last_reply": self._last_reply}
 
     def get_diagnostics(self) -> dict:
         """Report voice prerequisites without opening the microphone or downloading models."""
@@ -186,13 +189,24 @@ class RealtimeVoiceController:
                     except Exception as exc:
                         self._initialization_errors.append(f"Vosk ({path}): {exc}")
                         log.warning("Vosk model unavailable at %s: %s", path, exc)
-        if self.cfg.allow_online_stt and pref == "online" and self._online_recognizer is not None:
+        if (
+            self._backend == "none"
+            and self.cfg.allow_online_stt
+            and pref in {"auto", "online", "google"}
+            and self._online_recognizer is not None
+        ):
             self._backend = "online-google"
-        if self.cfg.stt_provider == "auto" and self._backend == "none":
-            self._backend = "none"
         if self.cfg.wake_word.lower().strip() in {"hey jarvis", "jarvis"} and OpenWakeWordModel is not None:
             try:
-                self._wake = OpenWakeWordModel(wakeword_models=["hey_jarvis"], download_models=False)
+                _rl = logging.getLogger()
+                _pl = _rl.level
+                _rl.setLevel(logging.ERROR)
+                try:
+                    with _warnings.catch_warnings():
+                        _warnings.simplefilter("ignore")
+                        self._wake = OpenWakeWordModel(wakeword_models=["hey_jarvis"], download_models=False)
+                finally:
+                    _rl.setLevel(_pl)
             except Exception as exc:
                 self._initialization_errors.append(f"Wake-word model: {exc}")
                 log.info("openWakeWord unavailable; transcript wake-word fallback active: %s", exc)
@@ -243,10 +257,16 @@ class RealtimeVoiceController:
             self._status("unavailable", f"Speech model initialization failed: {exc}")
             return False
         if self._backend == "none":
-            detail = "No permitted STT backend is available. Install an offline model or explicitly enable online STT."
+            detail = "No permitted STT backend is available. Install an offline model or enable online STT in Dashboard."
             if self._initialization_errors:
                 detail += " " + "; ".join(self._initialization_errors)
+            log.warning(detail)
             self._status("unavailable", detail)
+            if self.tts_speak:
+                threading.Thread(
+                    target=lambda: self.tts_speak("Mic backend ready nahi hai Boss, Dashboard check kar lein."),
+                    daemon=True,
+                ).start()
             return False
         with self._lock:
             if self._enabled.is_set():
@@ -469,10 +489,11 @@ class RealtimeVoiceController:
             # Discard queued work if listening was disabled after dequeue.
             if not self._enabled.is_set() or self._stop.is_set():
                 continue
+            self._last_heard = command
             self._status("processing", "Executing recognized command.")
             cue_timer: Optional[threading.Timer] = None
             if self.tts_speak and self._enabled.is_set():
-                cue_timer = threading.Timer(0.45, lambda: self._speak_cue_async("thinking"))
+                cue_timer = threading.Timer(0.75, lambda: self._speak_cue_async("thinking"))
                 cue_timer.daemon = True
                 cue_timer.start()
             try:
@@ -486,6 +507,7 @@ class RealtimeVoiceController:
             cue_t = self._cue_thread
             if cue_t and cue_t.is_alive() and cue_t is not threading.current_thread():
                 cue_t.join(timeout=4.0)
+            self._last_reply = str(reply or "")[:400]
             if reply and self.tts_speak and self._enabled.is_set():
                 self._status("speaking", "JARVIS is speaking.")
                 try:

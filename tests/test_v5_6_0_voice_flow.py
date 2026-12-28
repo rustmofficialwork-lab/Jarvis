@@ -28,7 +28,7 @@ class TestV560VoiceFlow(unittest.TestCase):
         statuses: list[str] = []
 
         def _slow_cmd(_text: str) -> str:
-            time.sleep(0.6)
+            time.sleep(0.9)
             return "Kaam ho gaya Boss."
 
         ctrl = RealtimeVoiceController(
