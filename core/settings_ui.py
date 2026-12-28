@@ -140,8 +140,14 @@ class SettingsWindow:
             self._owns_root = True
             self.root = tk.Tk()
 
-        self.root.title("JARVIS v5  |  Control Center")
-        self.root.geometry("960x760")
+        try:
+            import ctypes
+            ctypes.windll.shcore.SetProcessDpiAwareness(1)
+        except Exception:
+            pass
+        self.root.title("JARVIS  |  Control Center")
+        self.root.geometry("980x780")
+        self.root.minsize(820, 620)
         self.root.minsize(840, 680)
         self.root.configure(bg=self.BG)
         self.root.attributes("-topmost", True)
@@ -168,16 +174,34 @@ class SettingsWindow:
             background=[("selected", "#143854")],
             foreground=[("selected", self.CYAN)],
         )
-        style.configure("J.TButton", font=("Helvetica", 10, "bold"), padding=(14, 8))
+        style.theme_use("clam")
+        style.configure(
+            "J.TButton",
+            background="#0e2238",
+            foreground="#38bdf8",
+            bordercolor="#0ea5e9",
+            lightcolor="#0e2238",
+            darkcolor="#0e2238",
+            focuscolor="#0e2238",
+            borderwidth=1,
+            relief="flat",
+            font=("Segoe UI", 9, "bold"),
+            padding=(12, 6),
+        )
+        style.map(
+            "J.TButton",
+            background=[("active", "#0369a1"), ("pressed", "#0284c7")],
+            foreground=[("active", "#ffffff")],
+        )
 
         outer = tk.Frame(self.root, bg=self.BG)
-        outer.pack(fill="both", expand=True, padx=26, pady=20)
+        outer.pack(fill="both", expand=True, padx=20, pady=14)
 
         header = tk.Frame(outer, bg=self.BG)
-        header.pack(fill="x", pady=(0, 14))
+        header.pack(fill="x", pady=(0, 10))
         tk.Label(
             header, text="JARVIS CONTROL CENTER", bg=self.BG, fg=self.FG,
-            font=("Helvetica", 20, "bold"),
+            font=("Segoe UI", 18, "bold"),
         ).pack(anchor="w")
         tk.Label(
             header,

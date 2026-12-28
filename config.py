@@ -124,7 +124,7 @@ def ensure_directories(base_dir: Path = BASE_DIR) -> None:
 def load_version_info(base_dir: Path = BASE_DIR) -> Dict[str, str]:
     """Load version metadata, falling back to the built-in version values."""
     version_file = base_dir / "version.json"
-    default = {"name": "JARVIS", "version": "5.5.3", "channel": "stable"}
+    default = {"name": "JARVIS", "version": "5.5.5", "channel": "stable"}
     if not version_file.exists():
         return default
     try:
@@ -184,7 +184,7 @@ class JarvisConfig:
     voice_enabled: bool = False
     hud_enabled: bool = True
     wake_word: str = "jarvis"
-    tts_voice: str = "en-IN-NeerjaNeural"
+    tts_voice: str = "en-IN-PrabhatNeural"
     stt_engine: str = "auto"
     voice_auto_start: bool = False
     voice_wake_word: str = "hey jarvis"
@@ -226,7 +226,7 @@ class JarvisConfig:
     # Version
     browser_auto_install: bool = False
     auto_backup: bool = True
-    version: str = "5.5.3"
+    version: str = "5.5.5"
 
     @classmethod
     def from_env(cls, base_dir: Path | None = None, load_env: bool = True) -> "JarvisConfig":
@@ -276,7 +276,7 @@ class JarvisConfig:
             voice_enabled=_parse_bool(os.environ.get("JARVIS_VOICE_ENABLED"), False),
             hud_enabled=_parse_bool(os.environ.get("JARVIS_HUD_ENABLED"), True),
             wake_word=os.environ.get("JARVIS_WAKE_WORD", "jarvis").strip().lower(),
-            tts_voice=os.environ.get("JARVIS_TTS_VOICE", "en-IN-NeerjaNeural").strip(),
+            tts_voice=os.environ.get("JARVIS_TTS_VOICE", "en-IN-PrabhatNeural").strip(),
             stt_engine=os.environ.get("JARVIS_STT_ENGINE", "auto").strip().lower(),
             voice_auto_start=_parse_bool(os.environ.get("VOICE_AUTO_START"), False),
             voice_wake_word=os.environ.get("VOICE_WAKE_WORD", "hey jarvis").strip(),
@@ -308,7 +308,7 @@ class JarvisConfig:
             github_repo=os.environ.get("JARVIS_GITHUB_REPO", "").strip(),
             browser_auto_install=_parse_bool(os.environ.get("JARVIS_BROWSER_AUTO_INSTALL"), False),
             auto_backup=_parse_bool(os.environ.get("JARVIS_AUTO_BACKUP"), True),
-            version=ver.get("version", "5.5.3"),
+            version=ver.get("version", "5.5.5"),
         )
 
     def configured_cloud_providers(self) -> List[str]:

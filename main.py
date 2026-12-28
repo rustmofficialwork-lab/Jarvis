@@ -24,7 +24,7 @@ if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
 from bootstrap import ensure_default_files  # noqa: E402
-from config import JarvisConfig  # noqa: E402
+from config import JarvisConfig, save_env_key  # noqa: E402
 from core.agents import MultiAgentSwarm  # noqa: E402
 from core.background_worker import BackgroundWorker  # noqa: E402
 from core.benchmark import SelfBenchmark  # noqa: E402
@@ -130,6 +130,10 @@ class JarvisApp:
             port=self.config.dashboard_port,
             snapshot_fn=self.get_status_snapshot,
             rollback_fn=lambda snapshot_id: self.brain.restore_snapshot(snapshot_id, confirmed=True),
+            settings_get_fn=self._dashboard_get_settings,
+            settings_save_fn=self._dashboard_save_settings,
+            test_provider_fn=self._dashboard_test_provider,
+            memory_prune_fn=self._dashboard_prune_memory,
         )
         self.device_bridge = DeviceBridgeServer(
             host=self.config.device_bridge_host,
@@ -214,9 +218,115 @@ class JarvisApp:
         }
 
     def _open_settings(self) -> None:
-        """Lazy-load Settings UI so headless environments never crash on import."""
-        from core.settings_ui import open_settings
-        open_settings(self.config, on_saved=self.reload_runtime_config)
+        """Open the unified Dashboard & Control Center in the default browser."""
+        self.dashboard.start(open_browser=True)
+
+    def _dashboard_get_settings(self) -> Dict[str, object]:
+        """Return non-secret settings and boolean provider state for the unified Dashboard."""
+        return {
+            "version": self.config.version,
+            "providers": {
+                "cerebras": bool(self.config.cerebras_api_key),
+                "groq": bool(self.config.groq_api_key),
+                "gemini": bool(self.config.gemini_api_key),
+                "openrouter": bool(self.config.openrouter_api_key),
+                "nvidia": bool(self.config.nvidia_api_key),
+            },
+            "ollama_model": self.config.ollama_model,
+            "ollama_base_url": self.config.ollama_base_url,
+            "tts_voice": self.config.tts_voice,
+            "voice_wake_word": self.config.voice_wake_word,
+            "voice_language_mode": self.config.voice_language_mode,
+            "voice_stt_provider": self.config.voice_stt_provider,
+            "voice_barge_in_enabled": self.config.voice_barge_in_enabled,
+            "voice_allow_online_stt": self.config.voice_allow_online_stt,
+            "voice_auto_start": self.config.voice_auto_start,
+            "hud_enabled": self.config.hud_enabled,
+            "auto_heal": self.config.auto_heal,
+            "auto_skill_synthesis": self.config.auto_skill_synthesis,
+            "proactive_enabled": self.config.proactive_enabled,
+            "mcp_enabled": self.config.mcp_enabled,
+            "browser_auto_install": self.config.browser_auto_install,
+            "auto_backup": self.config.auto_backup,
+        }
+
+    def _dashboard_save_settings(self, payload: Dict[str, object]) -> Dict[str, object]:
+        """Persist API keys and preferences submitted from the unified Dashboard."""
+        from core.secure_store import SecureCredentialStore
+        from core.settings_ui import PROVIDERS
+
+        env_path = self.config.base_dir / ".env"
+        cred_store = SecureCredentialStore(self.config.base_dir)
+        keys = payload.get("keys")
+        if isinstance(keys, dict):
+            for provider, raw_val in keys.items():
+                pid = str(provider).strip().lower()
+                if pid not in PROVIDERS:
+                    continue
+                key = str(raw_val or "").strip()
+                if not key:
+                    continue
+                meta = PROVIDERS[pid]
+                cred_store.set_secret(meta["env"], key, mirror_env=True)
+                setattr(self.config, meta["key_attr"], key)
+
+        prefs = payload.get("prefs")
+        if isinstance(prefs, dict):
+            str_map = {
+                "voice_wake_word": "VOICE_WAKE_WORD",
+                "voice_language_mode": "VOICE_LANGUAGE_MODE",
+                "tts_voice": "JARVIS_TTS_VOICE",
+                "voice_stt_provider": "VOICE_STT_PROVIDER",
+            }
+            for attr, env_key in str_map.items():
+                if attr in prefs:
+                    val = str(prefs[attr] or "").strip()
+                    if val:
+                        save_env_key(env_key, val, env_path)
+                        setattr(self.config, attr, val)
+            bool_map = {
+                "voice_auto_start": "VOICE_AUTO_START",
+                "voice_barge_in_enabled": "VOICE_BARGE_IN_ENABLED",
+                "voice_allow_online_stt": "VOICE_ALLOW_ONLINE_STT",
+                "hud_enabled": "JARVIS_HUD_ENABLED",
+                "auto_heal": "JARVIS_AUTO_HEAL",
+                "auto_skill_synthesis": "JARVIS_AUTO_SKILL_SYNTHESIS",
+                "proactive_enabled": "JARVIS_PROACTIVE_ENABLED",
+                "mcp_enabled": "MCP_ENABLED",
+                "browser_auto_install": "JARVIS_BROWSER_AUTO_INSTALL",
+                "auto_backup": "JARVIS_AUTO_BACKUP",
+            }
+            for attr, env_key in bool_map.items():
+                if attr in prefs:
+                    val = bool(prefs[attr])
+                    save_env_key(env_key, "true" if val else "false", env_path)
+                    setattr(self.config, attr, val)
+
+        self.reload_runtime_config()
+        return {"ok": True, "settings": self._dashboard_get_settings()}
+
+    def _dashboard_test_provider(self, provider: str, api_key: str = "") -> Dict[str, object]:
+        """Test either a newly typed API key or the currently saved key for a provider."""
+        from core.settings_ui import PROVIDERS, check_provider_connection
+
+        pid = (provider or "").strip().lower()
+        meta = PROVIDERS.get(pid)
+        if not meta:
+            return {"ok": False, "detail": f"Unknown provider: {pid}"}
+        key = (api_key or "").strip() or str(getattr(self.config, meta["key_attr"], "") or "").strip()
+        if not key:
+            return {"ok": False, "detail": "Not configured"}
+        ok, detail = check_provider_connection(
+            pid,
+            key,
+            gemini_api_version=self.config.gemini_api_version,
+        )
+        return {"ok": ok, "detail": detail}
+
+    def _dashboard_prune_memory(self) -> Dict[str, object]:
+        """Trigger safe memory expiration pruning from the unified Dashboard."""
+        res = self.memory.prune_expired()
+        return {"ok": True, "result": res}
 
     def reload_runtime_config(self) -> None:
         """Refresh live LLM routing and voice config after Settings are saved."""

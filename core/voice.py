@@ -262,7 +262,7 @@ class VoiceEngine:
             async def _synth() -> None:
                 selected_voice = self.config.tts_voice
                 if re.search(r"[\u0900-\u097F]", text) and not selected_voice.lower().startswith("hi-"):
-                    selected_voice = "hi-IN-SwaraNeural"
+                    selected_voice = "hi-IN-MadhurNeural"
                 comm = edge_tts.Communicate(text, selected_voice)
                 await comm.save(str(tmp_mp3))
 
@@ -299,6 +299,17 @@ class VoiceEngine:
             import pyttsx3  # type: ignore
             if self._pyttsx_engine is None:
                 self._pyttsx_engine = pyttsx3.init()
+                try:
+                    voices = self._pyttsx_engine.getProperty("voices") or []
+                    male_tokens = ("prabhat", "madhur", "rishi", "david", "mark", "george", "daniel", "male")
+                    female_tokens = ("zira", "heera", "neerja", "swara", "female")
+                    for v in voices:
+                        vname = f"{getattr(v, 'name', '')} {getattr(v, 'id', '')}".lower()
+                        if any(tok in vname for tok in male_tokens) and not any(f in vname for f in female_tokens):
+                            self._pyttsx_engine.setProperty("voice", v.id)
+                            break
+                except Exception:
+                    pass
             self._pyttsx_engine.say(text)
             self._pyttsx_engine.runAndWait()
             return True
@@ -325,6 +336,7 @@ class VoiceEngine:
             ps = (
                 "Add-Type -AssemblyName System.Speech; "
                 "$s=New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+                "try { $s.SelectVoiceByHints([System.Speech.Synthesis.VoiceGender]::Male) } catch {}; "
                 f"$s.Speak('{safe}')"
             )
             cmd = ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps]

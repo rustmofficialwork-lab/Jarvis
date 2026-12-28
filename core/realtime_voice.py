@@ -34,7 +34,16 @@ try:
 except ImportError:
     KaldiRecognizer = VoskModel = None
 try:
-    from openwakeword.model import Model as OpenWakeWordModel
+    import warnings as _warnings
+    _root_logger = logging.getLogger()
+    _prev_root_level = _root_logger.level
+    _root_logger.setLevel(logging.ERROR)
+    try:
+        with _warnings.catch_warnings():
+            _warnings.simplefilter("ignore")
+            from openwakeword.model import Model as OpenWakeWordModel
+    finally:
+        _root_logger.setLevel(_prev_root_level)
 except ImportError:
     OpenWakeWordModel = None
 try:

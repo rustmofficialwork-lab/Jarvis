@@ -169,6 +169,11 @@ class FloatingHUD:
         try:
             import tkinter as tk
 
+            try:
+                import ctypes
+                ctypes.windll.shcore.SetProcessDpiAwareness(1)
+            except Exception:
+                pass
             root = tk.Tk()
             self._root = root
             root.title("JARVIS Holographic Orb")

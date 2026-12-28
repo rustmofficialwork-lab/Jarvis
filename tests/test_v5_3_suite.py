@@ -1,4 +1,4 @@
-"""Automated tests for JARVIS v5.5.3 evals, verifier, MCP config, and CI workflow."""
+"""Automated tests for JARVIS v5.5.4 evals, verifier, MCP config, and CI workflow."""
 from __future__ import annotations
 
 import json
@@ -21,7 +21,7 @@ class TestV53Suite(unittest.TestCase):
 
     def test_verify_live_setup_offline_safe(self) -> None:
         report = run_verification(probe_network=False)
-        self.assertEqual(report["version"], "5.5.3")
+        self.assertEqual(report["version"], "5.5.5")
         self.assertEqual(report["local_model_pinned"], "qwen2.5:1.5b")
         self.assertIn("providers", report)
         self.assertIn("voice", report)
