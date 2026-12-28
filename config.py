@@ -124,7 +124,7 @@ def ensure_directories(base_dir: Path = BASE_DIR) -> None:
 def load_version_info(base_dir: Path = BASE_DIR) -> Dict[str, str]:
     """Load version metadata, falling back to the built-in version values."""
     version_file = base_dir / "version.json"
-    default = {"name": "JARVIS", "version": "5.5.0", "channel": "stable"}
+    default = {"name": "JARVIS", "version": "5.5.2", "channel": "stable"}
     if not version_file.exists():
         return default
     try:
@@ -226,7 +226,7 @@ class JarvisConfig:
     # Version
     browser_auto_install: bool = False
     auto_backup: bool = True
-    version: str = "5.5.0"
+    version: str = "5.5.2"
 
     @classmethod
     def from_env(cls, base_dir: Path | None = None, load_env: bool = True) -> "JarvisConfig":
@@ -308,7 +308,7 @@ class JarvisConfig:
             github_repo=os.environ.get("JARVIS_GITHUB_REPO", "").strip(),
             browser_auto_install=_parse_bool(os.environ.get("JARVIS_BROWSER_AUTO_INSTALL"), False),
             auto_backup=_parse_bool(os.environ.get("JARVIS_AUTO_BACKUP"), True),
-            version=ver.get("version", "5.5.0"),
+            version=ver.get("version", "5.5.2"),
         )
 
     def configured_cloud_providers(self) -> List[str]:
