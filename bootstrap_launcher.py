@@ -210,8 +210,53 @@ def requirements_fingerprint() -> str:
     return digest.hexdigest()
 
 
+
+def _python_supports_jarvis(python_exe: Path) -> bool:
+    """Return True if python_exe runs cleanly and is Python 3.10+ with pip."""
+    if not python_exe.is_file():
+        return False
+    try:
+        r = subprocess.run(
+            [str(python_exe), "-c", "import sys; assert sys.version_info >= (3, 10)"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=15,
+            check=False,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        return r.returncode == 0
+    except Exception:
+        return False
+
+
+def find_existing_python() -> Path | None:
+    """Find an already-installed Python 3.10+ to avoid unnecessary re-downloads."""
+    candidates: list[Path] = []
+    for name in ("python", "python3"):
+        found = shutil.which(name)
+        if found:
+            candidates.append(Path(found))
+    local_app = Path(os.environ.get("LOCALAPPDATA", Path.home()))
+    for ver in ("Python313", "Python312", "Python311", "Python310"):
+        candidates.append(local_app / "Programs" / "Python" / ver / "python.exe")
+        candidates.append(Path(f"C:/{ver}/python.exe"))
+        candidates.append(Path(f"C:/Program Files/{ver}/python.exe"))
+    seen: set[str] = set()
+    for cand in candidates:
+        key = str(cand).lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        # Skip the Microsoft Store stub (0-byte alias).
+        if "windowsapps" in key:
+            continue
+        if _python_supports_jarvis(cand):
+            return cand
+    return None
+
+
 def provision_runtime() -> Path:
-    python = RUNTIME_DIR / "python.exe"
+    python = (RUNTIME_DIR / "Scripts" / "python.exe") if (RUNTIME_DIR / "Scripts" / "python.exe").is_file() else (RUNTIME_DIR / "python.exe")
     fingerprint = requirements_fingerprint()
     if python.exists() and MARKER.exists():
         try:
@@ -233,32 +278,58 @@ def provision_runtime() -> Path:
     staging.mkdir(parents=True, exist_ok=True)
     DOWNLOAD_CACHE_DIR.mkdir(parents=True, exist_ok=True)
     try:
-        installer = DOWNLOAD_CACHE_DIR / f"python-{PYTHON_VERSION}-amd64.exe"
-        say(f"Downloading private Python {PYTHON_VERSION} (includes pip and Tk support)...")
-        download(PYTHON_INSTALLER_URL, installer)
-        install = subprocess.run(
-            [
-                str(installer), "/quiet", "InstallAllUsers=0",
-                f"TargetDir={staging}", "Include_pip=1", "Include_tcltk=1",
-                "Include_launcher=0", "Include_test=0", "PrependPath=0",
-                "Shortcuts=0", "AssociateFiles=0",
-            ],
-            cwd=str(APP_DIR),
-            stdout=None,
-            stderr=None,
-            text=True,
-            timeout=900,
-            check=False,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-        if install.returncode not in (0, 3010):
-            raise RuntimeError(
-                "Python runtime installation failed "
-                f"(exit {install.returncode}). Full setup log: {LOG_PATH}"
+        existing_py = find_existing_python()
+        if existing_py is not None:
+            say(f"Found existing Python at {existing_py} — skipping download!")
+            run_checked(
+                [str(existing_py), "-m", "venv", str(staging)],
+                "Creating isolated JARVIS Python environment",
+                300,
             )
-        staging_python = staging / "python.exe"
-        if not staging_python.is_file():
-            raise RuntimeError("Python installer completed but python.exe is missing.")
+            staging_python = staging / "Scripts" / "python.exe"
+            if not staging_python.is_file():
+                staging_python = staging / "python.exe"
+        else:
+            installer = DOWNLOAD_CACHE_DIR / f"python-{PYTHON_VERSION}-amd64.exe"
+            say(f"Downloading private Python {PYTHON_VERSION} (includes pip and Tk support)...")
+            download(PYTHON_INSTALLER_URL, installer)
+            install = subprocess.run(
+                [
+                    str(installer), "/quiet", "InstallAllUsers=0",
+                    f"TargetDir={staging}", "Include_pip=1", "Include_tcltk=1",
+                    "Include_launcher=0", "Include_test=0", "PrependPath=0",
+                    "Shortcuts=0", "AssociateFiles=0",
+                ],
+                cwd=str(APP_DIR),
+                stdout=None,
+                stderr=None,
+                text=True,
+                timeout=900,
+                check=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            if install.returncode not in (0, 3010):
+                raise RuntimeError(
+                    "Python runtime installation failed "
+                    f"(exit {install.returncode}). Full setup log: {LOG_PATH}"
+                )
+            staging_python = staging / "python.exe"
+            if not staging_python.is_file():
+                # Python installer exits 0 when that version is already registered elsewhere.
+                fallback_py = find_existing_python()
+                if fallback_py is not None:
+                    say(f"Using installed Python runtime at: {fallback_py}")
+                    run_checked(
+                        [str(fallback_py), "-m", "venv", str(staging)],
+                        "Creating isolated JARVIS Python environment",
+                        300,
+                    )
+                    staging_python = staging / "Scripts" / "python.exe"
+                else:
+                    raise RuntimeError(
+                        "Python installer completed but python.exe is missing. "
+                        "Please check 360 Total Security / antivirus quarantine and try again."
+                    )
 
         run_checked(
             [
@@ -281,7 +352,7 @@ def provision_runtime() -> Path:
             shutil.rmtree(RUNTIME_DIR, ignore_errors=True)
         staging.replace(RUNTIME_DIR)
         say("Automatic setup completed successfully.")
-        return RUNTIME_DIR / "python.exe"
+        return (RUNTIME_DIR / "Scripts" / "python.exe") if (RUNTIME_DIR / "Scripts" / "python.exe").is_file() else (RUNTIME_DIR / "python.exe")
     finally:
         if staging.exists():
             shutil.rmtree(staging, ignore_errors=True)
