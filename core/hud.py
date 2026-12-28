@@ -18,6 +18,75 @@ STATE_COLORS: Dict[str, tuple[str, str, str]] = {
 }
 
 
+
+
+def _hex_to_rgb(hex_color: str) -> tuple[int, int, int]:
+    h = hex_color.lstrip("#")
+    return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16))
+
+
+def _render_orb_pil(size: int, t: float, pulse: float, outer_c: str, inner_c: str, accent_c: str, bg_key: str, state: str):
+    """Render a crisp 4x-supersampled anti-aliased holographic cyan orb via Pillow."""
+    from PIL import Image, ImageDraw, ImageFilter
+
+    scale = 4
+    S = size * scale
+    cx = S / 2.0
+    cy = S / 2.0
+    o_rgb = _hex_to_rgb(outer_c)
+    i_rgb = _hex_to_rgb(inner_c)
+    a_rgb = _hex_to_rgb(accent_c)
+    bg_rgb = _hex_to_rgb(bg_key)
+
+    base = Image.new("RGBA", (S, S), (*bg_rgb, 255))
+    glow = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    gdraw = ImageDraw.Draw(glow)
+
+    # Soft outer ambient glow
+    halo_r = (30 + pulse * (2.6 if state in {"LISTENING", "SPEAKING"} else 1.4)) * scale
+    for mult, alpha in ((1.18, 45), (1.02, 75), (0.82, 110)):
+        rr = halo_r * mult
+        gdraw.ellipse([cx - rr, cy - rr, cx + rr, cy + rr], fill=(*o_rgb, alpha))
+    glow = glow.filter(ImageFilter.GaussianBlur(radius=6 * scale))
+    base = Image.alpha_composite(base, glow)
+    draw = ImageDraw.Draw(base)
+
+    # Crisp outer rings
+    for pad, width, alpha in ((6.0, 1.4, 150), (2.0, 2.0, 230)):
+        rr = halo_r + pad * scale
+        draw.ellipse([cx - rr, cy - rr, cx + rr, cy + rr], outline=(*o_rgb, alpha), width=max(1, int(width * scale)))
+
+    # Smooth counter-rotating orbital arcs
+    angle = (t * 68) % 360
+    draw.arc([cx - 34 * scale, cy - 15 * scale, cx + 34 * scale, cy + 15 * scale], start=angle, end=angle + 148, fill=(*o_rgb, 240), width=int(2.2 * scale))
+    draw.arc([cx - 34 * scale, cy - 15 * scale, cx + 34 * scale, cy + 15 * scale], start=angle + 180, end=angle + 292, fill=(*a_rgb, 235), width=int(1.8 * scale))
+    draw.arc([cx - 25 * scale, cy - 29 * scale, cx + 25 * scale, cy + 29 * scale], start=(-angle * 0.75) % 360, end=((-angle * 0.75) % 360) + 112, fill=(*i_rgb, 220), width=int(1.8 * scale))
+
+    # Inner globe ring
+    globe_r = (21 + pulse * 1.0) * scale
+    draw.ellipse([cx - globe_r, cy - globe_r, cx + globe_r, cy + globe_r], outline=(*o_rgb, 210), width=int(1.6 * scale))
+
+    # Glowing central core
+    core_r = (9.5 + pulse * (1.8 if state == "SPEAKING" else 0.9)) * scale
+    draw.ellipse([cx - core_r - 3 * scale, cy - core_r - 3 * scale, cx + core_r + 3 * scale, cy + core_r + 3 * scale], outline=(*o_rgb, 180), width=int(1.4 * scale))
+    draw.ellipse([cx - core_r, cy - core_r, cx + core_r, cy + core_r], fill=(*i_rgb, 255), outline=(*o_rgb, 255), width=int(1.8 * scale))
+    cr = 4.2 * scale
+    draw.ellipse([cx - cr, cy - cr, cx + cr, cy + cr], fill=(236, 254, 255, 255))
+
+    # Crisp orbiting particles
+    for i in range(6):
+        a = t * 1.45 + i * (math.tau / 6)
+        orbit = (27 + 2.0 * math.sin(t + i)) * scale
+        px = cx + math.cos(a) * orbit
+        py = cy + math.sin(a) * orbit * 0.56
+        dot = (2.1 if i % 2 == 0 else 1.4) * scale
+        col = (*a_rgb, 255) if i % 2 == 0 else (*o_rgb, 240)
+        draw.ellipse([px - dot, py - dot, px + dot, py + dot], fill=col)
+
+    # Downsample with LANCZOS for silky-smooth anti-aliasing
+    return base.convert("RGB").resize((size, size), Image.Resampling.LANCZOS)
+
+
 class FloatingHUD:
     """Voice-first always-on-top holographic orb with minimal futuristic controls."""
 
@@ -231,7 +300,21 @@ class FloatingHUD:
 
                 canvas.delete("all")
 
-                # Compact sleek cyan holographic orb (fits cleanly inside 96x96)
+                if _pil_ok:
+                    try:
+                        from PIL import ImageTk
+                        frame = _render_orb_pil(size, t, pulse, outer_c, inner_c, accent_c, bg_key, self.state)
+                        photo = ImageTk.PhotoImage(frame)
+                        _img_holder["photo"] = photo
+                        canvas.create_image(0, 0, image=photo, anchor="nw")
+                        if hover["active"]:
+                            canvas.create_text(cx, size - 8, text=self.state, fill=accent_c, font=("Segoe UI", 7))
+                        root.after(40, animate)
+                        return
+                    except Exception:
+                        pass
+
+                # Compact sleek cyan holographic orb fallback (when Pillow is absent)
                 cy = size / 2
                 halo_r = 30 + pulse * (2.4 if self.state in {"LISTENING", "SPEAKING"} else 1.4)
                 for pad, width in ((6, 1), (2, 1.5)):
@@ -293,11 +376,7 @@ class FloatingHUD:
                         fill=accent_c if i % 2 == 0 else outer_c, outline="",
                     )
 
-                # Status indicator dot & subtle hover label
-                canvas.create_oval(
-                    cx + 26, cy + 22, cx + 33, cy + 29,
-                    fill=outer_c, outline="#ffffff", width=1,
-                )
+                # Subtle hover-only status label (no distracting corner dot)
                 if hover["active"]:
                     canvas.create_text(
                         cx, size - 10,
