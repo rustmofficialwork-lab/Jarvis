@@ -298,6 +298,8 @@ class VoiceEngine:
                 tmp_mp3.unlink(missing_ok=True)
 
     def _try_pyttsx3(self, text: str) -> bool:
+        if getattr(self, "_pyttsx_no_male", False):
+            return False
         try:
             import pyttsx3  # type: ignore
             if self._pyttsx_engine is None:
@@ -314,7 +316,9 @@ class VoiceEngine:
                             picked_male = True
                             break
                     if voices and not picked_male:
-                        # Refuse to speak in a default female system voice
+                        # Refuse to speak in a default female system voice and clear engine
+                        self._pyttsx_engine = None
+                        self._pyttsx_no_male = True
                         return False
                 except Exception:
                     pass
@@ -348,7 +352,9 @@ class VoiceEngine:
             ps = (
                 "Add-Type -AssemblyName System.Speech; "
                 "$s=New-Object System.Speech.Synthesis.SpeechSynthesizer; "
-                "$s.Rate = 1; try { $s.SelectVoiceByHints([System.Speech.Synthesis.VoiceGender]::Male) } catch {}; "
+                "$m=$s.GetInstalledVoices() | Where-Object { $_.Enabled -and $_.VoiceInfo.Gender -eq [System.Speech.Synthesis.VoiceGender]::Male -and $_.VoiceInfo.Name -notmatch 'Zira|Heera|Neerja|Swara|Aria|Jenny' } | Select-Object -First 1; "
+                "if (-not $m) { exit 2 }; "
+                "$s.SelectVoice($m.VoiceInfo.Name); $s.Rate = 1; "
                 f"$s.Speak('{safe}')"
             )
             cmd = ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps]

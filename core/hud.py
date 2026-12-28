@@ -93,6 +93,155 @@ def _render_orb_pil(size: int, t: float, pulse: float, outer_c: str, inner_c: st
     return base.convert("RGB").resize((size, size), Image.Resampling.LANCZOS)
 
 
+_OLED_FONT_CACHE: Dict[int, object] = {}
+
+
+def _get_oled_font(px: int):
+    """Load a clean bold sans font for the OLED bot screen (cached)."""
+    if px in _OLED_FONT_CACHE:
+        return _OLED_FONT_CACHE[px]
+    from PIL import ImageFont
+    candidates = (
+        "C:/Windows/Fonts/segoeuib.ttf",
+        "C:/Windows/Fonts/arialbd.ttf",
+        "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+    )
+    font = None
+    for fp in candidates:
+        try:
+            font = ImageFont.truetype(fp, px)
+            break
+        except Exception:
+            continue
+    if font is None:
+        font = ImageFont.load_default()
+    _OLED_FONT_CACHE[px] = font
+    return font
+
+
+def _render_bot_frame(base_bot_rgba, size: int, state: str, t: float, bg_rgb: tuple[int, int, int] = (1, 2, 3)):
+    """Composite a silky anti-aliased glowing OLED face inside the blank Obsidian Glass Bot Head."""
+    from PIL import Image, ImageDraw, ImageFilter
+
+    S = base_bot_rgba.width  # 256px master canvas for crisp downsampling
+    # Symmetrical pitch-black OLED glass interior bounds measured on 256x256 master
+    cx = S * 0.498
+    cy = S * 0.512
+    screen_w = S * 0.56
+
+    glow = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    fg = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow)
+    fd = ImageDraw.Draw(fg)
+
+    st = (state or "IDLE").upper()
+
+    if st == "LISTENING":
+        # Crisp glowing emerald-cyan LISTENING text + 5 live rounded sound bars
+        text_col = (110, 255, 224, 255)
+        bloom_col = (0, 255, 184, 195)
+        font = _get_oled_font(int(round(S * 0.082)))
+        gd.text((cx, cy - S * 0.095), "LISTENING", font=font, fill=bloom_col, anchor="mm")
+        fd.text((cx, cy - S * 0.095), "LISTENING", font=font, fill=text_col, anchor="mm")
+        bar_y = cy + S * 0.075
+        bar_w = S * 0.040
+        gap = S * 0.068
+        for i in range(5):
+            bx = cx + (i - 2) * gap
+            bh = S * (0.028 + abs(math.sin(t * 2.9 + i * 0.85)) * 0.082)
+            rect = [bx - bar_w / 2, bar_y - bh, bx + bar_w / 2, bar_y + bh]
+            rad = bar_w / 2
+            gd.rounded_rectangle(rect, radius=rad, fill=bloom_col)
+            col = (210, 255, 245, 255) if i == 2 else (0, 245, 185, 255)
+            fd.rounded_rectangle(rect, radius=rad, fill=col)
+
+    elif st == "THINKING":
+        # Crisp glowing cyan THINKING text + 3 smooth pulsing OLED dots
+        text_col = (165, 243, 252, 255)
+        bloom_col = (0, 217, 255, 200)
+        font = _get_oled_font(int(round(S * 0.085)))
+        gd.text((cx, cy - S * 0.095), "THINKING", font=font, fill=bloom_col, anchor="mm")
+        fd.text((cx, cy - S * 0.095), "THINKING", font=font, fill=text_col, anchor="mm")
+        dot_y = cy + S * 0.082
+        gap = S * 0.115
+        for i in range(3):
+            dx = cx + (i - 1) * gap
+            wave = (math.sin(t * 3.1 - i * 1.15) + 1.0) / 2.0
+            dr = S * (0.026 + wave * 0.017)
+            dy = dot_y - wave * (S * 0.022)
+            gd.ellipse([dx - dr * 1.25, dy - dr * 1.25, dx + dr * 1.25, dy + dr * 1.25], fill=(0, 217, 255, int(110 + 120 * wave)))
+            col = (224, 248, 255, 255) if wave > 0.65 else (56, 189, 248, 225)
+            fd.ellipse([dx - dr, dy - dr, dx + dr, dy + dr], fill=col)
+
+    elif st == "SPEAKING":
+        # 7 smooth glowing center-out cyan/ice-white audio waveform bars
+        bar_w = S * 0.042
+        gap = S * 0.068
+        for i in range(7):
+            bx = cx + (i - 3) * gap
+            env = 1.0 - abs(i - 3) * 0.15
+            bh = S * (0.032 + abs(math.sin(t * 3.6 + i * 0.78)) * 0.155 * env)
+            rect = [bx - bar_w / 2, cy - bh, bx + bar_w / 2, cy + bh]
+            rad = bar_w / 2
+            gd.rounded_rectangle(rect, radius=rad, fill=(56, 189, 248, 210))
+            col = (230, 248, 255, 255) if i in (2, 3, 4) else (56, 189, 248, 255)
+            fd.rounded_rectangle(rect, radius=rad, fill=col)
+
+    else:
+        # IDLE / standby: real expressive glossy cyan OLED desk-bot eyes with smooth blink + subtle glance
+        glance_cycle = math.sin(t * 0.28)
+        if glance_cycle > 0.65:
+            gx = S * 0.038
+        elif glance_cycle < -0.65:
+            gx = -S * 0.038
+        else:
+            gx = 0.0
+        gy = math.sin(t * 0.45) * (S * 0.010)
+
+        # Smooth blink curve every ~3.9s
+        blink_p = (t * 0.42) % 3.9
+        if blink_p > 3.65:
+            # Smooth close & reopen sine curve (1.0 open -> 0.10 slit -> 1.0 open)
+            bp = (blink_p - 3.65) / 0.25
+            open_k = max(0.10, abs(math.cos(bp * math.pi)))
+        else:
+            open_k = 1.0
+
+        eye_w = S * 0.145
+        eye_h = S * 0.195 * open_k
+        eye_sep = screen_w * 0.295
+        rad = min(eye_w, eye_h) * 0.44
+
+        for sign in (-1.0, 1.0):
+            ex = cx + sign * eye_sep + gx
+            ey = cy + gy
+            rect = [ex - eye_w / 2, ey - eye_h / 2, ex + eye_w / 2, ey + eye_h / 2]
+            gd.rounded_rectangle(rect, radius=rad, fill=(0, 217, 255, 225))
+            fd.rounded_rectangle(rect, radius=rad, fill=(34, 211, 238, 255))
+            # Subtle glossy ice-white inner eye shine when open
+            if open_k > 0.45:
+                in_rect = [
+                    ex - eye_w * 0.34,
+                    ey - eye_h * 0.34,
+                    ex + eye_w * 0.34,
+                    ey + eye_h * 0.34,
+                ]
+                fd.rounded_rectangle(in_rect, radius=rad * 0.65, fill=(140, 240, 255, 255))
+                sx = ex - eye_w * 0.18
+                sy = ey - eye_h * 0.22
+                sr = S * 0.022
+                fd.ellipse([sx - sr, sy - sr, sx + sr, sy + sr], fill=(235, 252, 255, 240))
+
+    # Real OLED bloom layer behind crisp foreground shapes
+    glow_blur = glow.filter(ImageFilter.GaussianBlur(radius=S * 0.028))
+    screen_layer = Image.alpha_composite(glow_blur, fg)
+    comp = Image.alpha_composite(base_bot_rgba, screen_layer)
+    bg_im = Image.new("RGBA", (S, S), (*bg_rgb, 255))
+    return Image.alpha_composite(bg_im, comp).convert("RGB").resize((size, size), Image.Resampling.LANCZOS)
+
+
 class FloatingHUD:
     """Voice-first always-on-top holographic orb with minimal futuristic controls."""
 
@@ -225,26 +374,25 @@ class FloatingHUD:
                 root_dir = Path(__file__).resolve().parent.parent
                 hd_path = root_dir / "assets" / "jarvis_bot_hd.png"
                 std_path = root_dir / "assets" / "jarvis_bot.png"
-                bot_sz = 104
+                bot_sz = 112
                 try:
                     from PIL import Image, ImageTk
                     src_p = hd_path if hd_path.exists() else std_path
                     if src_p.exists():
-                        im = Image.open(src_p).convert("RGBA").resize((bot_sz, bot_sz), Image.Resampling.LANCZOS)
-                        bg_im = Image.new("RGBA", (bot_sz, bot_sz), (1, 2, 3, 255))
-                        comp = Image.alpha_composite(bg_im, im).convert("RGB")
-                        return ImageTk.PhotoImage(comp), bot_sz
+                        master = Image.open(src_p).convert("RGBA").resize((256, 256), Image.Resampling.LANCZOS)
+                        frame0 = _render_bot_frame(master, bot_sz, "IDLE", 0.0, _hex_to_rgb(bg_key) if bg_key.startswith("#") else (1, 2, 3))
+                        return ImageTk.PhotoImage(frame0), bot_sz, master
                 except Exception:
                     pass
                 if std_path.exists():
                     try:
-                        return tk.PhotoImage(file=str(std_path)), 124
+                        return tk.PhotoImage(file=str(std_path)), 124, None
                     except Exception:
                         pass
-                return None, 0
+                return None, 0, None
 
             from pathlib import Path
-            bot_photo, bot_sz = _load_bot_image()
+            bot_photo, bot_sz, bot_master = _load_bot_image()
             _img_holder: Dict[str, object] = {"photo": bot_photo}
             _pil_ok = True  # kept for backwards test compatibility
             _pil_ok = _pil_ok
@@ -336,78 +484,26 @@ class FloatingHUD:
 
                 canvas.delete("all")
 
-                # ZERO outer rings — all animations live strictly inside the bot's black visor screen
-                if bot_photo is not None:
+                # ZERO outer rings — silky anti-aliased glowing OLED face rendered inside the blank glass head
+                if bot_master is not None:
+                    try:
+                        from PIL import ImageTk
+                        bob_y = math.sin(t * 1.1) * 1.8
+                        frame = _render_bot_frame(
+                            bot_master,
+                            bot_sz,
+                            self.state,
+                            t,
+                            _hex_to_rgb(bg_key) if bg_key.startswith("#") else (1, 2, 3),
+                        )
+                        live_photo = ImageTk.PhotoImage(frame)
+                        _img_holder["photo"] = live_photo
+                        canvas.create_image(cx, cy + bob_y, image=live_photo, anchor="center")
+                    except Exception:
+                        canvas.create_image(cx, cy, image=bot_photo, anchor="center")
+                elif bot_photo is not None:
                     bob_y = math.sin(t * 1.1) * 1.6
                     canvas.create_image(cx, cy + bob_y, image=bot_photo, anchor="center")
-                    k = bot_sz / 124.0
-                    ox = cx - (bot_sz / 2.0)
-                    oy = (cy + bob_y) - (bot_sz / 2.0)
-                    # Exact measured eye boxes on 124x124 assets/jarvis_bot.png
-                    eyes = (
-                        (ox + 19 * k, oy + 53 * k, ox + 34 * k, oy + 67 * k),
-                        (ox + 46 * k, oy + 53 * k, ox + 72 * k, oy + 67 * k),
-                    )
-                    # Seamless dark visor glass screen area covering both eyes
-                    vx0, vy0, vx1, vy1 = ox + 19 * k, oy + 47 * k, ox + 75 * k, oy + 72 * k
-                    vcx = (vx0 + vx1) / 2.0
-                    vcy = (vy0 + vy1) / 2.0
-
-                    def _cover_visor() -> None:
-                        r = 8 * k
-                        pts = [
-                            vx0 + r, vy0, vx1 - r, vy0,
-                            vx1, vy0, vx1, vy0 + r,
-                            vx1, vy1 - r, vx1, vy1,
-                            vx1 - r, vy1, vx0 + r, vy1,
-                            vx0, vy1, vx0, vy1 - r,
-                            vx0, vy0 + r, vx0, vy0,
-                        ]
-                        canvas.create_polygon(pts, smooth=True, fill="#020a0f", outline="")
-
-                    if self.state == "LISTENING":
-                        _cover_visor()
-                        canvas.create_text(
-                            vcx, vcy - 4.2 * k,
-                            text="LISTENING",
-                            fill="#00ffb8",
-                            font=("Segoe UI", max(6, int(round(6.6 * k))), "bold"),
-                        )
-                        for i in range(5):
-                            bx = vcx + (i - 2) * 5.2 * k
-                            bh = (2.2 + abs(math.sin(t * 2.8 + i * 0.9)) * 4.2) * k
-                            by = vcy + 5.2 * k
-                            col = "#99f6e4" if i == 2 else "#00ffb8"
-                            canvas.create_line(bx, by - bh, bx, by + bh, fill=col, width=max(1.5, 2.0 * k), capstyle="round")
-                    elif self.state == "THINKING":
-                        _cover_visor()
-                        canvas.create_text(
-                            vcx, vcy - 4.2 * k,
-                            text="THINKING",
-                            fill="#67e8f9",
-                            font=("Segoe UI", max(6, int(round(6.6 * k))), "bold"),
-                        )
-                        active_dot = int(t * 2.2) % 3
-                        for i in range(3):
-                            dx = vcx + (i - 1) * 7.2 * k
-                            dy = vcy + 5.0 * k + (-1.4 * k if i == active_dot else 0.0)
-                            dr = (2.3 if i == active_dot else 1.7) * k
-                            col = "#e0f2fe" if i == active_dot else "#0ea5e9"
-                            canvas.create_oval(dx - dr, dy - dr, dx + dr, dy + dr, fill=col, outline="")
-                    elif self.state == "SPEAKING":
-                        _cover_visor()
-                        for i in range(7):
-                            bx = vcx + (i - 3) * 5.0 * k
-                            env = 1.0 - (abs(i - 3) * 0.16)
-                            bh = (2.2 + abs(math.sin(t * 3.4 + i * 0.85)) * 7.0 * env) * k
-                            col = "#e0f2fe" if i in (2, 3, 4) else "#38bdf8"
-                            canvas.create_line(bx, vcy - bh, bx, vcy + bh, fill=col, width=max(1.6, 2.3 * k), capstyle="round")
-                    else:
-                        # IDLE / standby: normal glowing cyan eyes with smooth natural blink
-                        blink_phase = (t * 0.45) % 4.0
-                        if blink_phase > 3.84:
-                            for ex0, ey0, ex1, ey1 in eyes:
-                                canvas.create_rectangle(ex0, ey0, ex1, ey1, fill="#02080d", outline="")
                 else:
                     # Pure fallback if assets/jarvis_bot.png was deleted
                     r = 40 + math.sin(t * 1.6) * 2.0
@@ -415,7 +511,7 @@ class FloatingHUD:
                     canvas.create_oval(cx - 24, cy - 10, cx - 8, cy - 4, fill=outer_c, outline="")
                     canvas.create_oval(cx + 8, cy - 10, cx + 24, cy - 4, fill=outer_c, outline="")
 
-                root.after(40, animate)
+                root.after(55, animate)
 
             animate()
             root.mainloop()
