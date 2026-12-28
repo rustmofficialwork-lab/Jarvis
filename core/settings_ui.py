@@ -6,6 +6,7 @@ the double-Tk event-loop bug).
 """
 from __future__ import annotations
 
+import json
 import threading
 import urllib.error
 import urllib.request
@@ -21,6 +22,7 @@ PROVIDERS: Dict[str, Dict[str, str]] = {
     "Cerebras": {
         "id": "cerebras",
         "key_attr": "cerebras_api_key",
+        "model_attr": "cerebras_model",
         "env": "CEREBRAS_API_KEY",
         "endpoint": "https://api.cerebras.ai/v1/models",
         "kind": "bearer",
@@ -29,6 +31,7 @@ PROVIDERS: Dict[str, Dict[str, str]] = {
     "Groq": {
         "id": "groq",
         "key_attr": "groq_api_key",
+        "model_attr": "groq_fast_model",
         "env": "GROQ_API_KEY",
         "endpoint": "https://api.groq.com/openai/v1/models",
         "kind": "bearer",
@@ -37,6 +40,7 @@ PROVIDERS: Dict[str, Dict[str, str]] = {
     "Gemini": {
         "id": "gemini",
         "key_attr": "gemini_api_key",
+        "model_attr": "gemini_fast_model",
         "env": "GEMINI_API_KEY",
         "endpoint": "https://generativelanguage.googleapis.com/v1/models",
         "kind": "gemini",
@@ -45,6 +49,7 @@ PROVIDERS: Dict[str, Dict[str, str]] = {
     "OpenRouter": {
         "id": "openrouter",
         "key_attr": "openrouter_api_key",
+        "model_attr": "openrouter_model",
         "env": "OPENROUTER_API_KEY",
         "endpoint": "https://openrouter.ai/api/v1/models",
         "kind": "bearer",
@@ -53,6 +58,7 @@ PROVIDERS: Dict[str, Dict[str, str]] = {
     "NVIDIA": {
         "id": "nvidia",
         "key_attr": "nvidia_api_key",
+        "model_attr": "nvidia_model",
         "env": "NVIDIA_API_KEY",
         "endpoint": "https://integrate.api.nvidia.com/v1/models",
         "kind": "bearer",
@@ -66,39 +72,69 @@ def check_provider_connection(
     api_key: str,
     timeout: int = 10,
     gemini_api_version: str = "v1",
+    model: str = "",
 ) -> tuple[bool, str]:
-    """Verify a key against the provider's authenticated models endpoint without exposing secrets."""
+    """Verify credentials by making a tiny real generation request with the selected model."""
     meta = PROVIDERS.get(provider)
     if not meta:
         return False, f"Unknown provider: {provider}"
     clean_key = (api_key or "").strip()
     if not clean_key:
         return False, "No API key saved"
-    endpoint = meta["endpoint"]
+    model_id = (model or "").strip()
+    if not model_id:
+        return False, "No model selected"
+
     headers = {"Accept": "application/json", "User-Agent": "JARVIS-Desktop/5"}
     if meta["kind"] == "gemini":
-        ver = (gemini_api_version or "v1").strip()
-        endpoint = f"https://generativelanguage.googleapis.com/{ver}/models"
+        version = (gemini_api_version or "v1").strip()
+        endpoint = f"https://generativelanguage.googleapis.com/{version}/models/{model_id}:generateContent"
         headers["x-goog-api-key"] = clean_key
+        payload = {
+            "contents": [{"role": "user", "parts": [{"text": "Reply with OK."}]}],
+            "generationConfig": {"temperature": 0, "maxOutputTokens": 8},
+        }
     else:
+        endpoint = meta["endpoint"].rsplit("/models", 1)[0] + "/chat/completions"
         headers["Authorization"] = f"Bearer {clean_key}"
+        payload = {
+            "model": model_id,
+            "messages": [{"role": "user", "content": "Reply with OK."}],
+            "temperature": 0,
+            "max_tokens": 8,
+        }
 
-    req = urllib.request.Request(endpoint, headers=headers, method="GET")
+    req = urllib.request.Request(
+        endpoint,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json", **headers},
+        method="POST",
+    )
     try:
         with urllib.request.urlopen(req, timeout=timeout) as response:
-            if 200 <= response.status < 300:
-                return True, "API key verified"
-            return False, f"HTTP {response.status}"
+            data = json.loads(response.read().decode("utf-8"))
+        if meta["kind"] == "gemini":
+            candidates = data.get("candidates") or []
+            parts = (candidates[0].get("content") or {}).get("parts") or [] if candidates else []
+            answer = "".join(str(part.get("text", "")) for part in parts).strip()
+        else:
+            choices = data.get("choices") or []
+            answer = str((choices[0].get("message") or {}).get("content", "")).strip() if choices else ""
+        if not answer:
+            return False, "API reached the model, but it returned an empty response"
+        return True, f"API working · {model_id}"
     except urllib.error.HTTPError as exc:
-        if exc.code == 401:
-            return False, "Invalid API key (HTTP 401)"
-        if exc.code == 403:
-            return False, "Access denied (HTTP 403)"
-        if exc.code == 429:
-            return False, "Rate limited (HTTP 429)"
-        return False, f"Rejected (HTTP {exc.code})"
-    except (urllib.error.URLError, TimeoutError, OSError):
-        return False, "Connection failed or timed out"
+        detail = ""
+        try:
+            body = json.loads(exc.read().decode("utf-8", errors="replace"))
+            error = body.get("error", {}) if isinstance(body, dict) else {}
+            detail = str(error.get("message") or error.get("status") or "") if isinstance(error, dict) else str(error)
+        except (OSError, ValueError):
+            pass
+        detail = detail.replace(clean_key, "[redacted]")[:180]
+        return False, f"HTTP {exc.code}" + (f": {detail}" if detail else "")
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        return False, f"Connection failed: {str(exc).replace(clean_key, '[redacted]')[:160]}"
 
 
 class SettingsWindow:
@@ -504,6 +540,7 @@ class SettingsWindow:
                 provider,
                 key,
                 gemini_api_version=self.config.gemini_api_version,
+                model=getattr(self.config, PROVIDERS[provider]["model_attr"], ""),
             )
             try:
                 self.root.after(
