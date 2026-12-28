@@ -95,6 +95,8 @@ class TestReflexBrainLLM(unittest.TestCase):
             self.assertEqual(response.provider, "groq")
             self.assertEqual(response.text, "backup response")
             self.assertEqual([c.args[0] for c in call.call_args_list], ["cerebras", "groq"])
+            self.assertEqual(call.call_args_list[0].kwargs["timeout"], 8)
+            self.assertEqual(call.call_args_list[1].kwargs["timeout"], 8)
 
     def test_cloud_provider_requests_have_short_timeouts(self):
         with tempfile.TemporaryDirectory() as td:
@@ -106,6 +108,9 @@ class TestReflexBrainLLM(unittest.TestCase):
                 text, model = router._call_groq("hello", "", "fast", 0.2, 20)
             self.assertEqual(text, "ok")
             self.assertEqual(request.call_args.kwargs["timeout"], 8)
+            with mock.patch("core.llm_clients._http_json", return_value=payload) as request:
+                router._call_groq("hello", "", "fast", 0.2, 20, timeout=3)
+            self.assertEqual(request.call_args.kwargs["timeout"], 3)
 
             cfg.cerebras_api_key = "test-cerebras-key"
             with mock.patch("core.llm_clients._http_json", return_value=payload) as request:
