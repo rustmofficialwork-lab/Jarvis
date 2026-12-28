@@ -336,25 +336,78 @@ class FloatingHUD:
 
                 canvas.delete("all")
 
-                # Subtle animated state ring around the exact Obsidian Glass Bot Head
+                # ZERO outer rings — all animations live strictly inside the bot's black visor screen
                 if bot_photo is not None:
-                    canvas.create_image(cx, cy, image=bot_photo, anchor="center")
+                    bob_y = math.sin(t * 1.1) * 1.6
+                    canvas.create_image(cx, cy + bob_y, image=bot_photo, anchor="center")
+                    k = bot_sz / 124.0
+                    ox = cx - (bot_sz / 2.0)
+                    oy = (cy + bob_y) - (bot_sz / 2.0)
+                    # Exact measured eye boxes on 124x124 assets/jarvis_bot.png
+                    eyes = (
+                        (ox + 19 * k, oy + 53 * k, ox + 34 * k, oy + 67 * k),
+                        (ox + 46 * k, oy + 53 * k, ox + 72 * k, oy + 67 * k),
+                    )
+                    # Seamless dark visor glass screen area covering both eyes
+                    vx0, vy0, vx1, vy1 = ox + 19 * k, oy + 47 * k, ox + 75 * k, oy + 72 * k
+                    vcx = (vx0 + vx1) / 2.0
+                    vcy = (vy0 + vy1) / 2.0
+
+                    def _cover_visor() -> None:
+                        r = 8 * k
+                        pts = [
+                            vx0 + r, vy0, vx1 - r, vy0,
+                            vx1, vy0, vx1, vy0 + r,
+                            vx1, vy1 - r, vx1, vy1,
+                            vx1 - r, vy1, vx0 + r, vy1,
+                            vx0, vy1, vx0, vy1 - r,
+                            vx0, vy0 + r, vx0, vy0,
+                        ]
+                        canvas.create_polygon(pts, smooth=True, fill="#020a0f", outline="")
+
                     if self.state == "LISTENING":
-                        wave = (t * 0.65) % 1.0
-                        wr = base_ring_r + wave * 7.5
-                        canvas.create_oval(cx - wr, cy - wr, cx + wr, cy + wr, outline=accent_c, width=1.8 if wave < 0.6 else 1.0)
-                        canvas.create_oval(cx - base_ring_r, cy - base_ring_r, cx + base_ring_r, cy + base_ring_r, outline=outer_c, width=2.0)
+                        _cover_visor()
+                        canvas.create_text(
+                            vcx, vcy - 4.2 * k,
+                            text="LISTENING",
+                            fill="#00ffb8",
+                            font=("Segoe UI", max(6, int(round(6.6 * k))), "bold"),
+                        )
+                        for i in range(5):
+                            bx = vcx + (i - 2) * 5.2 * k
+                            bh = (2.2 + abs(math.sin(t * 2.8 + i * 0.9)) * 4.2) * k
+                            by = vcy + 5.2 * k
+                            col = "#99f6e4" if i == 2 else "#00ffb8"
+                            canvas.create_line(bx, by - bh, bx, by + bh, fill=col, width=max(1.5, 2.0 * k), capstyle="round")
                     elif self.state == "THINKING":
-                        ang = (t * 140) % 360
-                        rr = base_ring_r + 2.0
-                        canvas.create_arc(cx - rr, cy - rr, cx + rr, cy + rr, start=ang, extent=110, style="arc", outline=outer_c, width=2.2)
-                        canvas.create_arc(cx - rr, cy - rr, cx + rr, cy + rr, start=ang + 180, extent=90, style="arc", outline=accent_c, width=1.8)
+                        _cover_visor()
+                        canvas.create_text(
+                            vcx, vcy - 4.2 * k,
+                            text="THINKING",
+                            fill="#67e8f9",
+                            font=("Segoe UI", max(6, int(round(6.6 * k))), "bold"),
+                        )
+                        active_dot = int(t * 2.2) % 3
+                        for i in range(3):
+                            dx = vcx + (i - 1) * 7.2 * k
+                            dy = vcy + 5.0 * k + (-1.4 * k if i == active_dot else 0.0)
+                            dr = (2.3 if i == active_dot else 1.7) * k
+                            col = "#e0f2fe" if i == active_dot else "#0ea5e9"
+                            canvas.create_oval(dx - dr, dy - dr, dx + dr, dy + dr, fill=col, outline="")
                     elif self.state == "SPEAKING":
-                        pulse = math.sin(t * 2.2) * 2.2
-                        rr = base_ring_r + pulse
-                        canvas.create_oval(cx - rr, cy - rr, cx + rr, cy + rr, outline=accent_c, width=2.2)
+                        _cover_visor()
+                        for i in range(7):
+                            bx = vcx + (i - 3) * 5.0 * k
+                            env = 1.0 - (abs(i - 3) * 0.16)
+                            bh = (2.2 + abs(math.sin(t * 3.4 + i * 0.85)) * 7.0 * env) * k
+                            col = "#e0f2fe" if i in (2, 3, 4) else "#38bdf8"
+                            canvas.create_line(bx, vcy - bh, bx, vcy + bh, fill=col, width=max(1.6, 2.3 * k), capstyle="round")
                     else:
-                        canvas.create_oval(cx - base_ring_r, cy - base_ring_r, cx + base_ring_r, cy + base_ring_r, outline="#0e4a66", width=1.2)
+                        # IDLE / standby: normal glowing cyan eyes with smooth natural blink
+                        blink_phase = (t * 0.45) % 4.0
+                        if blink_phase > 3.84:
+                            for ex0, ey0, ex1, ey1 in eyes:
+                                canvas.create_rectangle(ex0, ey0, ex1, ey1, fill="#02080d", outline="")
                 else:
                     # Pure fallback if assets/jarvis_bot.png was deleted
                     r = 40 + math.sin(t * 1.6) * 2.0

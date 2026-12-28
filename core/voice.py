@@ -5,6 +5,7 @@ import asyncio
 import hashlib
 import hmac
 import json
+import logging
 import math
 import os
 import re
@@ -289,7 +290,8 @@ class VoiceEngine:
             if self._stop_event.is_set():
                 return True
             return self._run_player_interruptible(player_cmd)
-        except Exception:
+        except Exception as exc:
+            logging.getLogger("jarvis.voice").warning("edge-tts failed (falling back): %s", exc)
             return False
         finally:
             if tmp_mp3 is not None:
@@ -304,11 +306,16 @@ class VoiceEngine:
                     voices = self._pyttsx_engine.getProperty("voices") or []
                     male_tokens = ("prabhat", "madhur", "rishi", "david", "mark", "george", "daniel", "male")
                     female_tokens = ("zira", "heera", "neerja", "swara", "female")
+                    picked_male = False
                     for v in voices:
                         vname = f"{getattr(v, 'name', '')} {getattr(v, 'id', '')}".lower()
                         if any(tok in vname for tok in male_tokens) and not any(f in vname for f in female_tokens):
                             self._pyttsx_engine.setProperty("voice", v.id)
+                            picked_male = True
                             break
+                    if voices and not picked_male:
+                        # Refuse to speak in a default female system voice
+                        return False
                 except Exception:
                     pass
             try:

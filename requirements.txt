@@ -1,5 +1,6 @@
-# Core JARVIS requirements — ensures crisp bot HUD + working mic on first launch.
+# Core JARVIS requirements — crisp bot HUD, natural male TTS, and working mic on first launch.
 Pillow>=10.0.0
 numpy>=1.24.0
 sounddevice>=0.4.6
 SpeechRecognition>=3.10.0
+edge-tts>=6.1.12

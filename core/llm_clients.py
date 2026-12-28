@@ -523,7 +523,15 @@ class LLMRouter:
                 else:
                     self._set_cooldown(provider, 20.0)
 
-        fallback_text = self._offline_response(prompt)
+        cloud_errors = [e for e in errors if not e.startswith("ollama:")]
+        if cloud_errors and self.config.configured_cloud_providers():
+            detail = " | ".join(cloud_errors[:3])
+            fallback_text = (
+                f"API key save hai, par cloud call fail hua: {detail[:240]}. "
+                "Dashboard > API Keys mein 'Test' daba kar key/model check karein."
+            )
+        else:
+            fallback_text = self._offline_response(prompt)
         self._record_usage("offline", "local-rule-engine", prompt, fallback_text, 0.0)
         return LLMResponse(
             text=fallback_text,
@@ -766,7 +774,7 @@ class LLMRouter:
         if re.search(r"\b(?:hello|hi|hey|namaste|salam)\b", low):
             return "Hello! Main Offline Reflex mode mein online hoon — apps, files, timers, knowledge search, aur project builder bina API key ke bhi chal sakte hain."
         if re.search(r"\b(?:who are you|kaun ho|tum kaun)\b", low):
-            return "Main JARVIS v4 hoon — self-healing, multi-agent voice assistant."
+            return "Main JARVIS v5 hoon — self-healing, multi-agent voice assistant."
         return (
             "Abhi koi cloud LLM API key configured nahi hai ya internet offline hai. "
             "Basic system commands, file tools, timers, knowledge search, Time-Machine undo, aur starter Builder templates offline ready hain. "
