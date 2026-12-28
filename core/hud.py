@@ -12,7 +12,7 @@ STATE_COLORS: Dict[str, tuple[str, str, str]] = {
     # (outer glow, inner core, accent highlight)
     "IDLE": ("#00d9ff", "#074b72", "#67e8f9"),
     "LISTENING": ("#00ffb8", "#065f46", "#99f6e4"),
-    "THINKING": ("#a855f7", "#3b0764", "#e9d5ff"),
+    "THINKING": ("#00e5ff", "#083344", "#a5f3fc"),
     "SPEAKING": ("#38bdf8", "#0c4a6e", "#bae6fd"),
     "ERROR": ("#ff5c6c", "#5b1523", "#fecdd3"),
 }
@@ -105,7 +105,7 @@ class FloatingHUD:
             root.title("JARVIS Holographic Orb")
             root.overrideredirect(True)
             root.attributes("-topmost", True)
-            size = 156
+            size = 96
             bg_key = "#010203"
 
             # Cross-platform transparency handling
@@ -231,94 +231,79 @@ class FloatingHUD:
 
                 canvas.delete("all")
 
-                # Outer neon bloom halo
-                halo_r = 49 + pulse * (3.2 if self.state in {"LISTENING", "SPEAKING"} else 2.0)
-                for pad, width in ((10, 1), (5, 2), (1, 2)):
+                # Compact sleek cyan holographic orb (fits cleanly inside 96x96)
+                cy = size / 2
+                halo_r = 30 + pulse * (2.4 if self.state in {"LISTENING", "SPEAKING"} else 1.4)
+                for pad, width in ((6, 1), (2, 1.5)):
                     r = halo_r + pad
                     canvas.create_oval(
                         cx - r, cy - r, cx + r, cy + r,
                         outline=outer_c, width=width,
-                        stipple="gray50" if pad == 10 else "",
                     )
 
-                # Dual counter-rotating orbital arcs
-                angle = (t * 62) % 360
+                # Smooth counter-rotating orbital arcs
+                angle = (t * 68) % 360
                 canvas.create_arc(
-                    cx - 56, cy - 26, cx + 56, cy + 26,
-                    start=angle, extent=152, style="arc",
-                    outline=outer_c, width=3,
-                )
-                canvas.create_arc(
-                    cx - 56, cy - 26, cx + 56, cy + 26,
-                    start=angle + 180, extent=110, style="arc",
-                    outline=accent_c, width=2,
-                )
-                canvas.create_arc(
-                    cx - 42, cy - 48, cx + 42, cy + 48,
-                    start=(-angle * 0.7) % 360, extent=100, style="arc",
-                    outline=inner_c, width=2,
-                )
-
-                # Holographic globe shell & meridians
-                globe_r = 35 + pulse * 1.4
-                canvas.create_oval(
-                    cx - globe_r, cy - globe_r, cx + globe_r, cy + globe_r,
+                    cx - 34, cy - 15, cx + 34, cy + 15,
+                    start=angle, extent=150, style="arc",
                     outline=outer_c, width=2,
                 )
                 canvas.create_arc(
-                    cx - 24, cy - globe_r, cx + 24, cy + globe_r,
-                    start=angle, extent=180, style="arc",
-                    outline=accent_c, width=1,
+                    cx - 34, cy - 15, cx + 34, cy + 15,
+                    start=angle + 180, extent=110, style="arc",
+                    outline=accent_c, width=1.5,
                 )
                 canvas.create_arc(
-                    cx - 34, cy - 15, cx + 34, cy + 15,
-                    start=0, extent=180, style="arc",
-                    outline=outer_c, width=1,
+                    cx - 25, cy - 29, cx + 25, cy + 29,
+                    start=(-angle * 0.75) % 360, extent=105, style="arc",
+                    outline=inner_c, width=1.5,
                 )
-                canvas.create_arc(
-                    cx - 34, cy - 15, cx + 34, cy + 15,
-                    start=180, extent=180, style="arc",
-                    outline=inner_c, width=1,
+
+                # Inner globe ring
+                globe_r = 21 + pulse * 1.0
+                canvas.create_oval(
+                    cx - globe_r, cy - globe_r, cx + globe_r, cy + globe_r,
+                    outline=outer_c, width=1.5,
                 )
 
                 # Pulsing central energy core
-                core_r = 14 + pulse * (2.2 if self.state == "SPEAKING" else 1.2)
+                core_r = 9 + pulse * (1.8 if self.state == "SPEAKING" else 0.9)
                 canvas.create_oval(
-                    cx - core_r - 5, cy - core_r - 5, cx + core_r + 5, cy + core_r + 5,
-                    outline=inner_c, width=2,
+                    cx - core_r - 3, cy - core_r - 3, cx + core_r + 3, cy + core_r + 3,
+                    outline=inner_c, width=1.5,
                 )
                 canvas.create_oval(
                     cx - core_r, cy - core_r, cx + core_r, cy + core_r,
-                    fill=inner_c, outline=outer_c, width=2,
+                    fill=inner_c, outline=outer_c, width=1.5,
                 )
                 canvas.create_oval(
-                    cx - 5, cy - 5, cx + 5, cy + 5,
+                    cx - 3.5, cy - 3.5, cx + 3.5, cy + 3.5,
                     fill="#ecfeff", outline="#ffffff", width=1,
                 )
 
-                # Orbiting holographic particles
-                for i in range(10):
-                    a = t * 1.35 + i * (math.tau / 10)
-                    orbit = 45 + 3.5 * math.sin(t + i)
+                # Minimal orbiting light dots
+                for i in range(6):
+                    a = t * 1.45 + i * (math.tau / 6)
+                    orbit = 27 + 2.0 * math.sin(t + i)
                     px = cx + math.cos(a) * orbit
                     py = cy + math.sin(a) * orbit * 0.56
-                    dot = 2.2 if i % 2 == 0 else 1.4
+                    dot = 1.6 if i % 2 == 0 else 1.1
                     canvas.create_oval(
                         px - dot, py - dot, px + dot, py + dot,
-                        fill=accent_c if i % 3 == 0 else outer_c, outline="",
+                        fill=accent_c if i % 2 == 0 else outer_c, outline="",
                     )
 
                 # Status indicator dot & subtle hover label
                 canvas.create_oval(
-                    cx + 40, cy + 34, cx + 49, cy + 43,
+                    cx + 26, cy + 22, cx + 33, cy + 29,
                     fill=outer_c, outline="#ffffff", width=1,
                 )
-                if hover["active"] or self.state != "IDLE":
+                if hover["active"]:
                     canvas.create_text(
                         cx, size - 10,
                         text=self.state,
                         fill=accent_c,
-                        font=("Helvetica", 8, "bold"),
+                        font=("Segoe UI", 7),
                     )
 
                 root.after(40, animate)

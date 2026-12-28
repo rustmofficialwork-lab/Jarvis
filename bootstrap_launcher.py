@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 from pathlib import Path
 
@@ -29,6 +30,7 @@ LOG_DIR = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "JARVIS" / "logs"
 LOG_PATH = LOG_DIR / "setup.log"
 SETUP_HUD = None
 RUNTIME_DIR = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "JARVIS" / "runtime"
+DOWNLOAD_CACHE_DIR = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "JARVIS" / "downloads"
 MARKER = RUNTIME_DIR / ".jarvis-dependencies.json"
 
 
@@ -102,25 +104,60 @@ def show_error(message: str) -> None:
         pass
 
 
-def download(url: str, destination: Path) -> None:
-    request = urllib.request.Request(
-        url, headers={"User-Agent": "JARVIS-FirstRun-Setup/4"}
-    )
-    with urllib.request.urlopen(request, timeout=60) as response:
-        total = int(response.headers.get("Content-Length", "0") or 0)
-        done = 0
-        with destination.open("wb") as output:
-            while True:
-                chunk = response.read(1024 * 1024)
-                if not chunk:
-                    break
-                output.write(chunk)
-                done += len(chunk)
-                if total:
-                    percent = min(100, int(done * 100 / total))
-                    print(f"\r[JARVIS SETUP] Downloading Python: {percent}%", end="", flush=True)
-    if total:
-        print(flush=True)
+def download(url: str, destination: Path, max_retries: int = 5) -> None:
+    """Download with persistent HTTP Range resume and automatic retry backoff."""
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    part = destination.with_suffix(destination.suffix + ".part")
+
+    # Skip completely if already downloaded and non-empty (> 10 MB for Python installer).
+    if destination.exists() and destination.stat().st_size > 10 * 1024 * 1024:
+        say(f"Already downloaded: {destination.name} (skipping re-download).")
+        return
+
+    last_exc: Exception | None = None
+    for attempt in range(1, max_retries + 1):
+        try:
+            existing = part.stat().st_size if part.exists() else 0
+            headers = {"User-Agent": "JARVIS-FirstRun-Setup/5.5"}
+            if existing > 0:
+                headers["Range"] = f"bytes={existing}-"
+                say(f"Resuming download from {existing // (1024 * 1024)} MB (attempt {attempt}/{max_retries})...")
+            request = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(request, timeout=90) as response:
+                status = getattr(response, "status", 200)
+                if status == 206 and existing > 0:
+                    mode = "ab"
+                    done = existing
+                    remaining = int(response.headers.get("Content-Length", "0") or 0)
+                    total = existing + remaining if remaining else 0
+                else:
+                    mode = "wb"
+                    done = 0
+                    total = int(response.headers.get("Content-Length", "0") or 0)
+                with part.open(mode) as output:
+                    while True:
+                        chunk = response.read(512 * 1024)
+                        if not chunk:
+                            break
+                        output.write(chunk)
+                        done += len(chunk)
+                        if total:
+                            percent = min(100, int(done * 100 / total))
+                            print(f"\r[JARVIS SETUP] Downloading Python: {percent}%", end="", flush=True)
+            if total:
+                print(flush=True)
+            part.replace(destination)
+            return
+        except Exception as exc:
+            last_exc = exc
+            if attempt < max_retries:
+                wait_sec = min(20, 3 * attempt)
+                say(f"Download hiccup ({exc}); retrying automatically in {wait_sec}s (attempt {attempt}/{max_retries})...")
+                time.sleep(wait_sec)
+            else:
+                print(flush=True)
+    if last_exc is not None:
+        raise last_exc
 
 
 def run_checked(
@@ -194,9 +231,9 @@ def provision_runtime() -> Path:
     if staging.exists():
         shutil.rmtree(staging, ignore_errors=True)
     staging.mkdir(parents=True, exist_ok=True)
-    temp_dir = Path(tempfile.mkdtemp(prefix="jarvis-setup-"))
+    DOWNLOAD_CACHE_DIR.mkdir(parents=True, exist_ok=True)
     try:
-        installer = temp_dir / "python-installer.exe"
+        installer = DOWNLOAD_CACHE_DIR / f"python-{PYTHON_VERSION}-amd64.exe"
         say(f"Downloading private Python {PYTHON_VERSION} (includes pip and Tk support)...")
         download(PYTHON_INSTALLER_URL, installer)
         install = subprocess.run(
@@ -246,7 +283,6 @@ def provision_runtime() -> Path:
         say("Automatic setup completed successfully.")
         return RUNTIME_DIR / "python.exe"
     finally:
-        shutil.rmtree(temp_dir, ignore_errors=True)
         if staging.exists():
             shutil.rmtree(staging, ignore_errors=True)
 
