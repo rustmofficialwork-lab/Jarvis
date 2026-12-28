@@ -23,6 +23,7 @@ PROVIDERS: Dict[str, Dict[str, str]] = {
         "id": "cerebras",
         "key_attr": "cerebras_api_key",
         "model_attr": "cerebras_model",
+        "model_env": "CEREBRAS_MODEL",
         "env": "CEREBRAS_API_KEY",
         "endpoint": "https://api.cerebras.ai/v1/models",
         "kind": "bearer",
@@ -32,6 +33,9 @@ PROVIDERS: Dict[str, Dict[str, str]] = {
         "id": "groq",
         "key_attr": "groq_api_key",
         "model_attr": "groq_fast_model",
+        "model_env": "GROQ_FAST_MODEL",
+        "pro_model_attr": "groq_pro_model",
+        "pro_model_env": "GROQ_PRO_MODEL",
         "env": "GROQ_API_KEY",
         "endpoint": "https://api.groq.com/openai/v1/models",
         "kind": "bearer",
@@ -41,6 +45,9 @@ PROVIDERS: Dict[str, Dict[str, str]] = {
         "id": "gemini",
         "key_attr": "gemini_api_key",
         "model_attr": "gemini_fast_model",
+        "model_env": "GEMINI_FAST_MODEL",
+        "pro_model_attr": "gemini_pro_model",
+        "pro_model_env": "GEMINI_PRO_MODEL",
         "env": "GEMINI_API_KEY",
         "endpoint": "https://generativelanguage.googleapis.com/v1/models",
         "kind": "gemini",
@@ -50,6 +57,7 @@ PROVIDERS: Dict[str, Dict[str, str]] = {
         "id": "openrouter",
         "key_attr": "openrouter_api_key",
         "model_attr": "openrouter_model",
+        "model_env": "OPENROUTER_MODEL",
         "env": "OPENROUTER_API_KEY",
         "endpoint": "https://openrouter.ai/api/v1/models",
         "kind": "bearer",
@@ -59,6 +67,7 @@ PROVIDERS: Dict[str, Dict[str, str]] = {
         "id": "nvidia",
         "key_attr": "nvidia_api_key",
         "model_attr": "nvidia_model",
+        "model_env": "NVIDIA_MODEL",
         "env": "NVIDIA_API_KEY",
         "endpoint": "https://integrate.api.nvidia.com/v1/models",
         "kind": "bearer",
@@ -162,6 +171,8 @@ class SettingsWindow:
         self.on_saved = on_saved
         self.cred_store = SecureCredentialStore(config.base_dir)
         self.entries: Dict[str, tk.Entry] = {}
+        self.model_entries: Dict[str, tk.Entry] = {}
+        self.pro_model_entries: Dict[str, tk.Entry] = {}
         self.show_btns: Dict[str, tk.Button] = {}
         self.status_labels: Dict[str, tk.Label] = {}
         self.status_text: Dict[str, str] = {}
@@ -340,6 +351,27 @@ class SettingsWindow:
             entry.insert(0, existing)
         self.entries[provider] = entry
 
+        model_field = tk.Frame(card, bg=self.CARD)
+        model_field.pack(fill="x", pady=(9, 0))
+        tk.Label(model_field, text="FAST MODEL ID", bg=self.CARD, fg=self.MUTED, font=("Helvetica", 7, "bold")).pack(anchor="w")
+        model_entry = tk.Entry(
+            model_field, bg=self.FIELD, fg=self.FG, insertbackground=self.FG,
+            relief="flat", font=("Courier", 9),
+        )
+        model_entry.pack(fill="x", ipady=6)
+        model_entry.insert(0, str(getattr(self.config, meta["model_attr"], "") or ""))
+        self.model_entries[provider] = model_entry
+
+        if meta.get("pro_model_attr"):
+            tk.Label(model_field, text="PRO MODEL ID", bg=self.CARD, fg=self.MUTED, font=("Helvetica", 7, "bold")).pack(anchor="w", pady=(6, 0))
+            pro_entry = tk.Entry(
+                model_field, bg=self.FIELD, fg=self.FG, insertbackground=self.FG,
+                relief="flat", font=("Courier", 9),
+            )
+            pro_entry.pack(fill="x", ipady=6)
+            pro_entry.insert(0, str(getattr(self.config, meta["pro_model_attr"], "") or ""))
+            self.pro_model_entries[provider] = pro_entry
+
         btn = tk.Button(
             field, text="SHOW",
             bg="#17364b", fg="#ccefff", activebackground="#24516c",
@@ -491,6 +523,17 @@ class SettingsWindow:
                 key = self.entries[provider].get().strip()
                 self.cred_store.set_secret(meta["env"], key, mirror_env=True)
                 setattr(self.config, meta["key_attr"], key)
+                model = self.model_entries[provider].get().strip()
+                if not model:
+                    raise ValueError(f"{provider} fast model ID cannot be empty.")
+                save_env_key(meta["model_env"], model, env_path)
+                setattr(self.config, meta["model_attr"], model)
+                if meta.get("pro_model_attr"):
+                    pro_model = self.pro_model_entries[provider].get().strip()
+                    if not pro_model:
+                        raise ValueError(f"{provider} pro model ID cannot be empty.")
+                    save_env_key(meta["pro_model_env"], pro_model, env_path)
+                    setattr(self.config, meta["pro_model_attr"], pro_model)
                 self._set_status(provider, "Configured · Untested" if key else "Not configured", None)
 
             # Persist voice & automation settings
@@ -536,18 +579,27 @@ class SettingsWindow:
         self._set_status(provider, "Checking…", None)
 
         def worker() -> None:
-            ok, detail = check_provider_connection(
-                provider,
-                key,
-                gemini_api_version=self.config.gemini_api_version,
-                model=getattr(self.config, PROVIDERS[provider]["model_attr"], ""),
+            meta = PROVIDERS[provider]
+            checks = [("Fast", self.model_entries[provider].get().strip())]
+            if meta.get("pro_model_attr"):
+                checks.append(("Pro", self.pro_model_entries[provider].get().strip()))
+            results = []
+            for tier_name, model_id in checks:
+                ok, detail = check_provider_connection(
+                    provider,
+                    key,
+                    gemini_api_version=self.config.gemini_api_version,
+                    model=model_id,
+                )
+                results.append((tier_name, ok, detail))
+            all_ok = all(item[1] for item in results)
+            summary = " · ".join(
+                f"{tier}: {'Active' if ok else detail}" for tier, ok, detail in results
             )
             try:
                 self.root.after(
                     0,
-                    lambda: self._set_status(
-                        provider, "Active" if ok else f"Inactive · {detail}", ok
-                    ),
+                    lambda: self._set_status(provider, summary, all_ok),
                 )
             except self._tk.TclError:
                 pass
