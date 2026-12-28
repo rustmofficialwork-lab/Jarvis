@@ -338,6 +338,7 @@ class JarvisApp:
             prov_name,
             key,
             gemini_api_version=self.config.gemini_api_version,
+            model=getattr(self.config, meta["model_attr"], ""),
         )
         return {"ok": ok, "detail": detail}
 
