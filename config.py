@@ -255,6 +255,10 @@ class JarvisConfig:
             order.append("offline")
 
         gemini_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or ""
+        groq_fast_model = os.environ.get("GROQ_FAST_MODEL", "llama-3.1-8b-instant").strip()
+        # Migrate the old invalid default so existing .env files do not keep breaking Groq.
+        if groq_fast_model == "openai/gpt-oss-20b":
+            groq_fast_model = "llama-3.1-8b-instant"
         return cls(
             base_dir=root,
             data_dir=root / "data",
@@ -279,7 +283,7 @@ class JarvisConfig:
             nvidia_api_key=os.environ.get("NVIDIA_API_KEY", "").strip(),
             nvidia_model=os.environ.get("NVIDIA_MODEL", "meta/llama-3.3-70b-instruct").strip(),
             groq_api_key=os.environ.get("GROQ_API_KEY", "").strip(),
-            groq_fast_model=os.environ.get("GROQ_FAST_MODEL", "llama-3.1-8b-instant").strip(),
+            groq_fast_model=groq_fast_model,
             groq_pro_model=os.environ.get("GROQ_PRO_MODEL", "openai/gpt-oss-120b").strip(),
             openai_api_key=os.environ.get("OPENAI_API_KEY", "").strip(),
             openai_fast_model=os.environ.get("OPENAI_FAST_MODEL", "gpt-6.1-terra").strip(),
