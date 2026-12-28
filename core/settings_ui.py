@@ -576,13 +576,13 @@ class SettingsWindow:
         if not key:
             self._set_status(provider, "Not configured", False)
             return
+        meta = PROVIDERS[provider]
+        checks = [("Fast", self.model_entries[provider].get().strip())]
+        if meta.get("pro_model_attr"):
+            checks.append(("Pro", self.pro_model_entries[provider].get().strip()))
         self._set_status(provider, "Checking…", None)
 
         def worker() -> None:
-            meta = PROVIDERS[provider]
-            checks = [("Fast", self.model_entries[provider].get().strip())]
-            if meta.get("pro_model_attr"):
-                checks.append(("Pro", self.pro_model_entries[provider].get().strip()))
             results = []
             for tier_name, model_id in checks:
                 ok, detail = check_provider_connection(
