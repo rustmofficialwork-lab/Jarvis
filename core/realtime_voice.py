@@ -68,9 +68,10 @@ class VoiceConfig:
     barge_in_enabled: bool = True
     dedup_window_sec: float = 4.0
     energy_threshold: float = 0.012
-    silence_frames: int = 10
+    silence_frames: int = 16
     max_utterance_sec: float = 12.0
     wake_threshold: float = 0.55
+    follow_up_window_sec: float = 10.0
 
 
 class RealtimeVoiceController:
@@ -84,6 +85,7 @@ class RealtimeVoiceController:
         tts_is_speaking: Optional[Callable[[], bool]] = None,
         status_callback: Optional[Callable[[str, str], None]] = None,
         config: Optional[VoiceConfig] = None,
+        cue_fn: Optional[Callable[[str], str]] = None,
     ) -> None:
         self.cfg = config or VoiceConfig()
         self.command_handler = command_handler
@@ -91,6 +93,9 @@ class RealtimeVoiceController:
         self.tts_stop = tts_stop
         self.tts_is_speaking = tts_is_speaking or (lambda: False)
         self.status_callback = status_callback
+        self.cue_fn = cue_fn
+        self._follow_up_until: float = 0.0
+        self._cue_thread: Optional[threading.Thread] = None
         self._enabled = threading.Event()
         self._stop = threading.Event()
         self._frames: queue.Queue[bytes] = queue.Queue(maxsize=80)
@@ -194,6 +199,33 @@ class RealtimeVoiceController:
         # Retry model discovery on a later explicit voice-on if no STT backend loaded.
         self._models_loaded = self._backend != "none"
 
+    def _in_follow_up_window(self) -> bool:
+        return self.cfg.follow_up_window_sec > 0 and time.monotonic() < self._follow_up_until
+
+    def _speak_cue_async(self, kind: str) -> None:
+        if not self.tts_speak or not self._enabled.is_set() or self._stop.is_set():
+            return
+        phrase = ""
+        if self.cue_fn:
+            try:
+                phrase = str(self.cue_fn(kind) or "").strip()
+            except Exception:
+                phrase = ""
+        if not phrase:
+            phrase = "Sun raha hoon Boss." if kind == "listening" else "Ek second, check karta hoon."
+
+        def _worker() -> None:
+            if not self._enabled.is_set() or self._stop.is_set():
+                return
+            try:
+                self.tts_speak(phrase)
+            except Exception:
+                log.exception("Spoken cue failed (%s)", kind)
+
+        t = threading.Thread(target=_worker, name=f"jarvis-cue-{kind}", daemon=True)
+        self._cue_thread = t
+        t.start()
+
     def enable_listening(self) -> bool:
         if sd is None or np is None:
             self._status("unavailable", "Install sounddevice and numpy to enable microphone input.")
@@ -225,12 +257,20 @@ class RealtimeVoiceController:
             self._command_thread = threading.Thread(target=self._command_loop, name="jarvis-voice-commands", daemon=True)
             self._audio_thread.start()
             self._command_thread.start()
-        self._status("initializing", "Opening microphone after explicit opt-in.")
+        self._follow_up_until = time.monotonic() + max(0.0, float(self.cfg.follow_up_window_sec))
+        self._status("listening_command", "Listening — boliye.")
+        self._speak_cue_async("listening")
         return True
 
     def disable_listening(self) -> None:
         self._enabled.clear()
         self._stop.set()
+        self._follow_up_until = 0.0
+        if self.tts_stop:
+            try:
+                self.tts_stop()
+            except Exception:
+                pass
         self._close_stream()
         old_audio, old_command = self._audio_thread, self._command_thread
         for thread in (old_audio, old_command):
@@ -315,13 +355,17 @@ class RealtimeVoiceController:
 
     def _audio_loop(self) -> None:
         frames, silence, active = [], 0, False
+        pre_roll = collections.deque(maxlen=6)  # ~480ms pre-roll so first words are never clipped
         last_wake = 0.0
         frame_limit = max(1, int(self.cfg.max_utterance_sec * 1000 / self.cfg.frame_ms))
         while self._enabled.is_set() and not self._stop.is_set():
             if self._stream is None:
                 try:
                     self._open_stream()
-                    self._status("idle_wake_wait", "Waiting for wake word.")
+                    if self._in_follow_up_window():
+                        self._status("listening_command", "Listening — boliye.")
+                    else:
+                        self._status("idle_wake_wait", "Waiting for wake word.")
                 except Exception as exc:
                     self._status("unavailable", f"Microphone unavailable: {exc}")
                     self._enabled.clear()
@@ -337,20 +381,34 @@ class RealtimeVoiceController:
                 if self.cfg.barge_in_enabled and float(np.sqrt(np.mean(pcm.astype(np.float32) ** 2))) > 1800:
                     if self.tts_stop:
                         self.tts_stop()
+                    # Immediately keep the triggering audio frame + pre-roll so user's opening words aren't clipped
+                    frames = list(pre_roll) + [pcm]
+                    silence = 0
+                    active = True
+                    self._follow_up_until = time.monotonic() + max(0.0, float(self.cfg.follow_up_window_sec))
+                    self._status("listening_command", "Listening — boliye.")
+                else:
+                    pre_roll.append(pcm)
                 continue
             if not active:
                 if self._wake_detected(pcm):
                     last_wake = time.monotonic()
+                    self._follow_up_until = time.monotonic() + max(0.0, float(self.cfg.follow_up_window_sec))
                     self._status("listening_command", "Wake word detected.")
-                # Without the wake engine, transcript fallback still requires the wake word.
-                if self._wake is not None and time.monotonic() - last_wake > 15:
+                # Without the wake engine, transcript fallback still requires the wake word (unless in follow-up window).
+                if self._wake is not None and not self._in_follow_up_window() and time.monotonic() - last_wake > 15:
                     continue
             rms = float(np.sqrt(np.mean((pcm.astype(np.float32) / 32768.0) ** 2)))
             if rms >= self.cfg.energy_threshold:
+                if not active and pre_roll:
+                    frames.extend(pre_roll)
+                    pre_roll.clear()
                 frames.append(pcm)
                 silence = 0
                 active = True
                 self._status("listening_command", "Capturing speech.")
+            elif not active:
+                pre_roll.append(pcm)
             elif active:
                 frames.append(pcm)
                 silence += 1
@@ -373,18 +431,22 @@ class RealtimeVoiceController:
     def _accept_transcript(self, transcript: str, last_wake: float) -> None:
         text = " ".join((transcript or "").lower().split())
         if not text:
-            self._status("idle_wake_wait", "No clear speech recognized.")
+            if self._in_follow_up_window():
+                self._status("listening_command", "Still listening…")
+            else:
+                self._status("idle_wake_wait", "No clear speech recognized.")
             return
+        in_follow_up = self._in_follow_up_window()
         wake = self.cfg.wake_word.lower().strip()
         if self._wake is None:
-            if not text.startswith(wake) and not text.startswith("jarvis"):
+            if not in_follow_up and not text.startswith(wake) and not text.startswith("jarvis"):
                 self._status("idle_wake_wait", "Waiting for wake word.")
                 return
             for prefix in (wake, "hey jarvis", "ok jarvis", "jarvis"):
                 if text.startswith(prefix):
                     text = text[len(prefix):].strip(" ,.:")
                     break
-        elif time.monotonic() - last_wake > 15:
+        elif not in_follow_up and time.monotonic() - last_wake > 15:
             return
         if not text:
             self._status("listening_command", "Wake word accepted; waiting for command.")
@@ -408,11 +470,22 @@ class RealtimeVoiceController:
             if not self._enabled.is_set() or self._stop.is_set():
                 continue
             self._status("processing", "Executing recognized command.")
+            cue_timer: Optional[threading.Timer] = None
+            if self.tts_speak and self._enabled.is_set():
+                cue_timer = threading.Timer(0.45, lambda: self._speak_cue_async("thinking"))
+                cue_timer.daemon = True
+                cue_timer.start()
             try:
                 reply = self.command_handler(command)
             except Exception:
                 log.exception("Voice command handler failed")
                 reply = "Command execute karte waqt error aaya."
+            finally:
+                if cue_timer is not None:
+                    cue_timer.cancel()
+            cue_t = self._cue_thread
+            if cue_t and cue_t.is_alive() and cue_t is not threading.current_thread():
+                cue_t.join(timeout=4.0)
             if reply and self.tts_speak and self._enabled.is_set():
                 self._status("speaking", "JARVIS is speaking.")
                 try:
@@ -420,7 +493,11 @@ class RealtimeVoiceController:
                 except Exception:
                     log.exception("Voice TTS callback failed")
             if self._enabled.is_set():
-                self._status("idle_wake_wait", "Waiting for wake word.")
+                if self.cfg.follow_up_window_sec > 0:
+                    self._follow_up_until = time.monotonic() + float(self.cfg.follow_up_window_sec)
+                    self._status("listening_command", f"Follow-up listening ({int(self.cfg.follow_up_window_sec)}s).")
+                else:
+                    self._status("idle_wake_wait", "Waiting for wake word.")
 
     def shutdown(self) -> None:
         self.disable_listening()

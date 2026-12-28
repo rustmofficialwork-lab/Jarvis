@@ -79,6 +79,7 @@ class StatusDashboard:
             "ollama_base_url": "http://127.0.0.1:11434/v1",
             "tts_voice": "en-IN-PrabhatNeural",
             "voice_wake_word": "hey jarvis",
+            "voice_follow_up_sec": 10,
             "voice_language_mode": "hinglish",
             "voice_stt_provider": "auto",
             "voice_barge_in_enabled": True,
@@ -178,6 +179,7 @@ class StatusDashboard:
 
         cur_lang = str(settings.get("voice_language_mode", "hinglish"))
         cur_stt = str(settings.get("voice_stt_provider", "auto"))
+        cur_followup = int(float(settings.get("voice_follow_up_sec", 10) or 10))
 
         def _toggle_row(field_id: str, label: str, desc: str) -> str:
             checked = "checked" if bool(settings.get(field_id, False)) else ""
@@ -350,6 +352,17 @@ class StatusDashboard:
           <input type="text" id="opt-voice_wake_word" value="{html.escape(str(settings.get('voice_wake_word', 'hey jarvis')))}" />
         </div>
         <div class="field">
+          <label for="opt-voice_follow_up_sec">Follow-up Listening Window</label>
+          <select id="opt-voice_follow_up_sec">
+            <option value="0" {'selected' if cur_followup==0 else ''}>0s (Wake word every time)</option>
+            <option value="5" {'selected' if cur_followup==5 else ''}>5s</option>
+            <option value="8" {'selected' if cur_followup==8 else ''}>8s</option>
+            <option value="10" {'selected' if cur_followup==10 else ''}>10s (Recommended)</option>
+            <option value="15" {'selected' if cur_followup==15 else ''}>15s</option>
+            <option value="20" {'selected' if cur_followup==20 else ''}>20s</option>
+          </select>
+        </div>
+        <div class="field">
           <label for="opt-voice_language_mode">Language Mode</label>
           <select id="opt-voice_language_mode">
             <option value="hinglish" {'selected' if cur_lang=='hinglish' else ''}>Hinglish (Auto Hindi + English)</option>
@@ -477,6 +490,7 @@ async function savePreferences() {{
   const prefs = {{
     tts_voice: document.getElementById('opt-tts_voice').value,
     voice_wake_word: document.getElementById('opt-voice_wake_word').value.trim(),
+    voice_follow_up_sec: document.getElementById('opt-voice_follow_up_sec').value,
     voice_language_mode: document.getElementById('opt-voice_language_mode').value,
     voice_stt_provider: document.getElementById('opt-voice_stt_provider').value,
   }};

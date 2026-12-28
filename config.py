@@ -79,6 +79,18 @@ def load_dotenv_file(env_path: Path | None = None, override: bool = False) -> Di
     return loaded
 
 
+
+_FEMALE_VOICE_TOKENS = ("neerja", "swara", "zira", "heera", "aria", "jenny", "sonia", "natasha", "female")
+
+
+def ensure_male_tts_voice(voice_name: str, default: str = "en-IN-PrabhatNeural") -> str:
+    """Enforce male TTS voice even if an older .env saved a female voice name."""
+    raw = (voice_name or "").strip()
+    if not raw or any(tok in raw.lower() for tok in _FEMALE_VOICE_TOKENS):
+        return default
+    return raw
+
+
 def save_env_key(key: str, value: str, env_path: Path | None = None) -> Path:
     """Safely update or append a single KEY=VALUE entry inside .env."""
     path = env_path or (BASE_DIR / ".env")
@@ -124,7 +136,7 @@ def ensure_directories(base_dir: Path = BASE_DIR) -> None:
 def load_version_info(base_dir: Path = BASE_DIR) -> Dict[str, str]:
     """Load version metadata, falling back to the built-in version values."""
     version_file = base_dir / "version.json"
-    default = {"name": "JARVIS", "version": "5.5.5", "channel": "stable"}
+    default = {"name": "JARVIS", "version": "5.6.2", "channel": "stable"}
     if not version_file.exists():
         return default
     try:
@@ -197,6 +209,7 @@ class JarvisConfig:
     voice_vosk_en_path: str = "models/vosk-model-small-en-in-0.4"
     voice_barge_in_enabled: bool = True
     voice_dedup_window_sec: float = 4.0
+    voice_follow_up_sec: float = 10.0
     biometrics_enabled: bool = False
     sensitive_pin: str = ""
 
@@ -226,7 +239,7 @@ class JarvisConfig:
     # Version
     browser_auto_install: bool = False
     auto_backup: bool = True
-    version: str = "5.5.5"
+    version: str = "5.6.2"
 
     @classmethod
     def from_env(cls, base_dir: Path | None = None, load_env: bool = True) -> "JarvisConfig":
@@ -276,7 +289,7 @@ class JarvisConfig:
             voice_enabled=_parse_bool(os.environ.get("JARVIS_VOICE_ENABLED"), False),
             hud_enabled=_parse_bool(os.environ.get("JARVIS_HUD_ENABLED"), True),
             wake_word=os.environ.get("JARVIS_WAKE_WORD", "jarvis").strip().lower(),
-            tts_voice=os.environ.get("JARVIS_TTS_VOICE", "en-IN-PrabhatNeural").strip(),
+            tts_voice=ensure_male_tts_voice(os.environ.get("JARVIS_TTS_VOICE", "en-IN-PrabhatNeural")),
             stt_engine=os.environ.get("JARVIS_STT_ENGINE", "auto").strip().lower(),
             voice_auto_start=_parse_bool(os.environ.get("VOICE_AUTO_START"), False),
             voice_wake_word=os.environ.get("VOICE_WAKE_WORD", "hey jarvis").strip(),
@@ -289,6 +302,7 @@ class JarvisConfig:
             voice_vosk_en_path=os.environ.get("VOICE_VOSK_EN_PATH", "models/vosk-model-small-en-in-0.4").strip(),
             voice_barge_in_enabled=_parse_bool(os.environ.get("VOICE_BARGE_IN_ENABLED"), True),
             voice_dedup_window_sec=max(0.5, _parse_float(os.environ.get("VOICE_DEDUP_WINDOW_SEC"), 4.0)),
+            voice_follow_up_sec=max(0.0, _parse_float(os.environ.get("VOICE_FOLLOW_UP_SEC"), 10.0)),
             biometrics_enabled=_parse_bool(os.environ.get("JARVIS_BIOMETRICS_ENABLED"), False),
             sensitive_pin=os.environ.get("JARVIS_SENSITIVE_PIN", "").strip(),
             tone_mode=os.environ.get("JARVIS_TONE_MODE", "auto").strip().lower(),
@@ -308,7 +322,7 @@ class JarvisConfig:
             github_repo=os.environ.get("JARVIS_GITHUB_REPO", "").strip(),
             browser_auto_install=_parse_bool(os.environ.get("JARVIS_BROWSER_AUTO_INSTALL"), False),
             auto_backup=_parse_bool(os.environ.get("JARVIS_AUTO_BACKUP"), True),
-            version=ver.get("version", "5.5.5"),
+            version=ver.get("version", "5.6.2"),
         )
 
     def configured_cloud_providers(self) -> List[str]:

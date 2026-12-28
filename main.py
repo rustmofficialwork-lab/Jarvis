@@ -167,7 +167,9 @@ class JarvisApp:
                 vosk_en_path=str(self.config.base_dir / self.config.voice_vosk_en_path),
                 barge_in_enabled=self.config.voice_barge_in_enabled,
                 dedup_window_sec=self.config.voice_dedup_window_sec,
+                follow_up_window_sec=self.config.voice_follow_up_sec,
             ),
+            cue_fn=lambda kind: self.brain.persona.pick_cue(kind, self.config.voice_language_mode),
         )
         self.brain = Brain(self.config, self.memory, self.reflex, mcp_bridge=self.mcp)
         self.brain.attach_runtime(BrainRuntime(
@@ -236,6 +238,7 @@ class JarvisApp:
             "ollama_base_url": self.config.ollama_base_url,
             "tts_voice": self.config.tts_voice,
             "voice_wake_word": self.config.voice_wake_word,
+            "voice_follow_up_sec": self.config.voice_follow_up_sec,
             "voice_language_mode": self.config.voice_language_mode,
             "voice_stt_provider": self.config.voice_stt_provider,
             "voice_barge_in_enabled": self.config.voice_barge_in_enabled,
@@ -276,14 +279,23 @@ class JarvisApp:
                 "voice_wake_word": "VOICE_WAKE_WORD",
                 "voice_language_mode": "VOICE_LANGUAGE_MODE",
                 "tts_voice": "JARVIS_TTS_VOICE",
+                "voice_follow_up_sec": "VOICE_FOLLOW_UP_SEC",
                 "voice_stt_provider": "VOICE_STT_PROVIDER",
             }
             for attr, env_key in str_map.items():
                 if attr in prefs:
                     val = str(prefs[attr] or "").strip()
                     if val:
-                        save_env_key(env_key, val, env_path)
-                        setattr(self.config, attr, val)
+                        if attr == "tts_voice":
+                            from config import ensure_male_tts_voice
+                            val = ensure_male_tts_voice(val)
+                        if attr == "voice_follow_up_sec":
+                            fval = max(0.0, float(val))
+                            save_env_key(env_key, str(int(fval)), env_path)
+                            setattr(self.config, attr, fval)
+                        else:
+                            save_env_key(env_key, val, env_path)
+                            setattr(self.config, attr, val)
             bool_map = {
                 "voice_auto_start": "VOICE_AUTO_START",
                 "voice_barge_in_enabled": "VOICE_BARGE_IN_ENABLED",
@@ -337,6 +349,7 @@ class JarvisApp:
             self.voice_ctrl.cfg.stt_provider = self.config.voice_stt_provider
             self.voice_ctrl.cfg.allow_online_stt = self.config.voice_allow_online_stt
             self.voice_ctrl.cfg.barge_in_enabled = self.config.voice_barge_in_enabled
+            self.voice_ctrl.cfg.follow_up_window_sec = self.config.voice_follow_up_sec
 
     def get_diagnostics_report(self) -> Dict[str, object]:
         """Return cross-platform hardware, audio, provider, and backup diagnostics."""

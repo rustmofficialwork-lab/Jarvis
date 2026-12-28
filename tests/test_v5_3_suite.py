@@ -21,7 +21,7 @@ class TestV53Suite(unittest.TestCase):
 
     def test_verify_live_setup_offline_safe(self) -> None:
         report = run_verification(probe_network=False)
-        self.assertEqual(report["version"], "5.5.5")
+        self.assertEqual(report["version"], "5.6.2")
         self.assertEqual(report["local_model_pinned"], "qwen2.5:1.5b")
         self.assertIn("providers", report)
         self.assertIn("voice", report)

@@ -1,6 +1,7 @@
 """Movable cross-platform holographic floating orb for JARVIS v5."""
 from __future__ import annotations
 
+import logging
 import math
 import queue
 import sys
@@ -51,13 +52,18 @@ def _render_orb_pil(size: int, t: float, pulse: float, outer_c: str, inner_c: st
     base = Image.alpha_composite(base, glow)
     draw = ImageDraw.Draw(base)
 
-    # Crisp outer rings
+    # Crisp outer rings + expanding ripple wave during active LISTENING
     for pad, width, alpha in ((6.0, 1.4, 150), (2.0, 2.0, 230)):
         rr = halo_r + pad * scale
         draw.ellipse([cx - rr, cy - rr, cx + rr, cy + rr], outline=(*o_rgb, alpha), width=max(1, int(width * scale)))
+    if state == "LISTENING":
+        wave = (t * 0.7) % 1.0
+        wr = (24 + wave * 20) * scale
+        wa = int(200 * (1.0 - wave))
+        draw.ellipse([cx - wr, cy - wr, cx + wr, cy + wr], outline=(*a_rgb, wa), width=max(1, int(1.8 * scale)))
 
     # Smooth counter-rotating orbital arcs
-    angle = (t * 68) % 360
+    angle = (t * (145 if state == "THINKING" else 68)) % 360
     draw.arc([cx - 34 * scale, cy - 15 * scale, cx + 34 * scale, cy + 15 * scale], start=angle, end=angle + 148, fill=(*o_rgb, 240), width=int(2.2 * scale))
     draw.arc([cx - 34 * scale, cy - 15 * scale, cx + 34 * scale, cy + 15 * scale], start=angle + 180, end=angle + 292, fill=(*a_rgb, 235), width=int(1.8 * scale))
     draw.arc([cx - 25 * scale, cy - 29 * scale, cx + 25 * scale, cy + 29 * scale], start=(-angle * 0.75) % 360, end=((-angle * 0.75) % 360) + 112, fill=(*i_rgb, 220), width=int(1.8 * scale))
@@ -116,7 +122,8 @@ class FloatingHUD:
         """Map detailed microphone states onto the orb animation states."""
         mapping = {
             "listening_command": "LISTENING",
-            "idle_wake_wait": "LISTENING",
+            "idle_wake_wait": "IDLE",
+            "disabled": "IDLE",
             "transcribing": "THINKING",
             "processing": "THINKING",
             "initializing": "THINKING",
@@ -227,17 +234,20 @@ class FloatingHUD:
                 if drag["moved"]:
                     root.geometry(f"+{drag['origin_x'] + dx}+{drag['origin_y'] + dy}")
 
-            def on_release(_event):
-                # Normal click toggles microphone; dragging repositions the orb.
-                if not drag["moved"] and self.on_toggle_listen:
-                    self.on_toggle_listen()
-
             def _run_callback(cb: Optional[Callable[[], None]]) -> None:
-                if cb:
+                if not cb:
+                    return
+                def _bg() -> None:
                     try:
                         cb()
                     except Exception:
-                        pass
+                        logging.getLogger("jarvis.hud").exception("HUD callback failed")
+                threading.Thread(target=_bg, name="jarvis-hud-action", daemon=True).start()
+
+            def on_release(_event):
+                # Normal click toggles microphone asynchronously so the orb never freezes.
+                if not drag["moved"] and self.on_toggle_listen:
+                    _run_callback(self.on_toggle_listen)
 
             menu = tk.Menu(
                 root, tearoff=0,
@@ -280,6 +290,12 @@ class FloatingHUD:
             self.available = True
             self._ready.set()
             phase = {"t": 0.0}
+            try:
+                from PIL import Image, ImageDraw, ImageFilter, ImageTk  # noqa: F401
+                _pil_ok = True
+            except Exception:
+                _pil_ok = False
+            _img_holder: Dict[str, object] = {"photo": None}
 
             def animate():
                 if not self._running:
@@ -308,7 +324,7 @@ class FloatingHUD:
                 if _pil_ok:
                     try:
                         from PIL import ImageTk
-                        frame = _render_orb_pil(size, t, pulse, outer_c, inner_c, accent_c, bg_key, self.state)
+                        frame = _render_orb_pil(size, t, pulse, outer_c, inner_c, accent_c, '#010203' if not bg_key.startswith('#') else bg_key, self.state)
                         photo = ImageTk.PhotoImage(frame)
                         _img_holder["photo"] = photo
                         canvas.create_image(0, 0, image=photo, anchor="nw")
@@ -395,5 +411,6 @@ class FloatingHUD:
             animate()
             root.mainloop()
         except Exception:
+            logging.getLogger("jarvis.hud").exception("FloatingHUD failed to start")
             self.available = False
             self._ready.set()

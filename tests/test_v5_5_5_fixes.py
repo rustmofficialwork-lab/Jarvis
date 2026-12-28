@@ -1,4 +1,4 @@
-"""Tests for v5.5.5: male voice default, warning suppression, and unified Dashboard."""
+"""Tests for v5.6.2: male voice default, warning suppression, and unified Dashboard."""
 from __future__ import annotations
 
 import json
@@ -15,7 +15,7 @@ class TestV555Fixes(unittest.TestCase):
     def test_male_voice_defaults(self) -> None:
         cfg = JarvisConfig.from_env(load_env=False)
         self.assertEqual(cfg.tts_voice, "en-IN-PrabhatNeural")
-        self.assertEqual(cfg.version, "5.5.5")
+        self.assertEqual(cfg.version, "5.6.2")
         voice_src = (Path(__file__).resolve().parent.parent / "core" / "voice.py").read_text(encoding="utf-8")
         self.assertIn("hi-IN-MadhurNeural", voice_src)
         self.assertNotIn("hi-IN-SwaraNeural", voice_src)
@@ -30,7 +30,7 @@ class TestV555Fixes(unittest.TestCase):
 
         def _get_settings() -> dict:
             return {
-                "version": "5.5.5",
+                "version": "5.6.2",
                 "providers": {"cerebras": True, "groq": False, "gemini": False, "openrouter": False, "nvidia": False},
                 "tts_voice": "en-IN-PrabhatNeural",
             }
@@ -48,7 +48,7 @@ class TestV555Fixes(unittest.TestCase):
         dash = StatusDashboard(
             host="127.0.0.1",
             port=0,
-            snapshot_fn=lambda: {"config": {"version": "5.5.5", "cloud_keys_configured": ["cerebras"]}},
+            snapshot_fn=lambda: {"config": {"version": "5.6.2", "cloud_keys_configured": ["cerebras"]}},
             rollback_fn=lambda _sid: {"ok": True},
             settings_get_fn=_get_settings,
             settings_save_fn=_save_settings,
@@ -114,6 +114,18 @@ class TestV555Fixes(unittest.TestCase):
         finally:
             dash.stop()
 
+
+    def test_hud_pil_vars_defined_and_render(self) -> None:
+        hud_src = (Path(__file__).resolve().parent.parent / "core" / "hud.py").read_text(encoding="utf-8")
+        self.assertIn("_pil_ok = True", hud_src)
+        self.assertIn("_pil_ok = False", hud_src)
+        self.assertIn('_img_holder: Dict[str, object] = {"photo": None}', hud_src)
+        from core.hud import _render_orb_pil
+        try:
+            img = _render_orb_pil(96, 0.5, 0.2, "#00d9ff", "#074b72", "#67e8f9", "#010203", "IDLE")
+            self.assertEqual(img.size, (96, 96))
+        except ImportError:
+            pass
 
 if __name__ == "__main__":
     unittest.main()
