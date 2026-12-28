@@ -22,6 +22,7 @@ from core.cache import PromptCache
 from core.dashboard import StatusDashboard
 from core.device_bridge import DeviceBridgeServer
 from core.llm_clients import LLMRouter
+from core.settings_ui import check_provider_connection
 from core.mcp_bridge import MCPBridge
 from core.memory import MemoryEngine
 from core.proactive import ProactiveMonitor
@@ -111,6 +112,61 @@ class TestReflexBrainLLM(unittest.TestCase):
                 text, model = router._call_openai_compatible("cerebras", "hello", "", 0.2, 20)
             self.assertEqual(text, "ok")
             self.assertEqual(request.call_args.kwargs["timeout"], 8)
+
+
+class TestProviderApiSmokeCheck(unittest.TestCase):
+    class FakeResponse:
+        status = 200
+
+        def __init__(self, payload):
+            self.payload = json.dumps(payload).encode("utf-8")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self):
+            return self.payload
+
+    def test_groq_test_uses_chat_endpoint_and_selected_model(self):
+        payload = {"choices": [{"message": {"content": "OK"}}]}
+        with mock.patch(
+            "core.settings_ui.urllib.request.urlopen",
+            return_value=self.FakeResponse(payload),
+        ) as urlopen:
+            ok, detail = check_provider_connection(
+                "Groq", "test-key", model="llama-3.1-8b-instant"
+            )
+        self.assertTrue(ok, detail)
+        self.assertIn("llama-3.1-8b-instant", detail)
+        request = urlopen.call_args.args[0]
+        self.assertEqual(request.full_url, "https://api.groq.com/openai/v1/chat/completions")
+        self.assertEqual(json.loads(request.data)["model"], "llama-3.1-8b-instant")
+
+    def test_gemini_test_uses_generate_content_endpoint(self):
+        payload = {"candidates": [{"content": {"parts": [{"text": "OK"}]}}]}
+        with mock.patch(
+            "core.settings_ui.urllib.request.urlopen",
+            return_value=self.FakeResponse(payload),
+        ) as urlopen:
+            ok, detail = check_provider_connection(
+                "Gemini", "test-key", model="gemini-4-hydrogen"
+            )
+        self.assertTrue(ok, detail)
+        request = urlopen.call_args.args[0]
+        self.assertEqual(
+            request.full_url,
+            "https://generativelanguage.googleapis.com/v1/models/gemini-4-hydrogen:generateContent",
+        )
+        self.assertNotIn("Authorization", request.headers)
+        self.assertIn("X-goog-api-key", request.headers)
+
+    def test_provider_test_rejects_missing_model(self):
+        ok, detail = check_provider_connection("Groq", "test-key")
+        self.assertFalse(ok)
+        self.assertEqual(detail, "No model selected")
 
 
 class TestSkillsAndSelfHealing(unittest.TestCase):
