@@ -163,35 +163,6 @@ class JarvisConfig:
     mcp_enabled: bool = False
     mcp_config_path: Path = field(default_factory=lambda: BASE_DIR / "data" / "mcp_servers.json")
 
-    # Providers
-    provider_order: List[str] = field(
-        default_factory=lambda: ["cerebras", "groq", "gemini", "openrouter", "nvidia", "ollama", "offline"]
-    )
-    gemini_api_key: str = ""
-    gemini_fast_model: str = "gemini-4-hydrogen"
-    gemini_pro_model: str = "gemini-4-carbon"
-    gemini_api_version: str = "v1"
-
-    cerebras_api_key: str = ""
-    cerebras_model: str = "qwen-3.8-27b"
-
-    openrouter_api_key: str = ""
-    openrouter_model: str = "openai/gpt-oss-20b"
-
-    nvidia_api_key: str = ""
-    nvidia_model: str = "meta/llama-3.3-70b-instruct"
-
-    groq_api_key: str = ""
-    groq_fast_model: str = "llama-3.1-8b-instant"
-    groq_pro_model: str = "openai/gpt-oss-120b"
-
-    openai_api_key: str = ""
-    openai_fast_model: str = "gpt-6.1-terra"
-    openai_pro_model: str = "gpt-6.2-sol"
-
-    ollama_base_url: str = "http://127.0.0.1:11434/v1"
-    ollama_model: str = "qwen2.5:1.5b"
-
     # Voice & HUD
     voice_enabled: bool = False
     hud_enabled: bool = True
@@ -249,16 +220,6 @@ class JarvisConfig:
         if load_env:
             load_dotenv_file(root / ".env")
         ver = load_version_info(root)
-        raw_order = os.environ.get("PROVIDER_ORDER", "cerebras,groq,gemini,openrouter,nvidia,ollama,offline")
-        order = [p.strip().lower() for p in raw_order.split(",") if p.strip()]
-        if "offline" not in order:
-            order.append("offline")
-
-        gemini_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or ""
-        groq_fast_model = os.environ.get("GROQ_FAST_MODEL", "llama-3.1-8b-instant").strip()
-        # Migrate the old invalid default so existing .env files do not keep breaking Groq.
-        if groq_fast_model == "openai/gpt-oss-20b":
-            groq_fast_model = "llama-3.1-8b-instant"
         return cls(
             base_dir=root,
             data_dir=root / "data",
@@ -271,25 +232,6 @@ class JarvisConfig:
             drafts_dir=root / "skills" / "drafts",
             mcp_enabled=_parse_bool(os.environ.get("MCP_ENABLED"), False),
             mcp_config_path=Path(os.environ.get("MCP_CONFIG_PATH", str(root / "data" / "mcp_servers.json"))),
-            provider_order=order,
-            gemini_api_key=gemini_key.strip(),
-            gemini_fast_model=os.environ.get("GEMINI_FAST_MODEL", "gemini-4-hydrogen").strip(),
-            gemini_pro_model=os.environ.get("GEMINI_PRO_MODEL", "gemini-4-carbon").strip(),
-            gemini_api_version=os.environ.get("GOOGLE_GENAI_API_VERSION", "v1").strip(),
-            cerebras_api_key=os.environ.get("CEREBRAS_API_KEY", "").strip(),
-            cerebras_model=os.environ.get("CEREBRAS_MODEL", "qwen-3.8-27b").strip(),
-            openrouter_api_key=os.environ.get("OPENROUTER_API_KEY", "").strip(),
-            openrouter_model=os.environ.get("OPENROUTER_MODEL", "openai/gpt-oss-20b").strip(),
-            nvidia_api_key=os.environ.get("NVIDIA_API_KEY", "").strip(),
-            nvidia_model=os.environ.get("NVIDIA_MODEL", "meta/llama-3.3-70b-instruct").strip(),
-            groq_api_key=os.environ.get("GROQ_API_KEY", "").strip(),
-            groq_fast_model=groq_fast_model,
-            groq_pro_model=os.environ.get("GROQ_PRO_MODEL", "openai/gpt-oss-120b").strip(),
-            openai_api_key=os.environ.get("OPENAI_API_KEY", "").strip(),
-            openai_fast_model=os.environ.get("OPENAI_FAST_MODEL", "gpt-6.1-terra").strip(),
-            openai_pro_model=os.environ.get("OPENAI_PRO_MODEL", "gpt-6.2-sol").strip(),
-            ollama_base_url=os.environ.get("OLLAMA_BASE_URL", "http://127.0.0.1:11434/v1").strip(),
-            ollama_model="qwen2.5:1.5b",  # Fixed local model; ignore legacy OLLAMA_MODEL overrides.
             voice_enabled=_parse_bool(os.environ.get("JARVIS_VOICE_ENABLED"), False),
             hud_enabled=_parse_bool(os.environ.get("JARVIS_HUD_ENABLED"), True),
             wake_word=os.environ.get("JARVIS_WAKE_WORD", "jarvis").strip().lower(),
@@ -330,37 +272,13 @@ class JarvisConfig:
         )
 
     def configured_cloud_providers(self) -> List[str]:
-        """Return cloud providers that have the required credentials configured."""
-        active: List[str] = []
-        if self.gemini_api_key:
-            active.append("gemini")
-        if self.cerebras_api_key:
-            active.append("cerebras")
-        if self.openrouter_api_key:
-            active.append("openrouter")
-        if self.nvidia_api_key:
-            active.append("nvidia")
-        if self.groq_api_key:
-            active.append("groq")
-        if self.openai_api_key:
-            active.append("openai")
-        return active
+        """No cloud model providers are configured in this model-free build."""
+        return []
 
     def safe_summary(self) -> Dict[str, object]:
         """Return config summary without exposing any secrets."""
         return {
             "version": self.version,
-            "provider_order": self.provider_order,
-            "cloud_keys_configured": self.configured_cloud_providers(),
-            "models": {
-                "cerebras": self.cerebras_model,
-                "gemini": self.gemini_fast_model,
-                "openrouter": self.openrouter_model,
-                "nvidia": self.nvidia_model,
-                "groq": self.groq_fast_model,
-                "openai": self.openai_fast_model,
-                "ollama": self.ollama_model,
-            },
             "voice_enabled": self.voice_enabled,
             "hud_enabled": self.hud_enabled,
             "auto_heal": self.auto_heal,
@@ -370,5 +288,4 @@ class JarvisConfig:
             "auto_update": self.auto_update,
             "browser_auto_install": self.browser_auto_install,
             "auto_backup": self.auto_backup,
-            "local_model_pinned": "qwen2.5:1.5b",
         }
