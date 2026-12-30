@@ -14,7 +14,7 @@ from typing import Dict, Optional, Any
 @dataclass
 class LLMResponse:
     text: str
-    provider: str = "disabled"
+    provider: str = "offline"
     model: str = "none"
     cached: bool = False
     latency_ms: float = 0.0
