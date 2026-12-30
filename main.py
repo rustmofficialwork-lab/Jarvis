@@ -25,11 +25,9 @@ if str(BASE_DIR) not in sys.path:
 
 from bootstrap import ensure_default_files  # noqa: E402
 from config import JarvisConfig, save_env_key  # noqa: E402
-from core.agents import MultiAgentSwarm  # noqa: E402
 from core.background_worker import BackgroundWorker  # noqa: E402
 from core.benchmark import SelfBenchmark  # noqa: E402
 from core.brain import Brain, BrainRuntime  # noqa: E402
-from core.builder import AutonomousBuilder  # noqa: E402
 from core.cache import PromptCache  # noqa: E402
 from core.dashboard import StatusDashboard  # noqa: E402
 from core.device_bridge import DeviceBridgeServer  # noqa: E402
@@ -37,7 +35,6 @@ from core.hud import FloatingHUD  # noqa: E402
 from core.backup import BackupManager  # noqa: E402
 from core.logging_system import configure_structured_logging, write_crash_report  # noqa: E402
 from core.platform_info import collect_platform_report  # noqa: E402
-from core.llm_clients import LLMRouter  # noqa: E402
 from core.mcp_bridge import MCPBridge  # noqa: E402
 from core.memory import MemoryEngine  # noqa: E402
 from core.proactive import ProactiveMonitor, collect_system_metrics  # noqa: E402
@@ -90,7 +87,7 @@ class JarvisApp:
         self.rag = LocalRAG(self.config.knowledge_dir)
         self.rag.index()
         self.benchmark = SelfBenchmark(self.config.data_dir / "benchmark.json")
-        self.llm = LLMRouter(self.config, cache=self.cache)
+        self.llm = None  # Model providers have been removed.
         self.reflex = ReflexEngine(self.config.data_dir / "learned_reflexes.json")
         self.mcp = MCPBridge(
             self.config.mcp_config_path,
@@ -114,8 +111,8 @@ class JarvisApp:
             llm=self.llm,
             max_attempts=self.config.max_heal_attempts,
         )
-        self.swarm = MultiAgentSwarm(self.llm, self.skills, mcp_bridge=self.mcp)
-        self.builder = AutonomousBuilder(self.config.workspace_dir, self.llm)
+        self.swarm = None
+        self.builder = None
         self.voice = VoiceEngine(self.config)
         self.bg_worker = BackgroundWorker(
             max_workers=3,
@@ -328,8 +325,7 @@ class JarvisApp:
         return {"ok": True, "result": res}
 
     def reload_runtime_config(self) -> None:
-        """Refresh live LLM routing and voice config after Settings are saved."""
-        self.llm.reload_config(self.config)
+        """Refresh live voice config after Settings are saved."""
         if hasattr(self, "voice_ctrl"):
             self.voice_ctrl.cfg.wake_word = self.config.voice_wake_word
             self.voice_ctrl.cfg.language_mode = self.config.voice_language_mode
