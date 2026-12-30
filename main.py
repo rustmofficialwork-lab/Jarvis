@@ -229,15 +229,7 @@ class JarvisApp:
         """Return non-secret settings and boolean provider state for the unified Dashboard."""
         return {
             "version": self.config.version,
-            "providers": {
-                "cerebras": bool(self.config.cerebras_api_key),
-                "groq": bool(self.config.groq_api_key),
-                "gemini": bool(self.config.gemini_api_key),
-                "openrouter": bool(self.config.openrouter_api_key),
-                "nvidia": bool(self.config.nvidia_api_key),
-            },
-            "ollama_model": self.config.ollama_model,
-            "ollama_base_url": self.config.ollama_base_url,
+            "providers": {},
             "tts_voice": self.config.tts_voice,
             "voice_wake_word": self.config.voice_wake_word,
             "voice_follow_up_sec": self.config.voice_follow_up_sec,
@@ -368,7 +360,7 @@ class JarvisApp:
         return {
             "version": self.config.version,
             "platform": collect_platform_report(self.config.base_dir),
-            "providers": self.llm.get_provider_status(),
+            "providers": {},
             "voice": self.voice_ctrl.get_diagnostics() if hasattr(self, "voice_ctrl") else {},
             "backups": self.backup_mgr.list_backups()[:5],
             "log_file": str(self.log_path),
@@ -382,7 +374,6 @@ class JarvisApp:
             "memory": self.memory.stats(),
             "rag": self.rag.stats(),
             "cache": self.cache.stats(),
-            "usage": self.llm.usage,
             "providers": self.llm.get_provider_status(),
             "benchmark": self.benchmark.report(),
             "heal_history": self.self_healer.history(10),
