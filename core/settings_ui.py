@@ -6,144 +6,20 @@ the double-Tk event-loop bug).
 """
 from __future__ import annotations
 
-import json
 import threading
-import urllib.error
-import urllib.request
 from typing import Callable, Dict, Optional
 
 from config import JarvisConfig, save_env_key
 from core.backup import BackupManager
 from core.platform_info import collect_platform_report
-from core.secure_store import SecureCredentialStore
 
 
-PROVIDERS: Dict[str, Dict[str, str]] = {
-    "Cerebras": {
-        "id": "cerebras",
-        "key_attr": "cerebras_api_key",
-        "model_attr": "cerebras_model",
-        "model_env": "CEREBRAS_MODEL",
-        "env": "CEREBRAS_API_KEY",
-        "endpoint": "https://api.cerebras.ai/v1/models",
-        "kind": "bearer",
-        "role": "Ultra-fast inference",
-    },
-    "Groq": {
-        "id": "groq",
-        "key_attr": "groq_api_key",
-        "model_attr": "groq_fast_model",
-        "model_env": "GROQ_FAST_MODEL",
-        "pro_model_attr": "groq_pro_model",
-        "pro_model_env": "GROQ_PRO_MODEL",
-        "env": "GROQ_API_KEY",
-        "endpoint": "https://api.groq.com/openai/v1/models",
-        "kind": "bearer",
-        "role": "Low-latency voice & chat",
-    },
-    "Gemini": {
-        "id": "gemini",
-        "key_attr": "gemini_api_key",
-        "model_attr": "gemini_fast_model",
-        "model_env": "GEMINI_FAST_MODEL",
-        "pro_model_attr": "gemini_pro_model",
-        "pro_model_env": "GEMINI_PRO_MODEL",
-        "env": "GEMINI_API_KEY",
-        "endpoint": "https://generativelanguage.googleapis.com/v1/models",
-        "kind": "gemini",
-        "role": "Multimodal vision & reasoning",
-    },
-    "OpenRouter": {
-        "id": "openrouter",
-        "key_attr": "openrouter_api_key",
-        "model_attr": "openrouter_model",
-        "model_env": "OPENROUTER_MODEL",
-        "env": "OPENROUTER_API_KEY",
-        "endpoint": "https://openrouter.ai/api/v1/models",
-        "kind": "bearer",
-        "role": "Multi-model fallback hub",
-    },
-    "NVIDIA": {
-        "id": "nvidia",
-        "key_attr": "nvidia_api_key",
-        "model_attr": "nvidia_model",
-        "model_env": "NVIDIA_MODEL",
-        "env": "NVIDIA_API_KEY",
-        "endpoint": "https://integrate.api.nvidia.com/v1/models",
-        "kind": "bearer",
-        "role": "NVIDIA NIM hosted models",
-    },
-}
+# Model providers and API-key testing are intentionally removed.
+PROVIDERS: Dict[str, Dict[str, str]] = {}
 
 
-def check_provider_connection(
-    provider: str,
-    api_key: str,
-    timeout: int = 10,
-    gemini_api_version: str = "v1",
-    model: str = "",
-) -> tuple[bool, str]:
-    """Verify credentials by making a tiny real generation request with the selected model."""
-    meta = PROVIDERS.get(provider)
-    if not meta:
-        return False, f"Unknown provider: {provider}"
-    clean_key = (api_key or "").strip()
-    if not clean_key:
-        return False, "No API key saved"
-    model_id = (model or "").strip()
-    if not model_id:
-        return False, "No model selected"
-
-    headers = {"Accept": "application/json", "User-Agent": "JARVIS-Desktop/5"}
-    if meta["kind"] == "gemini":
-        version = (gemini_api_version or "v1").strip()
-        endpoint = f"https://generativelanguage.googleapis.com/{version}/models/{model_id}:generateContent"
-        headers["x-goog-api-key"] = clean_key
-        payload = {
-            "contents": [{"role": "user", "parts": [{"text": "Reply with OK."}]}],
-            "generationConfig": {"temperature": 0, "maxOutputTokens": 8},
-        }
-    else:
-        endpoint = meta["endpoint"].rsplit("/models", 1)[0] + "/chat/completions"
-        headers["Authorization"] = f"Bearer {clean_key}"
-        payload = {
-            "model": model_id,
-            "messages": [{"role": "user", "content": "Reply with OK."}],
-            "temperature": 0,
-            "max_tokens": 8,
-        }
-
-    req = urllib.request.Request(
-        endpoint,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json", **headers},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as response:
-            data = json.loads(response.read().decode("utf-8"))
-        if meta["kind"] == "gemini":
-            candidates = data.get("candidates") or []
-            parts = (candidates[0].get("content") or {}).get("parts") or [] if candidates else []
-            answer = "".join(str(part.get("text", "")) for part in parts).strip()
-        else:
-            choices = data.get("choices") or []
-            answer = str((choices[0].get("message") or {}).get("content", "")).strip() if choices else ""
-        if not answer:
-            return False, "API reached the model, but it returned an empty response"
-        return True, f"API working · {model_id}"
-    except urllib.error.HTTPError as exc:
-        detail = ""
-        try:
-            body = json.loads(exc.read().decode("utf-8", errors="replace"))
-            error = body.get("error", {}) if isinstance(body, dict) else {}
-            detail = str(error.get("message") or error.get("status") or "") if isinstance(error, dict) else str(error)
-        except (OSError, ValueError):
-            pass
-        detail = detail.replace(clean_key, "[redacted]")[:180]
-        return False, f"HTTP {exc.code}" + (f": {detail}" if detail else "")
-    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
-        return False, f"Connection failed: {str(exc).replace(clean_key, '[redacted]')[:160]}"
+def check_provider_connection(*args, **kwargs) -> tuple[bool, str]:
+    return False, "Model providers have been removed."
 
 
 class SettingsWindow:
@@ -252,7 +128,7 @@ class SettingsWindow:
         ).pack(anchor="w")
         tk.Label(
             header,
-            text=f"VOICE-FIRST ASSISTANT  •  v{self.config.version}  •  LOCAL MODEL: {self.config.ollama_model} (PINNED)",
+            text=f"VOICE-FIRST ASSISTANT  •  v{self.config.version}  •  MODEL-FREE",
             bg=self.BG, fg=self.CYAN, font=("Helvetica", 9, "bold"),
         ).pack(anchor="w", pady=(4, 0))
 
@@ -276,45 +152,23 @@ class SettingsWindow:
 
         footer = tk.Frame(outer, bg=self.BG)
         footer.pack(fill="x", pady=(14, 0))
-        ttk.Button(footer, text="TEST ALL APIS", style="J.TButton", command=self.test_all).pack(side="left")
         ttk.Button(footer, text="SAVE SETTINGS", style="J.TButton", command=self.save).pack(side="right")
         ttk.Button(footer, text="CLOSE", style="J.TButton", command=self.close).pack(side="right", padx=(0, 10))
 
     def _build_api_tab(self, parent) -> None:
-        tk, ttk = self._tk, self._ttk
-        grid = tk.Frame(parent, bg=self.BG)
-        grid.pack(fill="both", expand=True, padx=4, pady=12)
-        for col in range(2):
-            grid.grid_columnconfigure(col, weight=1, uniform="prov")
-        for idx, provider in enumerate(PROVIDERS):
-            self._provider_card(grid, provider, idx // 2, idx % 2)
-
-        # Local Ollama pinned model card in slot (2, 1)
-        local_card = tk.Frame(
-            grid, bg=self.CARD, highlightbackground="#1f536e",
-            highlightthickness=1, padx=16, pady=14,
-        )
-        local_card.grid(row=2, column=1, sticky="nsew", padx=6, pady=6)
+        tk = self._tk
+        frame = tk.Frame(parent, bg=self.CARD, highlightbackground=self.BORDER, highlightthickness=1, padx=24, pady=24)
+        frame.pack(fill="both", expand=True, padx=10, pady=14)
         tk.Label(
-            local_card, text="LOCAL OLLAMA (PINNED)", bg=self.CARD, fg=self.CYAN,
-            font=("Helvetica", 11, "bold"),
+            frame,
+            text="AI MODEL INTEGRATION REMOVED",
+            bg=self.CARD, fg=self.CYAN, font=("Helvetica", 13, "bold"),
+        ).pack(anchor="w", pady=(4, 10))
+        tk.Label(
+            frame,
+            text="No local model, cloud model, provider API key, or model endpoint is used by this build. Voice recognition, speech output, fixed commands, and automation remain separate.",
+            bg=self.CARD, fg=self.FG, font=("Helvetica", 10), wraplength=620, justify="left",
         ).pack(anchor="w")
-        tk.Label(
-            local_card, text=f"Model: {self.config.ollama_model}\nEndpoint: {self.config.ollama_base_url}",
-            bg=self.CARD, fg=self.FG, font=("Helvetica", 9), justify="left",
-        ).pack(anchor="w", pady=(10, 6))
-        tk.Label(
-            local_card,
-            text="Local model is fixed to Qwen 2.5 1.5B and will never be silently replaced.",
-            bg=self.CARD, fg=self.MUTED, font=("Helvetica", 8), wraplength=340, justify="left",
-        ).pack(anchor="w")
-        note = tk.Label(
-            parent,
-            text=f"Credential storage backend: {self.cred_store.backend_name}  •  "
-                 "One eligible provider is called per request with automatic fallback.",
-            bg=self.BG, fg=self.MUTED, font=("Helvetica", 9),
-        )
-        note.pack(anchor="w", padx=10, pady=(0, 6))
 
     def _provider_card(self, parent, provider: str, row: int, col: int) -> None:
         tk, ttk = self._tk, self._ttk
@@ -481,7 +335,6 @@ class SettingsWindow:
                 f"Recommended Profile: {report['recommended_profile']}",
                 f"GUI Ready: {report['gui']['gui_ready']} (tkinter={report['gui']['tkinter_available']})",
                 f"Audio Inputs: {report['audio']['input_count']}  |  Outputs: {report['audio']['output_count']}",
-                f"Ollama Reachable: {report['ollama']['server_reachable']}  |  qwen2.5:1.5b Installed: {report['ollama']['pinned_model_installed']}",
                 f"Credential Store: {self.cred_store.backend_name}",
                 f"Logs Directory: {self.config.logs_dir}",
             ]
@@ -572,6 +425,9 @@ class SettingsWindow:
             self._messagebox.showerror("Save failed", f"Could not save settings: {exc}", parent=self.root)
 
     def test_provider(self, provider: str) -> None:
+        return
+
+    def _legacy_test_provider_disabled(self, provider: str) -> None:
         key = self.entries[provider].get().strip()
         if not key:
             self._set_status(provider, "Not configured", False)
@@ -607,8 +463,7 @@ class SettingsWindow:
         threading.Thread(target=worker, daemon=True).start()
 
     def test_all(self) -> None:
-        for provider in PROVIDERS:
-            self.test_provider(provider)
+        return
 
     def close(self) -> None:
         try:
