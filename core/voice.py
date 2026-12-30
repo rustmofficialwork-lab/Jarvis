@@ -1,4 +1,4 @@
-"""Multilingual Voice Engine for JARVIS v4 with graceful cross-platform fallbacks."""
+"""Multilingual Voice Engine for JARVIS v5.9.1 with graceful cross-platform fallbacks."""
 from __future__ import annotations
 
 import asyncio
@@ -7,7 +7,10 @@ import hmac
 import json
 import logging
 import math
+import logging
 import os
+
+log = logging.getLogger(__name__)
 import re
 import shutil
 import struct
@@ -137,6 +140,7 @@ class VoiceEngine:
     def __init__(self, config: JarvisConfig):
         self.config = config
         self.speaking = False
+        self.last_error: str = ""
         self._stop_event = threading.Event()
         self._speak_lock = threading.Lock()
         self._proc_lock = threading.Lock()
@@ -183,8 +187,6 @@ class VoiceEngine:
                 try:
                     if self.config.voice_enabled and not self._stop_event.is_set():
                         if self._try_edge_tts(clean):
-                            return
-                        if self._try_pyttsx3(clean):
                             return
                         if self._try_native_tts(clean):
                             return
@@ -297,43 +299,6 @@ class VoiceEngine:
             if tmp_mp3 is not None:
                 tmp_mp3.unlink(missing_ok=True)
 
-    def _try_pyttsx3(self, text: str) -> bool:
-        if getattr(self, "_pyttsx_no_male", False):
-            return False
-        try:
-            import pyttsx3  # type: ignore
-            if self._pyttsx_engine is None:
-                self._pyttsx_engine = pyttsx3.init()
-                try:
-                    voices = self._pyttsx_engine.getProperty("voices") or []
-                    male_tokens = ("prabhat", "madhur", "rishi", "david", "mark", "george", "daniel", "male")
-                    female_tokens = ("zira", "heera", "neerja", "swara", "female")
-                    picked_male = False
-                    for v in voices:
-                        vname = f"{getattr(v, 'name', '')} {getattr(v, 'id', '')}".lower()
-                        if any(tok in vname for tok in male_tokens) and not any(f in vname for f in female_tokens):
-                            self._pyttsx_engine.setProperty("voice", v.id)
-                            picked_male = True
-                            break
-                    if voices and not picked_male:
-                        # Refuse to speak in a default female system voice and clear engine
-                        self._pyttsx_engine = None
-                        self._pyttsx_no_male = True
-                        return False
-                except Exception:
-                    pass
-            try:
-                self._pyttsx_engine.setProperty("rate", 182)
-            except Exception:
-                pass
-            self._pyttsx_engine.say(text)
-            self._pyttsx_engine.runAndWait()
-            return True
-        except Exception:
-            self._pyttsx_engine = None
-            return False
-
-
     def _try_native_tts(self, text: str) -> bool:
         """Zero-dependency OS-native offline TTS fallback (macOS say, Linux espeak-ng/spd-say, Windows SAPI)."""
         if self._stop_event.is_set():
@@ -382,26 +347,42 @@ class VoiceEngine:
         return stripped if stripped != text else text
 
     def transcribe_file(self, audio_path: Path) -> str:
+        """Transcribe audio via Groq Whisper API (primary) with optional SpeechRecognition fallback."""
         path = Path(audio_path)
         if not path.exists():
             return ""
         provider = getattr(self.config, "voice_stt_provider", self.config.stt_engine).lower()
-        if provider in {"auto", "faster_whisper", "whisper", "local"}:
+        if not getattr(self.config, "voice_allow_online_stt", False):
+            return ""
+
+        # Primary cloud STT: Groq Whisper API (whisper-large-v3-turbo)
+        groq_key = getattr(self.config, "groq_api_key", "") or ""
+        if groq_key and provider in {"auto", "groq_whisper", "groq", "whisper"}:
             try:
-                from faster_whisper import WhisperModel  # type: ignore
-                if self._whisper_model is None:
-                    self._whisper_model = WhisperModel(
-                        self.config.voice_whisper_model,
-                        compute_type="int8",
-                        local_files_only=True,
-                    )
-                segments, _ = self._whisper_model.transcribe(str(path))
-                return " ".join(seg.text.strip() for seg in segments).strip()
-            except Exception:
-                pass
-        if not getattr(self.config, "voice_allow_online_stt", False) or provider not in {
-            "auto", "online", "google"
-        }:
+                from core.http_client import upload_multipart_json
+                fields = {"model": "whisper-large-v3-turbo"}
+                lang_mode = getattr(self.config, "voice_language_mode", "").lower()
+                if lang_mode == "hindi":
+                    fields["language"] = "hi"
+                elif lang_mode == "english":
+                    fields["language"] = "en"
+                data = upload_multipart_json(
+                    "https://api.groq.com/openai/v1/audio/transcriptions",
+                    fields=fields,
+                    file_field="file",
+                    file_path=path,
+                    headers={"Authorization": f"Bearer {groq_key}"},
+                    timeout=20.0,
+                )
+                text = str(data.get("text", "")).strip()
+                if text:
+                    self.last_error = ""
+                    return text
+            except Exception as exc:
+                self.last_error = f"Groq Whisper STT failed: {exc}"
+                log.warning(self.last_error)
+
+        if provider not in {"auto", "online", "google", "groq_whisper", "groq", "whisper"}:
             return ""
         try:
             import speech_recognition as sr  # type: ignore
@@ -411,8 +392,13 @@ class VoiceEngine:
             locale = getattr(self.config, "voice_online_locale", "en-IN") or "en-IN"
             if getattr(self.config, "voice_language_mode", "").lower() == "hindi":
                 locale = "hi-IN"
-            return rec.recognize_google(audio, language=locale)
-        except Exception:
+            text = rec.recognize_google(audio, language=locale)
+            if text:
+                self.last_error = ""
+            return text
+        except Exception as exc:
+            self.last_error = f"Google STT failed: {exc}"
+            log.warning(self.last_error)
             return ""
 
 # Keep the original public voice module as the import surface for both TTS and

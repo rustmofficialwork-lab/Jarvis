@@ -1,10 +1,10 @@
 @echo off
 setlocal enabledelayedexpansion
-title JARVIS v4 - Self-Healing Multi-Agent Voice Assistant
+title JARVIS v5.9.1 - Self-Healing Multi-Agent Voice Assistant
 cd /d "%~dp0"
 
 echo ========================================================
-echo   JARVIS v4 - Self-Healing Multi-Agent Voice Assistant
+echo   JARVIS v5.9.1 - Self-Healing Multi-Agent Voice Assistant
 echo ========================================================
 
 set "PY_CMD="

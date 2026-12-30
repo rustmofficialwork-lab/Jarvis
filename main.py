@@ -26,7 +26,6 @@ if str(BASE_DIR) not in sys.path:
 from bootstrap import ensure_default_files  # noqa: E402
 from config import JarvisConfig, save_env_key  # noqa: E402
 from core.agents import MultiAgentSwarm  # noqa: E402
-from core.background_worker import BackgroundWorker  # noqa: E402
 from core.benchmark import SelfBenchmark  # noqa: E402
 from core.brain import Brain, BrainRuntime  # noqa: E402
 from core.builder import AutonomousBuilder  # noqa: E402
@@ -34,18 +33,14 @@ from core.cache import PromptCache  # noqa: E402
 from core.dashboard import StatusDashboard  # noqa: E402
 from core.device_bridge import DeviceBridgeServer  # noqa: E402
 from core.hud import FloatingHUD  # noqa: E402
-from core.backup import BackupManager  # noqa: E402
 from core.logging_system import configure_structured_logging, write_crash_report  # noqa: E402
 from core.platform_info import collect_platform_report  # noqa: E402
 from core.llm_clients import LLMRouter  # noqa: E402
-from core.mcp_bridge import MCPBridge  # noqa: E402
 from core.memory import MemoryEngine  # noqa: E402
 from core.proactive import ProactiveMonitor, collect_system_metrics  # noqa: E402
 from core.rag import LocalRAG  # noqa: E402
 from core.reflex import ReflexEngine  # noqa: E402
 from core.safety import classify_command  # noqa: E402
-from core.self_healing import SelfHealingEngine  # noqa: E402
-from core.supervisor import MCPToolSupervisor  # noqa: E402
 from core.skills_loader import SkillsLoader  # noqa: E402
 from core.time_machine import TimeMachine  # noqa: E402
 from core.voice import RealtimeVoiceController, VoiceConfig, VoiceEngine  # noqa: E402
@@ -79,12 +74,11 @@ class JarvisApp:
         self.config = JarvisConfig.from_env(root)
         self.headless = headless
         self.log_path = configure_structured_logging(self.config.logs_dir)
-        self.backup_mgr = BackupManager(self.config.base_dir)
 
         self.time_machine = TimeMachine(self.config.snapshots_dir)
-        self.cache = PromptCache(self.config.data_dir / "cache.db")
+        self.cache = PromptCache(self.config.data_dir / "jarvis.db")
         self.memory = MemoryEngine(
-            db_path=self.config.data_dir / "memory.db",
+            db_path=self.config.data_dir / "jarvis.db",
             learned_reflexes_path=self.config.data_dir / "learned_reflexes.json",
         )
         self.rag = LocalRAG(self.config.knowledge_dir)
@@ -92,12 +86,6 @@ class JarvisApp:
         self.benchmark = SelfBenchmark(self.config.data_dir / "benchmark.json")
         self.llm = LLMRouter(self.config, cache=self.cache)
         self.reflex = ReflexEngine(self.config.data_dir / "learned_reflexes.json")
-        self.mcp = MCPBridge(
-            self.config.mcp_config_path,
-            enabled=self.config.mcp_enabled,
-            confirmation_callback=self._confirm_mcp_tool,
-        )
-        self.mcp_supervisor = MCPToolSupervisor(self.mcp)
         self.skills = SkillsLoader(
             base_dir=self.config.base_dir,
             skills_dir=self.config.skills_dir,
@@ -105,22 +93,9 @@ class JarvisApp:
             logs_dir=self.config.logs_dir,
         )
         self.skills.load_all()
-        self.self_healer = SelfHealingEngine(
-            base_dir=self.config.base_dir,
-            data_dir=self.config.data_dir,
-            sandbox_dir=self.config.sandbox_dir,
-            logs_dir=self.config.logs_dir,
-            time_machine=self.time_machine,
-            llm=self.llm,
-            max_attempts=self.config.max_heal_attempts,
-        )
-        self.swarm = MultiAgentSwarm(self.llm, self.skills, mcp_bridge=self.mcp)
+        self.swarm = MultiAgentSwarm(self.llm, self.skills)
         self.builder = AutonomousBuilder(self.config.workspace_dir, self.llm)
         self.voice = VoiceEngine(self.config)
-        self.bg_worker = BackgroundWorker(
-            max_workers=3,
-            on_complete=lambda job: self.voice.speak(f"Background task '{job['label']}' {job['status']}.", blocking=False),
-        )
         self.proactive = ProactiveMonitor(
             interval_sec=self.config.proactive_interval_sec,
             on_alert=lambda msg: self.voice.speak(msg, blocking=False),
@@ -163,27 +138,23 @@ class JarvisApp:
                 language_mode=self.config.voice_language_mode,
                 stt_provider=self.config.voice_stt_provider,
                 allow_online_stt=self.config.voice_allow_online_stt,
+                groq_api_key=self.config.groq_api_key,
                 online_locale=self.config.voice_online_locale,
-                whisper_model=self.config.voice_whisper_model,
-                vosk_hi_path=str(self.config.base_dir / self.config.voice_vosk_hi_path),
-                vosk_en_path=str(self.config.base_dir / self.config.voice_vosk_en_path),
                 barge_in_enabled=self.config.voice_barge_in_enabled,
                 dedup_window_sec=self.config.voice_dedup_window_sec,
                 follow_up_window_sec=self.config.voice_follow_up_sec,
             ),
             cue_fn=lambda kind: self.brain.persona.pick_cue(kind, self.config.voice_language_mode),
         )
-        self.brain = Brain(self.config, self.memory, self.reflex, mcp_bridge=self.mcp)
+        self.brain = Brain(self.config, self.memory, self.reflex)
         self.brain.attach_runtime(BrainRuntime(
             llm=self.llm,
             rag=self.rag,
             dashboard=self.dashboard,
             time_machine=self.time_machine,
             skills=self.skills,
-            self_healer=self.self_healer,
             swarm=self.swarm,
             builder=self.builder,
-            mcp_supervisor=self.mcp_supervisor,
             voice=self.voice,
             voice_ctrl=self.voice_ctrl,
             hud=self.hud,
@@ -196,19 +167,6 @@ class JarvisApp:
             self.voice_ctrl.enable_listening()
         self._running = False
 
-    def _confirm_mcp_tool(self, server_name: str, tool_name: str, arguments: dict) -> bool:
-        """Ask for an explicit main-thread confirmation; background/voice calls fail closed."""
-        if threading.current_thread() is not threading.main_thread() or not _has_interactive_stdin():
-            return False
-        _safe_print(
-            f"[MCP CONFIRM] {server_name}::{tool_name}\n"
-            + json.dumps(arguments, ensure_ascii=False, indent=2)
-        )
-        try:
-            answer = input("Type YES to execute this MCP tool: ").strip()
-        except (EOFError, KeyboardInterrupt, RuntimeError, OSError):
-            return False
-        return answer == "YES"
 
     def _skill_context(self) -> Dict[str, object]:
         return {
@@ -236,8 +194,6 @@ class JarvisApp:
                 "openrouter": bool(self.config.openrouter_api_key),
                 "nvidia": bool(self.config.nvidia_api_key),
             },
-            "ollama_model": self.config.ollama_model,
-            "ollama_base_url": self.config.ollama_base_url,
             "tts_voice": self.config.tts_voice,
             "voice_wake_word": self.config.voice_wake_word,
             "voice_follow_up_sec": self.config.voice_follow_up_sec,
@@ -247,10 +203,7 @@ class JarvisApp:
             "voice_allow_online_stt": self.config.voice_allow_online_stt,
             "voice_auto_start": self.config.voice_auto_start,
             "hud_enabled": self.config.hud_enabled,
-            "auto_heal": self.config.auto_heal,
-            "auto_skill_synthesis": self.config.auto_skill_synthesis,
             "proactive_enabled": self.config.proactive_enabled,
-            "mcp_enabled": self.config.mcp_enabled,
             "browser_auto_install": self.config.browser_auto_install,
             "auto_backup": self.config.auto_backup,
         }
@@ -258,7 +211,7 @@ class JarvisApp:
     def _dashboard_save_settings(self, payload: Dict[str, object]) -> Dict[str, object]:
         """Persist API keys and preferences submitted from the unified Dashboard."""
         from core.secure_store import SecureCredentialStore
-        from core.settings_ui import PROVIDERS
+        from core.providers import PROVIDERS
 
         env_path = self.config.base_dir / ".env"
         cred_store = SecureCredentialStore(self.config.base_dir)
@@ -305,11 +258,8 @@ class JarvisApp:
                 "voice_barge_in_enabled": "VOICE_BARGE_IN_ENABLED",
                 "voice_allow_online_stt": "VOICE_ALLOW_ONLINE_STT",
                 "hud_enabled": "JARVIS_HUD_ENABLED",
-                "auto_heal": "JARVIS_AUTO_HEAL",
-                "auto_skill_synthesis": "JARVIS_AUTO_SKILL_SYNTHESIS",
-                "proactive_enabled": "JARVIS_PROACTIVE_ENABLED",
-                "mcp_enabled": "MCP_ENABLED",
-                "browser_auto_install": "JARVIS_BROWSER_AUTO_INSTALL",
+                                "proactive_enabled": "JARVIS_PROACTIVE_ENABLED",
+                        "browser_auto_install": "JARVIS_BROWSER_AUTO_INSTALL",
                 "auto_backup": "JARVIS_AUTO_BACKUP",
             }
             for attr, env_key in bool_map.items():
@@ -323,7 +273,7 @@ class JarvisApp:
 
     def _dashboard_test_provider(self, provider: str, api_key: str = "") -> Dict[str, object]:
         """Test either a newly typed API key or the currently saved key for a provider."""
-        from core.settings_ui import PROVIDERS, check_provider_connection
+        from core.providers import PROVIDERS, check_provider_connection
 
         pid = (provider or "").strip().lower()
         prov_by_id = {m["id"].lower(): (name, m) for name, m in PROVIDERS.items()}
@@ -370,7 +320,6 @@ class JarvisApp:
             "platform": collect_platform_report(self.config.base_dir),
             "providers": self.llm.get_provider_status(),
             "voice": self.voice_ctrl.get_diagnostics() if hasattr(self, "voice_ctrl") else {},
-            "backups": self.backup_mgr.list_backups()[:5],
             "log_file": str(self.log_path),
         }
 
@@ -385,12 +334,7 @@ class JarvisApp:
             "usage": self.llm.usage,
             "providers": self.llm.get_provider_status(),
             "benchmark": self.benchmark.report(),
-            "heal_history": self.self_healer.history(10),
             "snapshots": self.time_machine.list_snapshots(10),
-            "background_jobs": self.bg_worker.list_jobs(10),
-            "mcp_enabled": self.mcp.list_enabled_servers(),
-            "mcp": self.mcp.get_status(),
-            "mcp_supervisor": self.mcp_supervisor.get_mcp_status(),
             "voice": self.voice_ctrl.get_status() if hasattr(self, "voice_ctrl") else {"enabled": False},
         }
 
@@ -439,9 +383,6 @@ class JarvisApp:
             hud_started = self.hud.start()
         if self.config.proactive_enabled and not self.headless:
             self.proactive.start()
-        if self.mcp.enabled:
-            mcp_status = self.mcp.connect_all()
-            _safe_print("[MCP] " + json.dumps(mcp_status, ensure_ascii=False))
         if self.config.device_bridge_enabled:
             if self.device_bridge.start():
                 hint = f" (token file: {self.device_bridge.token_path})" if self.device_bridge.token_path else ""
@@ -453,7 +394,7 @@ class JarvisApp:
 
         _safe_print(f"JARVIS v{self.config.version} online! Cloud keys: {self.config.configured_cloud_providers() or ['offline-mode']}")
         try:
-            # Windowless launch (e.g. Windows pythonw.exe via Launch_JARVIS.bat / toggle_jarvis.vbs)
+            # Windowless launch (e.g. Windows pythonw.exe via Launch_JARVIS.bat)
             if not _has_interactive_stdin():
                 voice_active = bool(self.voice_ctrl.get_status().get("enabled"))
                 if not hud_started and not self.config.device_bridge_enabled and not voice_active:
@@ -476,7 +417,7 @@ class JarvisApp:
                 reply = self.handle_command(raw)
                 if low in {
                     "status", "/status", "voice on", "/voice on", "voice off", "/voice off",
-                    "voice status", "/voice status", "mcp status", "/mcp", "/mcp status",
+                    "voice status", "/voice status",
                 }:
                     _safe_print(reply)
                     continue
@@ -498,13 +439,11 @@ class JarvisApp:
         self.hud.stop()
         self.dashboard.stop()
         self.device_bridge.stop()
-        self.mcp.shutdown()
-        self.bg_worker.shutdown()
 
 
 def main() -> int:
     """Parse CLI options, construct the app, and select the requested run mode."""
-    parser = argparse.ArgumentParser(description="JARVIS v4 Self-Healing Multi-Agent Assistant")
+    parser = argparse.ArgumentParser(description="JARVIS v5.9.1 Self-Healing Multi-Agent Assistant")
     parser.add_argument("--command", "-c", type=str, default="", help="Run a single command and exit")
     parser.add_argument("--self-test", action="store_true", help="Run built-in smoke self-test and exit")
     parser.add_argument("--diagnostics", action="store_true", help="Print cross-platform diagnostics JSON and exit")

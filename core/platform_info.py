@@ -135,38 +135,6 @@ def detect_gui_capabilities() -> Dict[str, object]:
     }
 
 
-def check_ollama_status(base_url: str = "http://127.0.0.1:11434/v1", timeout: float = 1.5) -> Dict[str, object]:
-    """Check if local Ollama server is reachable and whether qwen2.5:1.5b is installed."""
-    binary = shutil.which("ollama")
-    root = base_url.rstrip("/")
-    if root.endswith("/v1"):
-        root = root[:-3]
-    status: Dict[str, object] = {
-        "binary_found": bool(binary),
-        "binary_path": binary or "",
-        "server_reachable": False,
-        "pinned_model": "qwen2.5:1.5b",
-        "pinned_model_installed": False,
-        "models": [],
-    }
-    try:
-        req = urllib.request.Request(f"{root}/api/tags", method="GET")
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            if 200 <= resp.status < 300:
-                import json
-
-                data = json.loads(resp.read().decode("utf-8", errors="ignore"))
-                models = [str(m.get("name", "")) for m in (data.get("models") or []) if isinstance(m, dict)]
-                status["server_reachable"] = True
-                status["models"] = models[:20]
-                status["pinned_model_installed"] = any(
-                    m == "qwen2.5:1.5b" or m.startswith("qwen2.5:1.5b") for m in models
-                )
-    except Exception:
-        pass
-    return status
-
-
 def check_internet_connectivity(timeout: float = 1.5) -> bool:
     """Fast TCP check to verify basic outbound connectivity."""
     try:
@@ -194,13 +162,11 @@ def collect_platform_report(base_dir: Path | None = None, check_network: bool = 
     resources = detect_resources(base_dir)
     audio = detect_audio_devices()
     gui = detect_gui_capabilities()
-    ollama = check_ollama_status()
     report: Dict[str, object] = {
         "os": os_info,
         "resources": resources,
         "audio": audio,
         "gui": gui,
-        "ollama": ollama,
         "recommended_profile": recommend_profile(resources),
     }
     if check_network:

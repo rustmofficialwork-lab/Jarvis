@@ -80,8 +80,6 @@ class StatusDashboard:
         return {
             "version": cfg.get("version", ""),
             "providers": {p: (p in configured_list) for p, _, _ in PROVIDER_META},
-            "ollama_model": "qwen2.5:1.5b",
-            "ollama_base_url": "http://127.0.0.1:11434/v1",
             "tts_voice": "en-IN-PrabhatNeural",
             "voice_wake_word": "hey jarvis",
             "voice_follow_up_sec": 10,
@@ -91,11 +89,8 @@ class StatusDashboard:
             "voice_allow_online_stt": False,
             "voice_auto_start": False,
             "hud_enabled": True,
-            "auto_heal": True,
-            "auto_skill_synthesis": True,
-            "proactive_enabled": True,
-            "mcp_enabled": False,
-            "browser_auto_install": False,
+                    "proactive_enabled": True,
+                "browser_auto_install": False,
             "auto_backup": True,
         }
 
@@ -105,7 +100,6 @@ class StatusDashboard:
         esc_json = html.escape(json.dumps(data, indent=2, default=str))
         skills = data.get("skills", [])
         snaps = data.get("snapshots", [])
-        heals = data.get("heal_history", [])
         mem = data.get("memory", {})
         usage = data.get("usage", {})
         bench = data.get("benchmark", {})
@@ -131,11 +125,6 @@ class StatusDashboard:
         skill_pills = "".join(
             f"<span class='pill'>{html.escape(str(sk.get('name','')))}</span>" for sk in skills
         ) or "<span class='muted'>None</span>"
-
-        heal_rows = "".join(
-            f"<li>[{html.escape(str(h.get('status','')))}] {html.escape(str(h.get('file','')))} — {html.escape(str(h.get('reason','applied')))}</li>"
-            for h in heals[:10]
-        ) or "<li class='muted'>No self-heal events yet</li>"
 
         prov_configured = settings.get("providers", {}) if isinstance(settings.get("providers"), dict) else {}
         provider_cards = []
@@ -168,18 +157,6 @@ class StatusDashboard:
                 </div>
               </div>
             </div>""")
-        provider_cards.append(f"""
-            <div class="card provider-card ollama-card">
-              <div class="row-between">
-                <div>
-                  <h3>Local Ollama (Pinned)</h3>
-                  <div class="muted small">Offline private fallback engine</div>
-                </div>
-                <span class="badge ok">Pinned</span>
-              </div>
-              <p class="small" style="margin:12px 0 4px;">Model: <b>{html.escape(str(settings.get('ollama_model', 'qwen2.5:1.5b')))}</b></p>
-              <p class="muted small" style="margin:0;">Endpoint: {html.escape(str(settings.get('ollama_base_url', 'http://127.0.0.1:11434/v1')))}</p>
-            </div>""")
         providers_html = "".join(provider_cards)
 
         current_voice = str(settings.get("tts_voice", "en-IN-PrabhatNeural"))
@@ -210,7 +187,6 @@ class StatusDashboard:
             _toggle_row("voice_auto_start", "Auto-Start Mic", "Start listening automatically on launch"),
             _toggle_row("voice_allow_online_stt", "Online STT Fallback", "Use online speech recognition when offline model is absent"),
             _toggle_row("hud_enabled", "Floating Bot HUD", "Show the Obsidian Glass Bot on desktop"),
-            _toggle_row("auto_heal", "Auto Repair", "Automatically fix minor runtime errors"),
             _toggle_row("proactive_enabled", "Proactive Alerts", "Timed reminders & system alerts"),
         ])
 
@@ -302,7 +278,7 @@ class StatusDashboard:
       <img class="brand-avatar" src="/assets/jarvis_bot.png" alt="JARVIS" onerror="this.style.display='none'" />
       <div>
         <h1>JARVIS Control Center <span class="live-dot {'on' if v_on else ''}" id="hdr-live-dot"></span></h1>
-        <div class="sub">Obsidian Edition · v{cfg_version} · Local Model: qwen2.5:1.5b (Pinned)</div>
+        <div class="sub">Obsidian Edition · v{cfg_version} · Cloud API Mode</div>
       </div>
     </div>
     <div class="btn-group"><button type="button" class="btn-ghost" onclick="location.reload()">Refresh Status</button><button type="button" class="btn-ghost" style="border-color:rgba(251,113,133,.4);color:#fecdd3;" onclick="quitJarvis()">Quit</button></div>
@@ -399,8 +375,7 @@ class StatusDashboard:
           <label for="opt-voice_stt_provider">Speech-to-Text Engine</label>
           <select id="opt-voice_stt_provider">
             <option value="auto" {'selected' if cur_stt=='auto' else ''}>Auto (Best Available)</option>
-            <option value="faster_whisper" {'selected' if cur_stt=='faster_whisper' else ''}>Faster-Whisper</option>
-            <option value="vosk" {'selected' if cur_stt=='vosk' else ''}>Vosk (Offline)</option>
+            <option value="groq_whisper" {'selected' if cur_stt=='groq_whisper' else ''}>Groq Whisper API (Recommended)</option>
             <option value="google" {'selected' if cur_stt=='google' else ''}>Online Speech Recognition</option>
           </select>
         </div>
@@ -512,8 +487,8 @@ async function savePreferences() {{
   }};
   const boolIds = [
     'voice_barge_in_enabled','voice_auto_start','voice_allow_online_stt',
-    'hud_enabled','auto_heal','auto_skill_synthesis','proactive_enabled',
-    'auto_backup','mcp_enabled','browser_auto_install'
+    'hud_enabled','proactive_enabled',
+    'auto_backup','browser_auto_install'
   ];
   boolIds.forEach(id => {{
     const el = document.getElementById('opt-' + id);

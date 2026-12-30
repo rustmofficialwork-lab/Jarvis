@@ -60,7 +60,8 @@ class MemoryEngine:
         self._init_db()
 
     def _connect(self) -> sqlite3.Connection:
-        return sqlite3.connect(str(self.db_path), timeout=5.0)
+        from core.db import open_db
+        return open_db(self.db_path, timeout=5.0)
 
     def _init_db(self) -> None:
         with self._lock, closing(self._connect()) as conn, conn:

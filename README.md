@@ -1,17 +1,17 @@
-# JARVIS v4 — Self-Healing, Multi-Agent Voice Assistant
+# JARVIS v5.9.1 — Self-Healing, Multi-Agent Cloud API Assistant
 
 
 ## Developer and AI Agent Guide
 
 Before changing the code, read [AGENTS.md](AGENTS.md) for repository rules and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the complete module map, startup flow, service ownership, safety boundaries and test locations. These documents are the recommended starting point for any AI coding agent.
 
-A clean, modular AI assistant that can run offline after setup (with zero API keys) and scales up with Gemini, Groq, OpenAI, or local Ollama, voice, screen vision, MCP servers, and autonomous project building. The Windows installer provisions its own Python runtime and dependencies on first launch.
+A clean, modular Cloud API AI assistant powered by Cerebras, Groq, Gemini, OpenRouter, NVIDIA, and optional OpenAI — with automatic fallback, voice, screen vision, MCP servers, and autonomous project building (plus safe rule-based reflex fallback when no API key is configured). The Windows installer provisions its own Python runtime and dependencies on first launch.
 
 ## Quick Start (Zero-Touch)
 
 - **Windows installer**: Install `JARVIS-Setup.exe`, then launch JARVIS. On first launch it downloads a private Python runtime (including Tk support) and installs the AI, voice, vision, browser, automation, and MCP packages automatically. No system Python installation is required. Internet is required for this one-time setup; later launches reuse the installed runtime and only update packages when the requirements change.
 - **Windows from source**: Double-click `Start_JARVIS.bat` (checks Python 3.10+, creates `.venv`, runs `bootstrap.py`, launches `core.supervisor`).
-- **Silent HUD Launch (Windows)**: Double-click `Launch_JARVIS.bat` or `toggle_jarvis.vbs`.
+- **Silent HUD Launch (Windows)**: Double-click `Launch_JARVIS.bat`.
 - **macOS / Linux**: Run `./start.sh`.
 - **Single command / smoke test**:
   ```bash
@@ -50,21 +50,19 @@ Commands:
 
 When enabled, the Brain can select an allow-listed MCP tool for a request. Tool arguments are schema-validated before execution. Tools listed in `require_confirmation_tools` are never auto-run by the Brain; they require an explicit CLI confirmation command.
 
-## Local Model and API Keys (Optional)\n\n- **Only local model:** `Qwen 2.5 1.5B` (`qwen2.5:1.5b`) through Ollama. JARVIS pins this model and ignores legacy `OLLAMA_MODEL` overrides. Install that exact model in Ollama before using local inference.\n- Cloud providers (such as Cerebras and Groq) are separate API services; they do not change the selected local model.\n\n## API Keys and Providers (Optional)
+## API Keys and Providers (Cloud API Mode)
 
-The provider implementations are maintained in config.py and core/llm_clients.py. The Settings window is implemented in core/settings_ui.py.
+The provider implementations are maintained in `config.py` and `core/llm_clients.py`. The Settings window is implemented in `core/settings_ui.py` and the local web dashboard runs at `http://127.0.0.1:8765`.
 
-Cloud provider paths currently include Cerebras, Groq, Gemini, OpenRouter and NVIDIA. OpenAI also remains as an additional supported provider path. Provider priority is configurable; JARVIS should use one provider for a request and move to the next eligible provider only when fallback conditions are met.
-
-The local Ollama model is separately pinned to Qwen 2.5 1.5B (qwen2.5:1.5b). Cloud API selection does not change the local model. Keep real keys in the local .env file only; never commit credentials.
+Local Ollama model support has been removed for a clean API-only setup. Supported cloud providers are **Cerebras**, **Groq**, **Gemini**, **OpenRouter**, **NVIDIA**, and optional **OpenAI**. Provider priority is configurable via `PROVIDER_ORDER` in `.env` (legacy `ollama` entries are automatically ignored). JARVIS calls one eligible provider per request and fails over automatically on timeout or rate limit. Keep real keys in your local `.env` file only; never commit credentials.
 
 ## Architecture — 8 Core Pillars
 
 1. **Voice & Floating HUD** (`core/voice.py`, `core/hud.py`): Wake word, multilingual STT, Edge-TTS/pyttsx3 with barge-in interrupt, lightweight voice biometrics/PIN gate, and single holographic floating orb (rotating orbital rings, glowing core and state-reactive colors) (`IDLE`, `LISTENING`, `THINKING`, `SPEAKING`).
 2. **Multi-Model Hybrid Brain** (`core/llm_clients.py`, `core/reflex.py`, `core/brain.py`, `core/cache.py`): Instant English/Hindi/Hinglish offline reflex layer, adaptive tone, SQLite response cache, rate-limit cooldown, and automatic provider fallback.
 3. **Self-Learning, Memory, RAG & Benchmarking** (`core/memory.py`, `core/rag.py`, `core/skills_loader.py`, `core/benchmark.py`): 3-layer SQLite memory, automatic offline reflex promotion after 3+ repeats, pure-Python BM25 local RAG over `knowledge/`, sandboxed dynamic skill synthesis, and latency/failure benchmarking.
-4. **Immutable Safety & Self-Healing** (`core/safety.py`, `core/supervisor.py`, `core/self_healing.py`, `core/time_machine.py`): AST safety validation, protected immutable core files, 5-step sandbox auto-fix loop, circuit-breaker supervisor, and one-command Time-Machine rollback.
-5. **Multi-Agent Swarm, Vision & Automation** (`core/agents.py`, `core/vision.py`, `core/desktop_automation.py`, `core/background_worker.py`, `core/proactive.py`, `core/device_bridge.py`): Planner/Coder/Operator/Verifier swarm, screen vision, hybrid OS/Playwright automation, thread-pool worker, proactive health alerts, and token-authenticated phone/LAN bridge.
+4. **Immutable Safety & Rollback** (`core/safety.py`, `core/supervisor.py`, `core/time_machine.py`): AST safety validation, protected immutable core files, circuit-breaker supervisor, and one-command Time-Machine rollback.
+5. **Multi-Agent Swarm, Vision & Automation** (`core/agents.py`, `core/vision.py`, `core/desktop_automation.py`, `core/proactive.py`, `core/device_bridge.py`): Planner/Coder/Operator/Verifier swarm, screen vision, hybrid OS/Playwright automation, proactive health alerts, and token-authenticated phone/LAN bridge.
 6. **Autonomous Builder** (`core/builder.py`): Turns ideas into multi-file websites, playable HTML5 games, or Python tools inside `workspace/` (with LLM generation + offline starter templates + safety/syntax verification).
 7. **MCP Bridge & Live Status Dashboard** (`core/mcp_bridge.py`, `core/dashboard.py`): Policy-controlled MCP SDK client for stdio, Streamable HTTP and legacy SSE (`data/mcp_servers.json`) and zero-dependency localhost dashboard (`http://127.0.0.1:8765`) with CSRF-protected rollback controls.
 8. **GitHub-Ready Zero-Touch Setup** (`Start_JARVIS.bat`, `start.sh`, `bootstrap.py`, `updater.py`, `.gitignore`): Safe `.gitignore` excluding secrets/data/models, auto-config bootstrap, and optional release checker (`JARVIS_GITHUB_REPO`).

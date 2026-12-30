@@ -42,7 +42,7 @@ class TestV51Upgrades(unittest.TestCase):
         prompt = self.brain.build_system_prompt(tone="crisp")
         self.assertIn("JARVIS v5.9.1", prompt)
         self.assertNotIn("JARVIS v4", prompt)
-        self.assertEqual(self.cfg.ollama_model, "qwen2.5:1.5b")
+        self.assertFalse(hasattr(self.cfg, "ollama_model"))
         self.assertEqual(
             PRIMARY_CLOUD_PROVIDERS,
             ("cerebras", "groq", "gemini", "openrouter", "nvidia"),
@@ -51,7 +51,7 @@ class TestV51Upgrades(unittest.TestCase):
     def test_llm_classify_request_all_categories(self) -> None:
         self.assertEqual(LLMRouter.classify_request("Write a Python script to parse JSON"), "coding")
         self.assertEqual(LLMRouter.classify_request("Research latest AI news online"), "research")
-        self.assertEqual(LLMRouter.classify_request("Run command via MCP tool"), "tool_execution")
+        self.assertEqual(LLMRouter.classify_request("Run command via tool"), "tool_execution")
         self.assertEqual(LLMRouter.classify_request("Explain architecture trade-offs", tier="pro"), "reasoning")
         self.assertEqual(LLMRouter.classify_request("Answer offline without internet"), "local_offline")
         self.assertEqual(LLMRouter.classify_request("Hello, how are you?"), "simple")
@@ -70,7 +70,7 @@ class TestV51Upgrades(unittest.TestCase):
         coding_order = self.llm.select_provider_order("coding")
         self.assertEqual(coding_order[0], "gemini")
         offline_order = self.llm.select_provider_order("local_offline")
-        self.assertEqual(offline_order, ["ollama", "offline"])
+        self.assertEqual(offline_order, ["offline"])
 
         status = self.llm.get_provider_status()
         self.assertEqual(status["groq"]["success_count"], 1)
@@ -85,7 +85,6 @@ class TestV51Upgrades(unittest.TestCase):
         self.assertTrue(LLMRouter._validate_response("Valid answer"))
         self.assertEqual(self.llm._task_timeout("simple", "cerebras"), 8)
         self.assertEqual(self.llm._task_timeout("coding", "gemini"), 15)
-        self.assertGreaterEqual(self.llm._task_timeout("simple", "ollama"), 10)
 
     def test_brain_intent_classification_multilingual(self) -> None:
         self.assertEqual(Brain.classify_intent("delete all temp files")[0], "permission")

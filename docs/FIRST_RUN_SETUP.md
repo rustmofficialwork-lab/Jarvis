@@ -4,7 +4,7 @@
 
 ### Windows
 - Run `Start_JARVIS.bat` (creates `.venv`, runs `bootstrap.py`, launches supervisor).
-- For silent floating orb launch: run `Launch_JARVIS.bat` or `toggle_jarvis.vbs`.
+- For silent floating orb launch: run `Launch_JARVIS.bat`.
 - To build a Windows installer: run `scripts/build_windows.ps1` with Inno Setup (`installer/windows/jarvis_setup.iss`).
 
 ### Linux
@@ -44,11 +44,7 @@ Install voice, vision, credential vault, and automation extras inside `.venv`:
   - **Gemini** (`GEMINI_API_KEY`)
   - **OpenRouter** (`OPENROUTER_API_KEY`)
   - **NVIDIA** (`NVIDIA_API_KEY`)
-- **Pinned Local Model**: `Qwen 2.5 1.5B` via Ollama:
-  ```bash
-  ollama pull qwen2.5:1.5b
-  ```
-  Legacy `OLLAMA_MODEL` overrides are ignored by design.
+- **Cloud API Only**: Local Ollama model support is removed. Add at least one API key in `.env`, Settings, or the Web Dashboard (`http://127.0.0.1:8765`).
 
 ## 4. Diagnostics & Self-Test
 ```bash

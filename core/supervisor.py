@@ -1,4 +1,4 @@
-"""IMMUTABLE Crash Supervisor for JARVIS v4.
+"""IMMUTABLE Crash Supervisor for JARVIS v5.9.1.
 
 Wraps main.py with:
 - Auto-repair of missing directories/corrupt JSON configs
@@ -34,36 +34,6 @@ _IMPORT_TO_PIP = {
     "dotenv": "python-dotenv",
     "speech_recognition": "SpeechRecognition",
 }
-
-
-class MCPToolSupervisor:
-    """Supervisor-facing MCP policy facade for tool discovery, routing and status."""
-
-    def __init__(self, mcp_bridge=None) -> None:
-        self.mcp_bridge = mcp_bridge
-
-    def list_mcp_tools(self, agent_name: str = "supervisor") -> list[dict]:
-        if self.mcp_bridge is None or not getattr(self.mcp_bridge, "enabled", False):
-            return []
-        return self.mcp_bridge.get_agent_tool_schemas(agent_name=agent_name)
-
-    def invoke_mcp_tool(
-        self,
-        qualified_name: str,
-        arguments: Optional[dict] = None,
-        agent_name: str = "supervisor",
-        confirmed: bool = False,
-    ) -> dict:
-        if self.mcp_bridge is None or not getattr(self.mcp_bridge, "enabled", False):
-            return {"ok": False, "error": "MCP unavailable (offline mode).", "offline": True}
-        return self.mcp_bridge.call_tool(
-            qualified_name, arguments, agent_name=agent_name, confirmed=confirmed
-        )
-
-    def get_mcp_status(self) -> dict:
-        if self.mcp_bridge is None:
-            return {"enabled": False, "servers": {}, "offline": True}
-        return self.mcp_bridge.get_status()
 
 
 def _repair_json_files() -> None:

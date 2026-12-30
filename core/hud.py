@@ -349,7 +349,8 @@ class FloatingHUD:
                 root.configure(bg=bg_key)
                 try:
                     root.wm_attributes("-transparentcolor", bg_key)
-                except Exception:
+                except Exception as exc:
+                    logging.getLogger("jarvis.hud").debug("Transparent color unsupported: %s", exc)
                     # Linux compositors without -transparentcolor: use subtle translucency
                     try:
                         root.attributes("-alpha", 0.92)

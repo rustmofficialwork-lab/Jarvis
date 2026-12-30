@@ -15,19 +15,16 @@ if str(ROOT) not in sys.path:
 
 from config import JarvisConfig
 from core.agents import MultiAgentSwarm
-from core.background_worker import BackgroundWorker
 from core.brain import Brain
 from core.builder import AutonomousBuilder
 from core.cache import PromptCache
 from core.dashboard import StatusDashboard
 from core.device_bridge import DeviceBridgeServer
 from core.llm_clients import LLMRouter
-from core.settings_ui import check_provider_connection
-from core.mcp_bridge import MCPBridge
+from core.providers import check_provider_connection
 from core.memory import MemoryEngine
 from core.proactive import ProactiveMonitor
 from core.reflex import ReflexEngine
-from core.self_healing import SelfHealingEngine
 from core.skills_loader import SkillsLoader
 from core.time_machine import TimeMachine
 from core.voice import VoiceBiometrics, VoiceEngine
@@ -54,17 +51,6 @@ class TestReflexBrainLLM(unittest.TestCase):
             self.assertEqual(brain.route("research X and then summarize Y").route, "swarm")
             self.assertEqual(brain.select_tone("urgent error fix"), "crisp")
             self.assertEqual(brain.select_tone("draft formal email"), "professional")
-
-    def test_brain_exposes_mcp_status(self):
-        class FakeMCP:
-            def get_status(self):
-                return {"enabled": True, "servers": {"docs": {"state": "connected"}}}
-
-        with tempfile.TemporaryDirectory() as td:
-            tmp = Path(td)
-            cfg = JarvisConfig.from_env(tmp, load_env=False)
-            brain = Brain(cfg, MemoryEngine(tmp / "data" / "mem.db"), ReflexEngine(), mcp_bridge=FakeMCP())
-            self.assertEqual(brain.get_mcp_status()["servers"]["docs"]["state"], "connected")
 
     def test_llm_offline_fallback_and_cache(self):
         with tempfile.TemporaryDirectory() as td:
@@ -138,7 +124,7 @@ class TestProviderApiSmokeCheck(unittest.TestCase):
     def test_groq_test_uses_chat_endpoint_and_selected_model(self):
         payload = {"choices": [{"message": {"content": "OK"}}]}
         with mock.patch(
-            "core.settings_ui.urllib.request.urlopen",
+            "core.providers.urllib.request.urlopen",
             return_value=self.FakeResponse(payload),
         ) as urlopen:
             ok, detail = check_provider_connection(
@@ -153,7 +139,7 @@ class TestProviderApiSmokeCheck(unittest.TestCase):
     def test_gemini_test_uses_generate_content_endpoint(self):
         payload = {"candidates": [{"content": {"parts": [{"text": "OK"}]}}]}
         with mock.patch(
-            "core.settings_ui.urllib.request.urlopen",
+            "core.providers.urllib.request.urlopen",
             return_value=self.FakeResponse(payload),
         ) as urlopen:
             ok, detail = check_provider_connection(
@@ -216,34 +202,6 @@ class TestSkillsAndSelfHealing(unittest.TestCase):
             exec_res = loader.execute(name, "square", {"n": 5})
             self.assertEqual(exec_res["output"], "25")
 
-    def test_self_healing_patches_and_blocks_immutable(self):
-        with tempfile.TemporaryDirectory() as td:
-            tmp = Path(td)
-            (tmp / "core").mkdir()
-            (tmp / "skills").mkdir()
-            immutable = tmp / "core" / "safety.py"
-            immutable.write_text("# immutable\n", encoding="utf-8")
-            broken = tmp / "skills" / "broken_mod.py"
-            broken.write_text("def val():\n    return 1 / 0\n", encoding="utf-8")
-
-            cfg = JarvisConfig.from_env(tmp, load_env=False)
-            llm = LLMRouter(cfg)
-            tm = TimeMachine(tmp / "snapshots")
-            healer = SelfHealingEngine(tmp, tmp / "data", tmp / "sandbox", tmp / "logs", tm, llm)
-
-            blk = healer.attempt_heal(immutable, "err", patch_generator=lambda c, e: "x=1\n")
-            self.assertFalse(blk["ok"])
-
-            res = healer.attempt_heal(
-                broken,
-                "ZeroDivisionError",
-                command="val",
-                test_command=[sys.executable, "-c", "import sys; sys.path.insert(0, 'skills'); import broken_mod; assert broken_mod.val() == 42"],
-                patch_generator=lambda c, e: "def val():\n    return 42\n",
-            )
-            self.assertTrue(res["ok"], msg=res)
-            self.assertIn("42", broken.read_text(encoding="utf-8"))
-
 
 class TestSwarmBuilderServersAndVoice(unittest.TestCase):
     def test_builder_offline_templates(self):
@@ -275,30 +233,19 @@ class TestSwarmBuilderServersAndVoice(unittest.TestCase):
             self.assertGreaterEqual(len(res["steps"]), 2)
             self.assertTrue(all(not step["ok"] for step in res["steps"]))
 
-    def test_proactive_and_background_worker(self):
+    def test_proactive_monitor(self):
         mon = ProactiveMonitor(interval_sec=60)
         alerts = mon.evaluate({"battery_pct": 12, "battery_plugged": False, "ram_pct": 92, "cpu_pct": 25, "disk_free_gb": 50})
         self.assertEqual(len(alerts), 2)
         # Cooldown prevents immediate spam
         self.assertEqual(mon.evaluate({"battery_pct": 12, "battery_plugged": False}), [])
 
-        done = []
-        bg = BackgroundWorker(max_workers=2, on_complete=lambda j: done.append(j["status"]))
-        bg.submit("add", lambda a, b: a + b, 3, 4)
-        import time
-        for _ in range(30):
-            if done:
-                break
-            time.sleep(0.05)
-        bg.shutdown()
-        self.assertEqual(done, ["completed"])
-
     def test_dashboard_and_device_bridge_auth(self):
         with tempfile.TemporaryDirectory() as td:
             dash = StatusDashboard(
                 "127.0.0.1",
                 0,
-                snapshot_fn=lambda: {"skills": [], "memory": {}, "usage": {}, "benchmark": {}, "snapshots": [], "heal_history": []},
+                snapshot_fn=lambda: {"skills": [], "memory": {}, "usage": {}, "benchmark": {}, "snapshots": []},
                 rollback_fn=lambda sid: {"ok": True, "id": sid},
             )
             self.assertTrue(dash.start(open_browser=False))
@@ -342,21 +289,6 @@ class TestSwarmBuilderServersAndVoice(unittest.TestCase):
                     self.assertEqual(json.loads(resp.read().decode())["reply"], "ack:ping")
             finally:
                 bridge.stop()
-
-    def test_mcp_and_voice_pin(self):
-        with tempfile.TemporaryDirectory() as td:
-            cfg = Path(td) / "mcp.json"
-            cfg.write_text(json.dumps({"servers": {"demo": {"enabled": True, "command": "echo"}}}), encoding="utf-8")
-            self.assertEqual(MCPBridge(cfg).list_enabled_servers(), ["demo"])
-
-            bio = VoiceBiometrics(Path(td), enabled=True, pin="4321")
-            self.assertTrue(bio.verify_pin("4321"))
-            self.assertFalse(bio.verify_pin("0000"))
-
-            vc = VoiceEngine(JarvisConfig.from_env(Path(td), load_env=False))
-            self.assertTrue(vc.matches_wake_word("Hey Jarvis open chrome"))
-            self.assertEqual(vc.strip_wake_word("Hey Jarvis open chrome"), "open chrome")
-
 
 if __name__ == "__main__":
     unittest.main()

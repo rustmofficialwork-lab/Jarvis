@@ -45,19 +45,6 @@ class TestV4Regressions(unittest.TestCase):
             try:
                 self.assertIn("Abhi time", app.brain.handle_command("time kya hua"))
                 self.assertIn("Abhi time", app.handle_command("time kya hua"))
-                app.mcp_supervisor.invoke_mcp_tool = mock.Mock(
-                    return_value={"ok": True, "result": {"document": "notes"}}
-                )
-                result = json.loads(app.handle_command(
-                    '/mcp call docs::read_doc {"path":"notes.txt"} --confirm'
-                ))
-                self.assertTrue(result["ok"])
-                app.mcp_supervisor.invoke_mcp_tool.assert_called_once_with(
-                    "docs::read_doc",
-                    {"path": "notes.txt"},
-                    agent_name="brain",
-                    confirmed=True,
-                )
             finally:
                 app.shutdown()
 
@@ -74,7 +61,6 @@ class TestV4Regressions(unittest.TestCase):
 
                 app.brain.runtime.status_snapshot = lambda: {"health": "ok"}
                 self.assertEqual(json.loads(app.handle_command("status")), {"health": "ok"})
-                self.assertEqual(json.loads(app.handle_command("mcp status"))["enabled"], False)
 
                 restore = mock.Mock(return_value={"ok": True, "id": "snapshot_1"})
                 app.time_machine.restore = restore
@@ -150,7 +136,7 @@ class TestV4Regressions(unittest.TestCase):
             root = Path(td)
             cfg = JarvisConfig.from_env(root, load_env=False)
             cfg.voice_stt_provider = "auto"
-            cfg.voice_whisper_model = "local-whisper"
+            cfg.voice_stt_provider = "auto"
             cfg.voice_allow_online_stt = False
             audio = root / "sample.wav"
             audio.write_bytes(b"audio")
@@ -187,11 +173,20 @@ class TestV4Regressions(unittest.TestCase):
             }):
                 engine = VoiceEngine(cfg)
                 try:
+                    # Online STT disabled: returns empty and never calls cloud STT.
                     self.assertEqual(engine.transcribe_file(audio), "")
-                    self.assertTrue(captured["local_files_only"])
                     FakeRecognizer.recognize_google.assert_not_called()
 
+                    # Online STT enabled with Groq key: calls Groq Whisper API first.
                     cfg.voice_allow_online_stt = True
+                    cfg.groq_api_key = "gsk_test_key"
+                    with mock.patch("core.http_client.upload_multipart_json", return_value={"text": "namaste boss"}) as mock_groq:
+                        self.assertEqual(engine.transcribe_file(audio), "namaste boss")
+                        mock_groq.assert_called_once()
+                        self.assertEqual(mock_groq.call_args.kwargs["fields"]["model"], "whisper-large-v3-turbo")
+
+                    # Without Groq key: falls back cleanly to SpeechRecognition online STT.
+                    cfg.groq_api_key = ""
                     self.assertEqual(engine.transcribe_file(audio), "recognized online")
                     FakeRecognizer.recognize_google.assert_called_once()
                 finally:
@@ -263,20 +258,14 @@ class TestV4Regressions(unittest.TestCase):
             finally:
                 app.shutdown()
 
-    def test_voice_model_loading_never_downloads_models(self) -> None:
+    def test_voice_model_loading_is_cloud_first(self) -> None:
         controller = RealtimeVoiceController(
             command_handler=lambda _text: "ok",
-            config=VoiceConfig(enabled=False, stt_provider="faster_whisper"),
+            config=VoiceConfig(enabled=False, stt_provider="groq_whisper", allow_online_stt=True, groq_api_key="gsk_test"),
         )
-        class FakeWhisper:
-            def __init__(self, *_args, **kwargs):
-                self.local_files_only = kwargs.get("local_files_only")
-
         try:
-            with mock.patch("core.realtime_voice.WhisperModel", FakeWhisper):
-                controller._load_models()
-            self.assertEqual(controller._whisper.local_files_only, True)
-            self.assertEqual(controller.get_diagnostics()["stt_backend"], "faster_whisper")
+            controller._load_models()
+            self.assertEqual(controller.get_diagnostics()["stt_backend"], "groq-whisper-api")
         finally:
             controller.shutdown()
 
@@ -324,7 +313,7 @@ class TestV4Regressions(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             ensure_default_files(tmp)
-            err_log = tmp / "data" / "error_log.json"
+            err_log = tmp / "data" / "learned_reflexes.json"
             err_log.write_text('{"wrong": "dict"}', encoding="utf-8")
             repaired = ensure_default_files(tmp)
             self.assertTrue(any("repaired" in r for r in repaired))

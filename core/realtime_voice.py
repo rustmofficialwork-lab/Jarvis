@@ -26,27 +26,6 @@ try:
 except ImportError:
     sd = None
 try:
-    from faster_whisper import WhisperModel
-except ImportError:
-    WhisperModel = None
-try:
-    from vosk import KaldiRecognizer, Model as VoskModel
-except ImportError:
-    KaldiRecognizer = VoskModel = None
-try:
-    import warnings as _warnings
-    _root_logger = logging.getLogger()
-    _prev_root_level = _root_logger.level
-    _root_logger.setLevel(logging.ERROR)
-    try:
-        with _warnings.catch_warnings():
-            _warnings.simplefilter("ignore")
-            from openwakeword.model import Model as OpenWakeWordModel
-    finally:
-        _root_logger.setLevel(_prev_root_level)
-except ImportError:
-    OpenWakeWordModel = None
-try:
     import speech_recognition as sr
 except ImportError:
     sr = None
@@ -62,9 +41,7 @@ class VoiceConfig:
     stt_provider: str = "auto"
     allow_online_stt: bool = False
     online_locale: str = "en-IN"
-    whisper_model: str = "small"
-    vosk_hi_path: str = "models/vosk-model-small-hi-0.22"
-    vosk_en_path: str = "models/vosk-model-small-en-in-0.4"
+    groq_api_key: str = ""
     barge_in_enabled: bool = True
     dedup_window_sec: float = 4.0
     energy_threshold: float = 0.012
@@ -109,8 +86,6 @@ class RealtimeVoiceController:
         self._last_heard = ""
         self._last_reply = ""
         self._last_commands = collections.deque(maxlen=20)
-        self._whisper = None
-        self._vosk = None
         self._wake = None
         self._backend = "none"
         self._models_loaded = False
@@ -135,31 +110,19 @@ class RealtimeVoiceController:
                 "last_heard": self._last_heard, "last_reply": self._last_reply}
 
     def get_diagnostics(self) -> dict:
-        """Report voice prerequisites without opening the microphone or downloading models."""
-        model_paths = {
-            "vosk_hindi": str(Path(self.cfg.vosk_hi_path)),
-            "vosk_english": str(Path(self.cfg.vosk_en_path)),
-        }
+        """Report cloud-first voice prerequisites without opening the microphone."""
         return {
             **self.get_status(),
             "dependencies": {
                 "numpy": np is not None,
                 "sounddevice": sd is not None,
-                "faster_whisper": WhisperModel is not None,
-                "vosk": VoskModel is not None,
-                "openwakeword": OpenWakeWordModel is not None,
                 "speech_recognition": sr is not None,
+                "groq_whisper_api": bool(self.cfg.groq_api_key),
             },
-            "model_directories": {
-                name: {"path": path, "exists": Path(path).is_dir()}
-                for name, path in model_paths.items()
-            },
-            "whisper_model": self.cfg.whisper_model,
             "models_loaded": self._models_loaded,
-            "wake_word_engine_loaded": self._wake is not None,
             "microphone_open": self._stream is not None,
             "initialization_errors": list(self._initialization_errors),
-            "note": "Diagnostics do not request microphone access or download model files.",
+            "note": "Cloud-first voice mode (Groq Whisper API + SpeechRecognition fallback); no local STT models required.",
         }
 
     def _load_models(self) -> None:
@@ -167,50 +130,10 @@ class RealtimeVoiceController:
             return
         self._initialization_errors.clear()
         pref = self.cfg.stt_provider.lower()
-        if pref in {"auto", "faster_whisper"} and WhisperModel is not None:
-            try:
-                self._whisper = WhisperModel(
-                    self.cfg.whisper_model,
-                    device="cpu",
-                    compute_type="int8",
-                    local_files_only=True,
-                )
-                self._backend = "faster_whisper"
-            except Exception as exc:
-                self._initialization_errors.append(f"Whisper: {exc}")
-                log.warning("Whisper model unavailable: %s", exc)
-        if self._whisper is None and pref in {"auto", "vosk"} and VoskModel is not None:
-            for path in (self.cfg.vosk_hi_path, self.cfg.vosk_en_path):
-                if Path(path).is_dir():
-                    try:
-                        self._vosk = VoskModel(path)
-                        self._backend = "vosk"
-                        break
-                    except Exception as exc:
-                        self._initialization_errors.append(f"Vosk ({path}): {exc}")
-                        log.warning("Vosk model unavailable at %s: %s", path, exc)
-        if (
-            self._backend == "none"
-            and self.cfg.allow_online_stt
-            and pref in {"auto", "online", "google"}
-            and self._online_recognizer is not None
-        ):
+        if self.cfg.allow_online_stt and self.cfg.groq_api_key and pref in {"auto", "groq_whisper", "groq", "whisper"}:
+            self._backend = "groq-whisper-api"
+        elif self.cfg.allow_online_stt and pref in {"auto", "online", "google", "groq_whisper", "groq", "whisper"} and self._online_recognizer is not None:
             self._backend = "online-google"
-        if self.cfg.wake_word.lower().strip() in {"hey jarvis", "jarvis"} and OpenWakeWordModel is not None:
-            try:
-                _rl = logging.getLogger()
-                _pl = _rl.level
-                _rl.setLevel(logging.ERROR)
-                try:
-                    with _warnings.catch_warnings():
-                        _warnings.simplefilter("ignore")
-                        self._wake = OpenWakeWordModel(wakeword_models=["hey_jarvis"], download_models=False)
-                finally:
-                    _rl.setLevel(_pl)
-            except Exception as exc:
-                self._initialization_errors.append(f"Wake-word model: {exc}")
-                log.info("openWakeWord unavailable; transcript wake-word fallback active: %s", exc)
-        # Retry model discovery on a later explicit voice-on if no STT backend loaded.
         self._models_loaded = self._backend != "none"
 
     def _in_follow_up_window(self) -> bool:
@@ -223,7 +146,8 @@ class RealtimeVoiceController:
         if self.cue_fn:
             try:
                 phrase = str(self.cue_fn(kind) or "").strip()
-            except Exception:
+            except Exception as exc:
+                log.warning("Voice cue callback failed (%s): %s", kind, exc)
                 phrase = ""
         if not phrase:
             phrase = "Sun raha hoon Boss." if kind == "listening" else "Ek second, check karta hoon."
@@ -289,8 +213,8 @@ class RealtimeVoiceController:
         if self.tts_stop:
             try:
                 self.tts_stop()
-            except Exception:
-                pass
+            except Exception as exc:
+                log.debug("tts_stop failed: %s", exc)
         self._close_stream()
         old_audio, old_command = self._audio_thread, self._command_thread
         for thread in (old_audio, old_command):
@@ -339,23 +263,46 @@ class RealtimeVoiceController:
         if stream:
             try:
                 stream.stop()
-            except Exception:
-                pass
+            except Exception as exc:
+                log.debug("Audio stream stop failed: %s", exc)
             try:
                 stream.close()
-            except Exception:
-                pass
+            except Exception as exc:
+                log.debug("Audio stream close failed: %s", exc)
 
     def _transcribe(self, pcm):
-        if self._whisper is not None:
-            lang = {"hi": "hi", "en": "en", "hinglish": "hi"}.get(self.cfg.language_mode)
-            segments, _ = self._whisper.transcribe(pcm.astype(np.float32) / 32768.0,
-                language=lang, beam_size=1, vad_filter=True)
-            return " ".join(s.text.strip() for s in segments).strip()
-        if self._vosk is not None and KaldiRecognizer is not None:
-            rec = KaldiRecognizer(self._vosk, self.cfg.sample_rate)
-            rec.AcceptWaveform(pcm.tobytes())
-            return str(json.loads(rec.FinalResult()).get("text", "")).strip()
+        if self.cfg.allow_online_stt and self.cfg.groq_api_key and self._backend == "groq-whisper-api":
+            import tempfile, wave
+            try:
+                from core.http_client import upload_multipart_json
+                with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
+                    tmp_path = Path(tmp.name)
+                try:
+                    with wave.open(str(tmp_path), "wb") as wf:
+                        wf.setnchannels(1)
+                        wf.setsampwidth(2)
+                        wf.setframerate(self.cfg.sample_rate)
+                        wf.writeframes(pcm.tobytes())
+                    fields = {"model": "whisper-large-v3-turbo"}
+                    if self.cfg.language_mode == "hi":
+                        fields["language"] = "hi"
+                    elif self.cfg.language_mode == "en":
+                        fields["language"] = "en"
+                    data = upload_multipart_json(
+                        "https://api.groq.com/openai/v1/audio/transcriptions",
+                        fields=fields,
+                        file_field="file",
+                        file_path=tmp_path,
+                        headers={"Authorization": f"Bearer {self.cfg.groq_api_key}"},
+                        timeout=15.0,
+                    )
+                    text = str(data.get("text", "")).strip()
+                    if text:
+                        return text
+                finally:
+                    tmp_path.unlink(missing_ok=True)
+            except Exception as exc:
+                log.warning("Groq Whisper API failed, falling back: %s", exc)
         if self.cfg.allow_online_stt and self._online_recognizer is not None and sr is not None:
             audio = sr.AudioData(pcm.tobytes(), self.cfg.sample_rate, 2)
             locale = "hi-IN" if self.cfg.language_mode == "hi" else self.cfg.online_locale
@@ -370,7 +317,8 @@ class RealtimeVoiceController:
             return False
         try:
             return any(float(v) >= self.cfg.wake_threshold for v in self._wake.predict(pcm).values())
-        except Exception:
+        except Exception as exc:
+            log.debug("Wake-word prediction failed: %s", exc)
             return False
 
     def _audio_loop(self) -> None:

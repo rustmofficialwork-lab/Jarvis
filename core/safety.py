@@ -1,4 +1,4 @@
-"""IMMUTABLE Safety Gatekeeper for JARVIS v4.
+"""IMMUTABLE Safety Gatekeeper for JARVIS v5.9.1.
 
 Assistant self-editing and self-healing routines are strictly forbidden from
 modifying this file or core/supervisor.py.

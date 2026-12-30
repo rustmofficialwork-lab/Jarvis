@@ -22,10 +22,7 @@ from core.dashboard import StatusDashboard
 from core.desktop_automation import open_application
 from core.device_bridge import DeviceBridgeServer
 from core.llm_clients import LLMRouter, _extract_openai_response_text
-from core.mcp_bridge import MCPBridge
-from core.supervisor import MCPToolSupervisor
 from core.reflex import ReflexEngine
-from core.self_healing import SelfHealingEngine
 from core.skills_loader import SkillsLoader
 from core.supervisor import _extract_missing_module
 from core.time_machine import TimeMachine
@@ -205,214 +202,23 @@ class TestV3Regressions(unittest.TestCase):
         finally:
             dash.stop()
 
-    def test_mcp_bridge_enforces_global_and_agent_allowlists(self) -> None:
-        with tempfile.TemporaryDirectory() as td:
-            cfg_path = Path(td) / "mcp_servers.json"
-            cfg_path.write_text(json.dumps({
-                "enabled": True,
-                "global_denied_tools": ["execute_shell"],
-                "servers": {
-                    "docs": {
-                        "enabled": True,
-                        "transport": "stdio",
-                        "command": sys.executable,
-                        "args": [],
-                        "allowed_tools": ["read_doc", "execute_shell", "get_file_info"],
-                        "require_confirmation_tools": ["read_doc"],
-                        "agent_permissions": {
-                            "brain": ["read_doc"],
-                            "default": ["read_doc"]
-                        }
-                    }
-                }
-            }), encoding="utf-8")
-            bridge = MCPBridge(cfg_path, enabled=True)
-            self.assertTrue(bridge._authorized("docs", "read_doc", "brain")[0])
-            self.assertFalse(bridge._authorized("docs", "execute_shell", "brain")[0])
-            self.assertFalse(bridge._authorized("docs", "get_file_info", "unknown_agent")[0])
-            callback_calls = []
-            prompting_bridge = MCPBridge(
-                cfg_path,
-                enabled=True,
-                confirmation_callback=lambda server, tool, args: callback_calls.append((server, tool, args)) or False,
-            )
-            confirmation = prompting_bridge.call_tool("docs::read_doc", {"path": "notes.txt"}, agent_name="brain")
-            self.assertTrue(confirmation["confirmation_required"])
-            self.assertEqual(callback_calls, [("docs", "read_doc", {"path": "notes.txt"})])
-            retry_bridge = MCPBridge(cfg_path, enabled=True)
-            attempts = []
-            def flaky_discovery(coro):
-                coro.close()
-                attempts.append(1)
-                if len(attempts) == 1:
-                    raise RuntimeError("temporary discovery failure")
-                return []
-            retry_bridge._run = flaky_discovery
-            self.assertEqual(retry_bridge._list_tools_with_retry("docs"), [])
-            self.assertEqual(len(attempts), 2)
-            bad_args = bridge.call_tool("docs::read_doc", ["not", "an", "object"])
-            self.assertFalse(bad_args["ok"])
-            self.assertIn("JSON object", bad_args["error"])
-            self.assertFalse(MCPBridge(cfg_path, enabled=False).list_enabled_servers())
-
-    def test_mcp_browser_oauth_uses_encrypted_persistent_store(self) -> None:
-        with tempfile.TemporaryDirectory() as td:
-            root = Path(td)
-            bridge = MCPBridge(root / "data" / "mcp_servers.json", enabled=True)
-            created = {}
-
-            class FakeFileOAuthStore:
-                def __init__(self, path, encryption_key=None):
-                    created["path"] = Path(path)
-                    created["key"] = encryption_key
-
-            class FakeBrowserAuth:
-                def __init__(self, app_name, store=None):
-                    created["app_name"] = app_name
-                    created["store"] = store
-
-            mcp_module = types.ModuleType("mcp")
-            mcp_module.__path__ = []
-            client_module = types.ModuleType("mcp.client")
-            client_module.__path__ = []
-            oauth_module = types.ModuleType("mcp.client.oauth")
-            oauth_module.FileOAuthStore = FakeFileOAuthStore
-            oauth_module.BrowserAuth = FakeBrowserAuth
-            modules = {
-                "mcp": mcp_module,
-                "mcp.client": client_module,
-                "mcp.client.oauth": oauth_module,
-            }
-            key = "a" * 64
-            with mock.patch.dict(sys.modules, modules), mock.patch.dict(
-                "os.environ", {"MCP_OAUTH_STORE_KEY": key}
-            ):
-                auth = bridge._build_oauth_auth(
-                    "remote_server",
-                    "https://mcp.example.com/mcp",
-                    {"allow_insecure_http": False},
-                    {"type": "oauth_browser", "app_name": "JARVIS"},
-                )
-                auth_again = bridge._build_oauth_auth(
-                    "remote_server",
-                    "https://mcp.example.com/mcp",
-                    {"allow_insecure_http": False},
-                    {"type": "oauth_browser", "app_name": "JARVIS"},
-                )
-                self.assertIs(auth_again, auth)
-                self.assertIsInstance(auth, FakeBrowserAuth)
-                self.assertEqual(created["app_name"], "JARVIS")
-                self.assertEqual(created["key"], key)
-                self.assertTrue(
-                    created["path"].is_relative_to(root / "data" / "mcp_oauth_tokens")
-                )
-                with mock.patch.dict("os.environ", {"MCP_OAUTH_STORE_KEY": "not-a-key"}):
-                    with self.assertRaisesRegex(ValueError, "64-character"):
-                        bridge._build_oauth_auth(
-                            "remote_server", "https://mcp.example.com/mcp", {},
-                            {"type": "oauth_browser"},
-                        )
-
     def test_voice_doctor_reports_readiness_without_opening_microphone(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             controller = RealtimeVoiceController(
                 command_handler=lambda _text: "ok",
-                config=VoiceConfig(
-                    enabled=False,
-                    vosk_hi_path=str(root / "missing-hi-model"),
-                    vosk_en_path=str(root / "missing-en-model"),
-                ),
+                config=VoiceConfig(enabled=False, allow_online_stt=True, groq_api_key=""),
             )
             try:
                 report = controller.get_diagnostics()
                 self.assertFalse(report["enabled"])
                 self.assertFalse(report["microphone_open"])
                 self.assertFalse(report["models_loaded"])
-                self.assertFalse(report["model_directories"]["vosk_hindi"]["exists"])
-                self.assertFalse(report["model_directories"]["vosk_english"]["exists"])
+                self.assertNotIn("model_directories", report)
+                self.assertIn("groq_whisper_api", report["dependencies"])
                 self.assertIn("sounddevice", report["dependencies"])
             finally:
                 controller.shutdown()
-
-    def test_mcp_supervisor_routes_qualified_tools_and_status(self) -> None:
-        class FakeBridge:
-            enabled = True
-
-            def get_agent_tool_schemas(self, agent_name="default"):
-                return [{"qualified_name": "docs::read_doc", "agent": agent_name}]
-
-            def call_tool(self, qualified_name, arguments=None, agent_name="default", confirmed=False):
-                return {"ok": True, "qualified_name": qualified_name, "arguments": arguments,
-                        "agent": agent_name, "confirmed": confirmed}
-
-            def get_status(self):
-                return {"enabled": True, "servers": {"docs": {"state": "connected"}}}
-
-        supervisor = MCPToolSupervisor(FakeBridge())
-        self.assertEqual(supervisor.list_mcp_tools("brain")[0]["qualified_name"], "docs::read_doc")
-        result = supervisor.invoke_mcp_tool("docs::read_doc", {"path": "notes.txt"}, "brain", True)
-        self.assertTrue(result["ok"])
-        self.assertEqual(result["qualified_name"], "docs::read_doc")
-        self.assertTrue(result["confirmed"])
-        self.assertEqual(supervisor.get_mcp_status()["servers"]["docs"]["state"], "connected")
-
-    def test_mcp_bridge_passes_env_dict(self) -> None:
-        with tempfile.TemporaryDirectory() as td:
-            root = Path(td)
-            srv = root / "echo_env_mcp.py"
-            srv.write_text(
-                "import json, os, sys\n"
-                "for line in sys.stdin:\n"
-                "    msg = json.loads(line)\n"
-                "    if msg.get('method') == 'tools/call':\n"
-                "        print(json.dumps({'jsonrpc':'2.0','id':msg['id'],'result':{'secret_val':os.environ.get('MY_MCP_TEST_ENV','')}}), flush=True)\n"
-                "        break\n",
-                encoding="utf-8",
-            )
-            cfg_path = root / "mcp_servers.json"
-            cfg_path.write_text(
-                json.dumps({
-                    "servers": {
-                        "env_echo": {
-                            "enabled": True,
-                            "command": sys.executable,
-                            "args": [str(srv)],
-                            "env": {"MY_MCP_TEST_ENV": "jarvis-env-ok"},
-                            "allowed_tools": ["ping"],
-                        }
-                    }
-                }),
-                encoding="utf-8",
-            )
-            bridge = MCPBridge(cfg_path)
-            res = bridge.call_stdio_tool("env_echo", "ping", {})
-            self.assertTrue(res["ok"], res)
-            self.assertEqual(res["result"]["secret_val"], "jarvis-env-ok")
-
-    def test_self_healing_sends_retry_feedback_and_atomic_write(self) -> None:
-        with tempfile.TemporaryDirectory() as td:
-            root = Path(td)
-            target = root / "calc.py"
-            target.write_text("def add(a, b): return a - b\n", encoding="utf-8")
-            tm = TimeMachine(root / "snapshots")
-            cfg = JarvisConfig.from_env(root)
-            healer = SelfHealingEngine(root, root / "data", root / "sandbox", root / "logs", tm, LLMRouter(cfg), max_attempts=2)
-
-            seen_errors: list[str] = []
-
-            def fake_patch(_orig: str, err: str) -> str:
-                seen_errors.append(err)
-                if len(seen_errors) == 1:
-                    return "def add(a, b):\n    return (\n"  # syntax error
-                return "def add(a, b):\n    return a + b\n"
-
-            res = healer.attempt_heal(target, "wrong output", patch_generator=fake_patch)
-            self.assertTrue(res["ok"], res)
-            self.assertEqual(len(seen_errors), 2)
-            self.assertIn("Previous attempt failed:", seen_errors[1])
-            self.assertIn("SyntaxError", seen_errors[1])
-            self.assertIn("a + b", target.read_text(encoding="utf-8"))
 
     def test_realtime_voice_is_exposed_from_core_voice(self) -> None:
         self.assertIs(PublicRealtimeVoiceController, RealtimeVoiceController)

@@ -175,9 +175,8 @@ def browser_extract_text(url: str, timeout_ms: int = 15000, allow_install: bool 
         return {"ok": True, "title": title, "text": text[:5000], "engine": "playwright"}
     except Exception:
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "JARVIS-v4/1.0"})
-            with urllib.request.urlopen(req, timeout=12) as resp:
-                raw_html = resp.read().decode("utf-8", errors="ignore")
+            from core.http_client import request_text
+            raw_html = request_text(url, timeout=12.0)
             m = re.search(r"<title[^>]*>(.*?)</title>", raw_html, flags=re.IGNORECASE | re.DOTALL)
             title = html_mod.unescape(m.group(1).strip()) if m else url
             stripped = re.sub(r"<(script|style).*?>.*?</\1>", " ", raw_html, flags=re.IGNORECASE | re.DOTALL)

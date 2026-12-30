@@ -192,12 +192,4 @@ class ReflexEngine:
             if target not in {"dashboard", "status"}:
                 return ReflexMatch("system_skill", "open_app", {"app": target})
 
-        # Self-evolution & diagnostics triggers
-        if re.search(r"\b(?:audit yourself|self audit|khud ko audit|diagnose yourself)\b", low):
-            return ReflexMatch("_core", "evolution_audit", {})
-        if re.search(r"\b(?:pending upgrades|evolution proposals|upgrade queue)\b", low):
-            return ReflexMatch("_core", "evolution_proposals", {})
-        if re.search(r"\b(?:provider telemetry|api latency|provider health|api status)\b", low):
-            return ReflexMatch("_core", "provider_telemetry", {})
-
         return self._check_learned(text)

@@ -33,7 +33,7 @@ def _starter_website_html(title: str) -> str:
         ".btn{background:linear-gradient(135deg,#0ea5e9,#6366f1);color:#fff;border:none;border-radius:10px;padding:12px 24px;font-weight:600;cursor:pointer;}"
         "#status{margin-top:18px;color:#34d399;font-weight:500;}</style>\n</head>\n<body>\n"
         f"<main class='card'><h1>{title}</h1>"
-        "<p>Generated automatically by JARVIS v4 Autonomous Builder. Customize sections or ask JARVIS to upgrade it anytime.</p>"
+        "<p>Generated automatically by JARVIS v5.9.1 Autonomous Builder. Customize sections or ask JARVIS to upgrade it anytime.</p>"
         "<button class='btn' id='actionBtn'>Test Interactive Action</button><div id='status'></div></main>\n"
         "<script>let c=0;document.getElementById('actionBtn').addEventListener('click',()=>{c++;"
         "document.getElementById('status').textContent='Interactive check passed ('+c+')';});</script>\n</body>\n</html>\n"

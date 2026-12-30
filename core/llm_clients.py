@@ -1,10 +1,8 @@
-"""Cloud/local language-model routing and response accounting.
+"""Cloud API language-model routing and response accounting.
 
 LLMRouter owns provider priority, bounded requests, cooldowns, cache access,
 usage estimates, multimodal screen analysis, and deterministic offline fallback.
-Cloud providers are independent from the pinned local Ollama model configured
-by JarvisConfig. Feature modules should call this router rather than provider
-HTTP endpoints directly.
+Feature modules should call this router rather than provider HTTP endpoints directly.
 """
 from __future__ import annotations
 
@@ -69,12 +67,12 @@ TASK_TYPES = ("simple", "reasoning", "coding", "research", "tool_execution", "lo
 # Preferred ordering hints per task type; only reorders providers already present
 # in JarvisConfig.provider_order (never adds unconfigured or disabled providers).
 TASK_PROVIDER_AFFINITY: Dict[str, tuple[str, ...]] = {
-    "simple": ("cerebras", "groq", "gemini", "openrouter", "nvidia", "ollama"),
-    "reasoning": ("gemini", "openrouter", "nvidia", "groq", "cerebras", "ollama"),
-    "coding": ("gemini", "openrouter", "cerebras", "groq", "nvidia", "ollama"),
-    "research": ("gemini", "groq", "openrouter", "cerebras", "nvidia", "ollama"),
-    "tool_execution": ("groq", "cerebras", "gemini", "openrouter", "nvidia", "ollama"),
-    "local_offline": ("ollama",),
+    "simple": ("cerebras", "groq", "gemini", "openrouter", "nvidia"),
+    "reasoning": ("gemini", "openrouter", "nvidia", "groq", "cerebras"),
+    "coding": ("gemini", "openrouter", "cerebras", "groq", "nvidia"),
+    "research": ("gemini", "groq", "openrouter", "cerebras", "nvidia"),
+    "tool_execution": ("groq", "cerebras", "gemini", "openrouter", "nvidia"),
+    "local_offline": (),
 }
 
 TASK_TIMEOUT_SEC: Dict[str, int] = {
@@ -144,6 +142,9 @@ class LLMRouter:
         self._cooldowns: Dict[str, float] = {}
         self._health: Dict[str, Dict[str, object]] = {}
         self._latency_ms: Dict[str, float] = {}
+        self.last_provider: str = ""
+        self.last_latency_ms: float = 0.0
+        self.last_fallback_reason: str = ""
         self._stats: Dict[str, Dict[str, object]] = {}
         self.usage = self._load_usage()
 
@@ -231,30 +232,12 @@ class LLMRouter:
             return self.config.nvidia_model
         if provider == "openai":
             return self.config.openai_pro_model if tier == "pro" else self.config.openai_fast_model
-        if provider == "ollama":
-            return self.config.ollama_model
         return "local-rule-engine"
 
     def health_check(self, provider: str, api_key: Optional[str] = None, timeout: int = 8) -> Dict[str, object]:
         """Run a lightweight authenticated health check for one provider without generating tokens."""
         prov = provider.strip().lower()
         t0 = time.perf_counter()
-        if prov == "ollama":
-            base = self.config.ollama_base_url.rstrip("/")
-            if base.endswith("/v1"):
-                base = base[:-3]
-            req = urllib.request.Request(f"{base}/api/tags", method="GET")
-            try:
-                with urllib.request.urlopen(req, timeout=min(timeout, 3)) as resp:
-                    ok = 200 <= resp.status < 300
-                    ms = round((time.perf_counter() - t0) * 1000.0, 1)
-                    info = {"ok": ok, "status": "active" if ok else "inactive", "latency_ms": ms, "detail": "Local Ollama reachable" if ok else f"HTTP {resp.status}", "model": self.config.ollama_model}
-            except Exception as exc:
-                info = {"ok": False, "status": "inactive", "latency_ms": None, "detail": _format_http_error(exc), "model": self.config.ollama_model}
-            with self._lock:
-                self._health[prov] = {**info, "checked_at": time.time()}
-            return info
-
         if prov not in PROVIDER_HEALTH_ENDPOINTS:
             return {"ok": False, "status": "unsupported", "latency_ms": None, "detail": f"Unknown provider: {prov}", "model": ""}
 
@@ -298,7 +281,7 @@ class LLMRouter:
             return "coding"
         if re.search(r"\b(?:research|search|latest|news|compare|sources|browse|verify|check online|web)\b", low):
             return "research"
-        if re.search(r"\b(?:json|tool|skill|action|execute|run command|params|mcp)\b", low):
+        if re.search(r"\b(?:json|tool|skill|action|execute|run command|params)\b", low):
             return "tool_execution"
         if tier == "pro" or re.search(r"\b(?:analyze|architecture|design|plan|strategy|prove|derive|step by step|why does|trade-?off|compare)\b", low):
             return "reasoning"
@@ -306,8 +289,6 @@ class LLMRouter:
 
     def _task_timeout(self, task_type: str, provider: str) -> int:
         """Return bounded request timeout tailored to task type and provider."""
-        if provider == "ollama":
-            return max(10, TASK_TIMEOUT_SEC.get(task_type, 10))
         return TASK_TIMEOUT_SEC.get(task_type, 8)
 
     @staticmethod
@@ -348,7 +329,7 @@ class LLMRouter:
         """Return provider fallback order tailored to task type and measured health/latency."""
         base_order = list(self.config.provider_order)
         if task_type == "local_offline":
-            return [p for p in base_order if p in {"ollama", "offline"}] or ["ollama", "offline"]
+            return ["offline"]
 
         affinity = TASK_PROVIDER_AFFINITY.get(task_type, ())
         affinity_rank = {p: idx for idx, p in enumerate(affinity)}
@@ -357,8 +338,6 @@ class LLMRouter:
         def _sort_key(provider: str) -> tuple:
             if provider == "offline":
                 return (3, 0, 0.0, base_rank.get(provider, 999))
-            if provider == "ollama":
-                return (2, 0, 0.0, base_rank.get(provider, 999))
             cooling = 1 if self._is_cooling_down(provider) else 0
             stat = self._stats.get(provider, {})
             avg_lat = stat.get("avg_latency_ms")
@@ -378,11 +357,11 @@ class LLMRouter:
         return sorted(unique, key=_sort_key)
 
     def get_provider_status(self) -> Dict[str, Dict[str, object]]:
-        """Return live status summary for the 5 primary cloud providers plus local Ollama."""
+        """Return live status summary for the 5 primary cloud API providers."""
         now = time.time()
         out: Dict[str, Dict[str, object]] = {}
-        for prov in (*PRIMARY_CLOUD_PROVIDERS, "ollama"):
-            configured = True if prov == "ollama" else bool(self._provider_key(prov))
+        for prov in PRIMARY_CLOUD_PROVIDERS:
+            configured = bool(self._provider_key(prov))
             cooldown_rem = max(0.0, round(self._cooldowns.get(prov, 0.0) - now, 1))
             cached = self._health.get(prov, {})
             if not configured:
@@ -407,6 +386,14 @@ class LLMRouter:
             }
         return out
 
+    def last_call_summary(self) -> Dict[str, object]:
+        """Return provider, latency, and fallback reason for the most recent generation."""
+        return {
+            "provider": self.last_provider,
+            "latency_ms": self.last_latency_ms,
+            "fallback_reason": self.last_fallback_reason,
+        }
+
     def _estimate_cost(self, provider: str, prompt: str, output: str) -> float:
         """Estimate request cost from approximate input/output token counts."""
         in_tok = _approx_tokens(prompt) / 1_000_000.0
@@ -418,7 +405,6 @@ class LLMRouter:
             "nvidia": (0.0, 0.0),
             "groq": (0.17, 0.36),
             "openai": (1.00, 5.00),
-            "ollama": (0.0, 0.0),
             "offline": (0.0, 0.0),
         }
         ri, ro = rates.get(provider, (0.0, 0.0))
@@ -508,6 +494,9 @@ class LLMRouter:
                         "checked_at": time.time(),
                         "timeout_sec": req_timeout,
                     }
+                    self.last_provider = provider
+                    self.last_latency_ms = round(latency, 1)
+                    self.last_fallback_reason = "; ".join(errors)[:300]
                     return LLMResponse(
                         text=text,
                         provider=provider,
@@ -531,9 +520,8 @@ class LLMRouter:
                 else:
                     self._set_cooldown(provider, 20.0)
 
-        cloud_errors = [e for e in errors if not e.startswith("ollama:")]
-        if cloud_errors and self.config.configured_cloud_providers():
-            detail = " | ".join(cloud_errors[:3])
+        if errors and self.config.configured_cloud_providers():
+            detail = " | ".join(errors[:3])
             fallback_text = (
                 f"API key save hai, par cloud call fail hua: {detail[:240]}. "
                 "Dashboard > API Keys mein 'Test' daba kar key/model check karein."
@@ -541,13 +529,17 @@ class LLMRouter:
         else:
             fallback_text = self._offline_response(prompt)
         self._record_usage("offline", "local-rule-engine", prompt, fallback_text, 0.0)
+        err_summary = "; ".join(errors)[:400]
+        self.last_provider = "offline"
+        self.last_latency_ms = 1.0
+        self.last_fallback_reason = err_summary
         return LLMResponse(
             text=fallback_text,
             provider="offline",
             model="local-rule-engine",
             cached=False,
             latency_ms=1.0,
-            error="; ".join(errors)[:400],
+            error=err_summary,
             task_type=resolved_task,
         )
 
@@ -570,8 +562,6 @@ class LLMRouter:
             return self._call_groq(prompt, system, tier, temperature, max_tokens, timeout=timeout)
         if provider == "openai":
             return self._call_openai(prompt, system, tier, temperature, max_tokens, timeout=timeout)
-        if provider == "ollama":
-            return self._call_ollama(prompt, system, temperature, max_tokens, timeout=timeout)
         raise ValueError(f"Unknown provider: {provider}")
 
     def _call_gemini(self, prompt: str, system: str, tier: str, temperature: float, max_tokens: int, timeout: int = 8) -> tuple[str, str]:
@@ -686,24 +676,6 @@ class LLMRouter:
             data = _http_json(url, payload, {"Authorization": f"Bearer {self.config.openai_api_key}"}, timeout=timeout)
             return _extract_openai_response_text(data), model
 
-    def _call_ollama(self, prompt: str, system: str, temperature: float, max_tokens: int, timeout: int = 10) -> tuple[str, str]:
-        """Send a chat-completion request to the configured local Ollama endpoint."""
-        base = self.config.ollama_base_url.rstrip("/")
-        url = f"{base}/chat/completions"
-        messages = ([{"role": "system", "content": system}] if system else []) + [
-            {"role": "user", "content": prompt}
-        ]
-        data = _http_json(
-            url,
-            {"model": self.config.ollama_model, "messages": messages, "temperature": temperature, "max_tokens": max_tokens},
-            {},
-            timeout=timeout,
-        )
-        choices = data.get("choices") or []
-        if not choices:
-            return "", self.config.ollama_model
-        return str((choices[0].get("message") or {}).get("content", "")).strip(), self.config.ollama_model
-
     def analyze_image(self, image_path: Path, prompt: str) -> LLMResponse:
         """Multimodal screen vision via Gemini or OpenAI when keys exist."""
         img_p = Path(image_path)
@@ -787,5 +759,5 @@ class LLMRouter:
         return (
             "Abhi koi cloud LLM API key configured nahi hai ya internet offline hai. "
             "Basic system commands, file tools, timers, knowledge search, Time-Machine undo, aur starter Builder templates offline ready hain. "
-            "Full AI power ke liye Settings mein Cerebras, Groq, Gemini, OpenRouter, ya NVIDIA API key add karein (ya local Ollama qwen2.5:1.5b chalu karein)."
+            "Full AI power ke liye Settings mein Cerebras, Groq, Gemini, OpenRouter, ya NVIDIA API key add karein."
         )

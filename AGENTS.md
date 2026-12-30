@@ -6,8 +6,7 @@ Read this file before changing JARVIS.
 JARVIS is a Python desktop assistant designed around voice interaction and a floating orb. Its major subsystems include a central Brain router, deterministic reflex commands, cloud/local LLM routing, skills, desktop automation, memory, RAG, screen vision, MCP tools, multi-agent workflows, and optional background services.
 
 ## Non-negotiable constraints
-- The pinned local model is Qwen 2.5 1.5B, Ollama tag qwen2.5:1.5b. Never silently change or replace it.
-- Cloud providers and the local Ollama model are separate. Current cloud provider paths include Cerebras, Groq, Gemini, OpenRouter and NVIDIA. OpenAI also has a code path. Inspect config.py and core/llm_clients.py before changing provider behavior.
+- This build is Cloud API-only (no local Ollama model). Supported cloud provider paths are Cerebras, Groq, Gemini, OpenRouter, NVIDIA, and optional OpenAI. Inspect config.py and core/llm_clients.py before changing provider behavior.
 - Do not call every API for one prompt. Respect configured priority, timeouts, cooldowns and fallback.
 - Preserve the existing voice-first orb workflow unless the task explicitly asks for a redesign.
 - Never commit .env, API keys, OAuth tokens, private MCP config, memory databases, downloaded models, user knowledge files or workspace output.
@@ -39,7 +38,7 @@ JARVIS is a Python desktop assistant designed around voice interaction and a flo
 - core/mcp_bridge.py owns MCP connection, authentication, allow-lists, schema validation and tool execution.
 - core/memory.py, core/cache.py and core/rag.py respectively own user/conversation memory, response cache and local document retrieval.
 - core/agents.py owns Planner, Coder, Operator and Verifier coordination.
-- core/time_machine.py owns snapshots/rollback; core/self_healing.py owns candidate repair; core/supervisor.py owns process-level recovery.
+- core/time_machine.py owns snapshots/rollback; core/supervisor.py owns process-level recovery.
 - core/dashboard.py and core/device_bridge.py are optional local HTTP services. Preserve authentication and validation.
 
 ## Safe workflow

@@ -34,8 +34,7 @@ class TestConfigAndBootstrap(unittest.TestCase):
             tmp = Path(td)
             created = ensure_default_files(tmp)
             self.assertIn(".env", created)
-            self.assertIn("data/mcp_servers.json", created)
-            err_log = tmp / "data" / "error_log.json"
+            err_log = tmp / "data" / "learned_reflexes.json"
             err_log.write_text("{broken json", encoding="utf-8")
             repaired = ensure_default_files(tmp)
             self.assertTrue(any("repaired" in r for r in repaired))

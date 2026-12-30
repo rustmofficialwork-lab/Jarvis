@@ -42,7 +42,7 @@ Exact routing is defined by Brain.route() and Brain.handle_command(). Read those
 | main.py | Main composition root, CLI flags, command loop, lifecycle and shutdown |
 | core/supervisor.py | Supervised launch and recovery wrapper |
 | Start_JARVIS.bat | Windows source launcher |
-| Launch_JARVIS.bat and toggle_jarvis.vbs | Windows windowless/HUD launch helpers |
+| Launch_JARVIS.bat | Windows windowless/HUD launch helper |
 | bootstrap_launcher.py | Windows first-run private Python runtime provisioning and setup UI |
 | bootstrap.py | Creates defaults/directories and installs declared requirements |
 | start.sh | macOS/Linux source launcher |
@@ -72,11 +72,9 @@ Typical lifecycle: launcher -> bootstrap/config -> main.py constructs services -
 | core/rag.py | Local knowledge indexing and BM25 retrieval | LocalRAG |
 | core/vision.py | Screenshot capture and multimodal screen analysis | capture_screenshot, analyze_screen |
 | core/mcp_bridge.py | MCP server lifecycle, auth, allow-lists, schemas and validated calls | MCPBridge |
-| core/self_healing.py | Error capture, sandboxed candidate repair and repair history | SelfHealingEngine |
 | core/supervisor.py | Process-level launch supervision and missing-module recovery | run_supervised, MCPToolSupervisor |
 | core/time_machine.py | File snapshots and rollback | TimeMachine |
 | core/builder.py | Generates project files into workspace with safety/syntax checks | AutonomousBuilder |
-| core/background_worker.py | Bounded thread-pool jobs | BackgroundWorker |
 | core/proactive.py | Periodic system metrics and throttled alerts | ProactiveMonitor |
 | core/benchmark.py | Component latency/success statistics | SelfBenchmark |
 | core/dashboard.py | Optional localhost status dashboard | StatusDashboard |
@@ -99,10 +97,8 @@ Skills are feature adapters loaded by core/skills_loader.py. Keep skill interfac
 
 ## 6. Model and API configuration
 
-### Local model
-- The local model is pinned to Qwen 2.5 1.5B through Ollama, tag qwen2.5:1.5b.
-- JarvisConfig.from_env() intentionally ignores legacy OLLAMA_MODEL overrides.
-- Do not change this pin unless the repository owner explicitly requests it.
+### Cloud API mode (no local Ollama model)
+- Local Ollama model integration has been removed. Legacy `ollama` entries in `PROVIDER_ORDER` are ignored by `JarvisConfig.from_env()`.
 
 ### Cloud provider paths
 The code includes provider paths for Cerebras, Groq, Gemini, OpenRouter, NVIDIA and OpenAI. Provider priority is configuration-driven. core/llm_clients.py owns calls, timeouts, fallback, cooldown and usage tracking. core/settings_ui.py owns key entry and connection checks. Code support does not mean a provider is configured, reachable or live-tested.

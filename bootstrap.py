@@ -31,7 +31,7 @@ def ensure_default_files(base_dir: Path = BASE_DIR) -> List[str]:
         if env_example.exists():
             shutil.copy2(env_example, env_path)
         else:
-            env_path.write_text("PROVIDER_ORDER=cerebras,groq,gemini,openrouter,nvidia,ollama,offline\n", encoding="utf-8")
+            env_path.write_text("PROVIDER_ORDER=cerebras,groq,gemini,openrouter,nvidia,offline\n", encoding="utf-8")
         created.append(".env")
 
     version_path = base_dir / "version.json"
@@ -50,20 +50,9 @@ def ensure_default_files(base_dir: Path = BASE_DIR) -> List[str]:
         )
         created.append("version.json")
 
-    mcp_path = base_dir / "data" / "mcp_servers.json"
-    mcp_example = base_dir / "data" / "mcp_servers.example.json"
-    if not mcp_path.exists():
-        if mcp_example.exists():
-            shutil.copy2(mcp_example, mcp_path)
-        else:
-            mcp_path.write_text(json.dumps({"servers": {}}, indent=2), encoding="utf-8")
-        created.append("data/mcp_servers.json")
-
     defaults = {
-        "data/error_log.json": [],
         "data/learned_reflexes.json": [],
         "data/usage_stats.json": {"total_calls": 0, "providers": {}, "estimated_cost_usd": 0.0},
-        "data/heal_history.json": [],
     }
     for rel, payload in defaults.items():
         target = base_dir / rel

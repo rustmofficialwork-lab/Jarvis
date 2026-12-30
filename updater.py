@@ -27,7 +27,7 @@ def check_for_update(repo: str, current_version: Optional[str] = None, timeout: 
     url = f"https://api.github.com/repos/{repo}/releases/latest"
     req = urllib.request.Request(
         url,
-        headers={"Accept": "application/vnd.github+json", "User-Agent": "JARVIS-v4-Updater"},
+        headers={"Accept": "application/vnd.github+json", "User-Agent": "JARVIS-v5.9.1-Updater"},
     )
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:

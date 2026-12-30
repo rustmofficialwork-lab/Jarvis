@@ -20,10 +20,12 @@ class TestV555Fixes(unittest.TestCase):
         self.assertIn("hi-IN-MadhurNeural", voice_src)
         self.assertNotIn("hi-IN-SwaraNeural", voice_src)
 
-    def test_openwakeword_warning_suppressed(self) -> None:
+    def test_cloud_first_voice_no_local_models(self) -> None:
         rv_src = (Path(__file__).resolve().parent.parent / "core" / "realtime_voice.py").read_text(encoding="utf-8")
-        self.assertIn("_root_logger.setLevel(logging.ERROR)", rv_src)
-        self.assertIn("from openwakeword.model import Model as OpenWakeWordModel", rv_src)
+        self.assertNotIn("openwakeword", rv_src)
+        self.assertNotIn("vosk", rv_src)
+        self.assertNotIn("faster_whisper", rv_src)
+        self.assertIn("whisper-large-v3-turbo", rv_src)
 
     def test_unified_dashboard_settings_endpoints(self) -> None:
         saved: dict = {}

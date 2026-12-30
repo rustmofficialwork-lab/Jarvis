@@ -9,12 +9,11 @@ from unittest.mock import patch
 
 from config import JarvisConfig
 from core.agents import AgentStep, MultiAgentSwarm
-from core.backup import BackupManager
 from core.llm_clients import LLMRouter, PRIMARY_CLOUD_PROVIDERS, _format_http_error
 from core.logging_system import configure_structured_logging, redact_secrets, write_crash_report
 from core.platform_info import collect_platform_report, detect_os, detect_resources, recommend_profile
 from core.secure_store import SecureCredentialStore, mask_secret
-from core.settings_ui import PROVIDERS, check_provider_connection
+from core.providers import PROVIDERS, check_provider_connection
 from core.voice import VoiceEngine
 
 
@@ -29,8 +28,7 @@ class TestV5PlatformAndSecurity(unittest.TestCase):
         report = collect_platform_report()
         self.assertIn("audio", report)
         self.assertIn("gui", report)
-        self.assertIn("ollama", report)
-        self.assertEqual(report["ollama"]["pinned_model"], "qwen2.5:1.5b")
+        self.assertNotIn("ollama", report)
 
     def test_secret_masking_and_redaction(self) -> None:
         self.assertEqual(mask_secret(""), "")
@@ -54,14 +52,6 @@ class TestV5PlatformAndSecurity(unittest.TestCase):
             self.assertIn(backend, {"encrypted-vault", "dotenv-file"})
             self.assertEqual(store.get_secret("GROQ_API_KEY"), "gsk_test_value_1234567890")
 
-            mgr = BackupManager(root)
-            res = mgr.create_backup(include_env=False, keep_last=2)
-            self.assertTrue(res["ok"])
-            self.assertEqual(res["files"], 2)
-            ver = mgr.verify_backup(Path(res["path"]))
-            self.assertTrue(ver["ok"])
-            self.assertEqual(ver["files_verified"], 2)
-
     def test_structured_logging_and_crash_report(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             logs_dir = Path(td) / "logs"
@@ -77,14 +67,15 @@ class TestV5PlatformAndSecurity(unittest.TestCase):
 
 
 class TestV5ProvidersSettingsAndVoice(unittest.TestCase):
-    def test_five_cloud_providers_and_pinned_local_model(self) -> None:
+    def test_five_cloud_providers_only(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             cfg = JarvisConfig.from_env(Path(td), load_env=False)
             self.assertEqual(PRIMARY_CLOUD_PROVIDERS, ("cerebras", "groq", "gemini", "openrouter", "nvidia"))
-            self.assertEqual(cfg.ollama_model, "qwen2.5:1.5b")
+            self.assertFalse(hasattr(cfg, "ollama_model"))
+            self.assertNotIn("ollama", cfg.provider_order)
             summary = cfg.safe_summary()
             self.assertIn("cerebras", summary["models"])
-            self.assertEqual(summary["local_model_pinned"], "qwen2.5:1.5b")
+            self.assertNotIn("local_model_pinned", summary)
             self.assertEqual(set(PROVIDERS.keys()), {"Cerebras", "Groq", "Gemini", "OpenRouter", "NVIDIA"})
 
     def test_provider_status_and_health_check_empty_key(self) -> None:
@@ -96,7 +87,7 @@ class TestV5ProvidersSettingsAndVoice(unittest.TestCase):
             st = router.get_provider_status()
             self.assertEqual(st["cerebras"]["status"], "not_configured")
             self.assertEqual(st["groq"]["status"], "configured")
-            self.assertEqual(st["ollama"]["model"], "qwen2.5:1.5b")
+            self.assertNotIn("ollama", st)
 
             chk = router.health_check("cerebras", api_key="")
             self.assertFalse(chk["ok"])

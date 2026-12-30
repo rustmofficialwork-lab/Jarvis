@@ -24,8 +24,9 @@ class PromptCache:
         self._init_db()
 
     def _connect(self) -> sqlite3.Connection:
-        """Open a SQLite connection with a bounded lock wait."""
-        return sqlite3.connect(str(self.db_path), timeout=5.0)
+        """Open a SQLite connection with WAL mode and bounded lock wait."""
+        from core.db import open_db
+        return open_db(self.db_path, timeout=5.0)
 
     def _init_db(self) -> None:
         """Create the cache table when it does not already exist."""

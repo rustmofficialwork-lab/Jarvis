@@ -22,17 +22,11 @@ class TestV53Suite(unittest.TestCase):
     def test_verify_live_setup_offline_safe(self) -> None:
         report = run_verification(probe_network=False)
         self.assertEqual(report["version"], "5.9.1")
-        self.assertEqual(report["local_model_pinned"], "qwen2.5:1.5b")
+        self.assertNotIn("local_model_pinned", report)
         self.assertIn("providers", report)
         self.assertIn("voice", report)
-        for prov in ("cerebras", "groq", "gemini", "openrouter", "nvidia", "ollama"):
+        for prov in ("cerebras", "groq", "gemini", "openrouter", "nvidia"):
             self.assertIn(prov, report["providers"])
-
-    def test_mcp_example_config_valid_json(self) -> None:
-        mcp_example = ROOT / "data" / "mcp_servers.example.json"
-        self.assertTrue(mcp_example.exists())
-        data = json.loads(mcp_example.read_text(encoding="utf-8"))
-        self.assertIsInstance(data, dict)
 
     def test_github_actions_ci_present(self) -> None:
         ci = ROOT / ".github" / "workflows" / "ci.yml"

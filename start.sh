@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 echo "========================================================"
-echo "  JARVIS v4 - Self-Healing Multi-Agent Voice Assistant"
+echo "  JARVIS v5.9.1 - Self-Healing Multi-Agent Voice Assistant"
 echo "========================================================"
 
 PY_CMD=""

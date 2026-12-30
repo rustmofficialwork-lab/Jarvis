@@ -160,12 +160,10 @@ class JarvisConfig:
     snapshots_dir: Path = field(default_factory=lambda: BASE_DIR / "snapshots")
     skills_dir: Path = field(default_factory=lambda: BASE_DIR / "skills")
     drafts_dir: Path = field(default_factory=lambda: BASE_DIR / "skills" / "drafts")
-    mcp_enabled: bool = False
-    mcp_config_path: Path = field(default_factory=lambda: BASE_DIR / "data" / "mcp_servers.json")
 
     # Providers
     provider_order: List[str] = field(
-        default_factory=lambda: ["cerebras", "groq", "gemini", "openrouter", "nvidia", "ollama", "offline"]
+        default_factory=lambda: ["cerebras", "groq", "gemini", "openrouter", "nvidia", "offline"]
     )
     gemini_api_key: str = ""
     gemini_fast_model: str = "gemini-4-hydrogen"
@@ -189,8 +187,6 @@ class JarvisConfig:
     openai_fast_model: str = "gpt-6.1-terra"
     openai_pro_model: str = "gpt-6.2-sol"
 
-    ollama_base_url: str = "http://127.0.0.1:11434/v1"
-    ollama_model: str = "qwen2.5:1.5b"
 
     # Voice & HUD
     voice_enabled: bool = False
@@ -204,9 +200,6 @@ class JarvisConfig:
     voice_stt_provider: str = "auto"
     voice_allow_online_stt: bool = True
     voice_online_locale: str = "en-IN"
-    voice_whisper_model: str = "small"
-    voice_vosk_hi_path: str = "models/vosk-model-small-hi-0.22"
-    voice_vosk_en_path: str = "models/vosk-model-small-en-in-0.4"
     voice_barge_in_enabled: bool = True
     voice_dedup_window_sec: float = 4.0
     voice_follow_up_sec: float = 10.0
@@ -217,10 +210,6 @@ class JarvisConfig:
     tone_mode: str = "auto"
     user_title: str = "Boss"
 
-    # Self-healing & Evolution
-    auto_heal: bool = True
-    auto_skill_synthesis: bool = True
-    max_heal_attempts: int = 2
     proactive_enabled: bool = True
     proactive_interval_sec: int = 120
 
@@ -249,8 +238,8 @@ class JarvisConfig:
         if load_env:
             load_dotenv_file(root / ".env")
         ver = load_version_info(root)
-        raw_order = os.environ.get("PROVIDER_ORDER", "cerebras,groq,gemini,openrouter,nvidia,ollama,offline")
-        order = [p.strip().lower() for p in raw_order.split(",") if p.strip()]
+        raw_order = os.environ.get("PROVIDER_ORDER", "cerebras,groq,gemini,openrouter,nvidia,offline")
+        order = [p.strip().lower() for p in raw_order.split(",") if p.strip() and p.strip().lower() != "ollama"]
         if "offline" not in order:
             order.append("offline")
 
@@ -269,8 +258,6 @@ class JarvisConfig:
             snapshots_dir=root / "snapshots",
             skills_dir=root / "skills",
             drafts_dir=root / "skills" / "drafts",
-            mcp_enabled=_parse_bool(os.environ.get("MCP_ENABLED"), False),
-            mcp_config_path=Path(os.environ.get("MCP_CONFIG_PATH", str(root / "data" / "mcp_servers.json"))),
             provider_order=order,
             gemini_api_key=gemini_key.strip(),
             gemini_fast_model=os.environ.get("GEMINI_FAST_MODEL", "gemini-4-hydrogen").strip(),
@@ -288,8 +275,6 @@ class JarvisConfig:
             openai_api_key=os.environ.get("OPENAI_API_KEY", "").strip(),
             openai_fast_model=os.environ.get("OPENAI_FAST_MODEL", "gpt-6.1-terra").strip(),
             openai_pro_model=os.environ.get("OPENAI_PRO_MODEL", "gpt-6.2-sol").strip(),
-            ollama_base_url=os.environ.get("OLLAMA_BASE_URL", "http://127.0.0.1:11434/v1").strip(),
-            ollama_model="qwen2.5:1.5b",  # Fixed local model; ignore legacy OLLAMA_MODEL overrides.
             voice_enabled=_parse_bool(os.environ.get("JARVIS_VOICE_ENABLED"), False),
             hud_enabled=_parse_bool(os.environ.get("JARVIS_HUD_ENABLED"), True),
             wake_word=os.environ.get("JARVIS_WAKE_WORD", "jarvis").strip().lower(),
@@ -301,9 +286,6 @@ class JarvisConfig:
             voice_stt_provider=os.environ.get("VOICE_STT_PROVIDER", "auto").strip().lower(),
             voice_allow_online_stt=_parse_bool(os.environ.get("VOICE_ALLOW_ONLINE_STT"), True),
             voice_online_locale=os.environ.get("VOICE_ONLINE_LOCALE", "en-IN").strip(),
-            voice_whisper_model=os.environ.get("VOICE_WHISPER_MODEL", "small").strip(),
-            voice_vosk_hi_path=os.environ.get("VOICE_VOSK_HI_PATH", "models/vosk-model-small-hi-0.22").strip(),
-            voice_vosk_en_path=os.environ.get("VOICE_VOSK_EN_PATH", "models/vosk-model-small-en-in-0.4").strip(),
             voice_barge_in_enabled=_parse_bool(os.environ.get("VOICE_BARGE_IN_ENABLED"), True),
             voice_dedup_window_sec=max(0.5, _parse_float(os.environ.get("VOICE_DEDUP_WINDOW_SEC"), 4.0)),
             voice_follow_up_sec=max(0.0, _parse_float(os.environ.get("VOICE_FOLLOW_UP_SEC"), 10.0)),
@@ -311,9 +293,6 @@ class JarvisConfig:
             sensitive_pin=os.environ.get("JARVIS_SENSITIVE_PIN", "").strip(),
             tone_mode=os.environ.get("JARVIS_TONE_MODE", "auto").strip().lower(),
             user_title=os.environ.get("JARVIS_USER_TITLE", "Boss").strip() or "Boss",
-            auto_heal=_parse_bool(os.environ.get("JARVIS_AUTO_HEAL"), True),
-            auto_skill_synthesis=_parse_bool(os.environ.get("JARVIS_AUTO_SKILL_SYNTHESIS"), True),
-            max_heal_attempts=max(1, _parse_int(os.environ.get("JARVIS_MAX_HEAL_ATTEMPTS"), 2)),
             proactive_enabled=_parse_bool(os.environ.get("JARVIS_PROACTIVE_ENABLED"), True),
             proactive_interval_sec=max(15, _parse_int(os.environ.get("JARVIS_PROACTIVE_INTERVAL_SEC"), 120)),
             dashboard_host=os.environ.get("JARVIS_DASHBOARD_HOST", "127.0.0.1").strip(),
@@ -359,16 +338,12 @@ class JarvisConfig:
                 "nvidia": self.nvidia_model,
                 "groq": self.groq_fast_model,
                 "openai": self.openai_fast_model,
-                "ollama": self.ollama_model,
             },
             "voice_enabled": self.voice_enabled,
             "hud_enabled": self.hud_enabled,
-            "auto_heal": self.auto_heal,
-            "auto_skill_synthesis": self.auto_skill_synthesis,
             "dashboard_url": f"http://{self.dashboard_host}:{self.dashboard_port}",
             "device_bridge_enabled": self.device_bridge_enabled,
             "auto_update": self.auto_update,
             "browser_auto_install": self.browser_auto_install,
             "auto_backup": self.auto_backup,
-            "local_model_pinned": "qwen2.5:1.5b",
         }
