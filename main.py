@@ -314,25 +314,8 @@ class JarvisApp:
         return {"ok": True, "settings": self._dashboard_get_settings()}
 
     def _dashboard_test_provider(self, provider: str, api_key: str = "") -> Dict[str, object]:
-        """Test either a newly typed API key or the currently saved key for a provider."""
-        from core.settings_ui import PROVIDERS, check_provider_connection
-
-        pid = (provider or "").strip().lower()
-        prov_by_id = {m["id"].lower(): (name, m) for name, m in PROVIDERS.items()}
-        entry = prov_by_id.get(pid)
-        if not entry:
-            return {"ok": False, "detail": f"Unknown provider: {pid}"}
-        prov_name, meta = entry
-        key = (api_key or "").strip() or str(getattr(self.config, meta["key_attr"], "") or "").strip()
-        if not key:
-            return {"ok": False, "detail": "Not configured"}
-        ok, detail = check_provider_connection(
-            prov_name,
-            key,
-            gemini_api_version=self.config.gemini_api_version,
-            model=getattr(self.config, meta["model_attr"], ""),
-        )
-        return {"ok": ok, "detail": detail}
+        """Model-provider testing is unavailable in this model-free build."""
+        return {"ok": False, "detail": "Model providers have been removed."}
 
     def _dashboard_toggle_voice(self) -> Dict[str, object]:
         """Toggle live voice listening directly from the unified Dashboard."""
@@ -374,7 +357,7 @@ class JarvisApp:
             "memory": self.memory.stats(),
             "rag": self.rag.stats(),
             "cache": self.cache.stats(),
-            "providers": self.llm.get_provider_status(),
+            "providers": {},
             "benchmark": self.benchmark.report(),
             "heal_history": self.self_healer.history(10),
             "snapshots": self.time_machine.list_snapshots(10),
@@ -442,7 +425,7 @@ class JarvisApp:
             if upd.get("update_available"):
                 _safe_print(f"[UPDATE] New JARVIS release available: v{upd.get('latest_version')} ({upd.get('release_url')})")
 
-        _safe_print(f"JARVIS v{self.config.version} online! Cloud keys: {self.config.configured_cloud_providers() or ['offline-mode']}")
+        _safe_print(f"JARVIS v{self.config.version} online! Model providers: disabled.")
         try:
             # Windowless launch (e.g. Windows pythonw.exe via Launch_JARVIS.bat / toggle_jarvis.vbs)
             if not _has_interactive_stdin():
