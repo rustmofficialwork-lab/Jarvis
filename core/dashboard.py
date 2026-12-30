@@ -275,7 +275,13 @@ class StatusDashboard:
 <div class="wrap">
   <header>
     <div class="brand">
-      <img class="brand-avatar" src="/assets/jarvis_bot.png" alt="JARVIS" onerror="this.style.display='none'" />
+      <svg class="brand-avatar" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="JARVIS">
+        <rect x="6" y="16" width="52" height="32" rx="14" fill="#080c12" stroke="#38bdf8" stroke-width="2.5"/>
+        <rect x="10" y="20" width="44" height="24" rx="10" fill="#020408"/>
+        <rect x="17" y="27" width="10" height="9" rx="4.5" fill="#7dd3fc"/>
+        <rect x="37" y="27" width="10" height="9" rx="4.5" fill="#7dd3fc"/>
+        <path d="M27 39.5 Q32 43 37 39.5" stroke="#38bdf8" stroke-width="2" stroke-linecap="round"/>
+      </svg>
       <div>
         <h1>JARVIS Control Center <span class="live-dot {'on' if v_on else ''}" id="hdr-live-dot"></span></h1>
         <div class="sub">Obsidian Edition · v{cfg_version} · Cloud API Mode</div>
@@ -623,20 +629,6 @@ async function rollback(id) {{
                         self._send_json(200, {"ok": True, "settings": dash._safe_settings(data)})
                     except Exception as exc:
                         self._send_json(500, {"ok": False, "error": str(exc)})
-                    return
-                if route == "/assets/jarvis_bot.png":
-                    asset = Path(__file__).resolve().parent.parent / "assets" / "jarvis_bot.png"
-                    if asset.is_file():
-                        body = asset.read_bytes()
-                        self.send_response(200)
-                        self.send_header("Content-Type", "image/png")
-                        self.send_header("Cache-Control", "public, max-age=3600")
-                        self.send_header("Content-Length", str(len(body)))
-                        self.end_headers()
-                        self.wfile.write(body)
-                        return
-                    self.send_response(404)
-                    self.end_headers()
                     return
                 if route in {"/", "/index.html"}:
                     body = dash._render_html().encode("utf-8")

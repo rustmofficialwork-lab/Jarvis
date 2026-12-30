@@ -685,32 +685,14 @@ class FloatingHUD:
             drag = {"x": 0, "y": 0, "origin_x": 0, "origin_y": 0, "moved": False}
             hover = {"active": False}
 
-            def _load_bot_image():
-                root_dir = Path(__file__).resolve().parent.parent
-                hd_path = root_dir / "assets" / "jarvis_bot_hd.png"
-                std_path = root_dir / "assets" / "jarvis_bot.png"
-                bot_sz = 112
-                try:
-                    from PIL import Image, ImageTk
-                    src_p = hd_path if hd_path.exists() else std_path
-                    if src_p.exists():
-                        master = Image.open(src_p).convert("RGBA").resize((256, 256), Image.Resampling.LANCZOS)
-                        frame0 = _render_bot_frame(master, bot_sz, "IDLE", 0.0, _hex_to_rgb(bg_key) if bg_key.startswith("#") else (1, 2, 3))
-                        return ImageTk.PhotoImage(frame0), bot_sz, master
-                except Exception:
-                    pass
-                if std_path.exists():
-                    try:
-                        return tk.PhotoImage(file=str(std_path)), 124, None
-                    except Exception:
-                        pass
-                return None, 0, None
-
-            from pathlib import Path
-            bot_photo, bot_sz, bot_master = _load_bot_image()
+            bot_photo = None
+            bot_sz = 112
             _img_holder: Dict[str, object] = {"photo": bot_photo}
-            _pil_ok = True  # kept for backwards test compatibility
-            _pil_ok = _pil_ok
+            _pil_ok = True
+            try:
+                from PIL import Image, ImageDraw, ImageFilter, ImageTk  # noqa: F401
+            except Exception:
+                _pil_ok = False
             _click_job = {"id": None}
 
             def _run_callback(cb: Optional[Callable[[], None]]) -> None:
