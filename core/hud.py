@@ -242,6 +242,320 @@ def _render_bot_frame(base_bot_rgba, size: int, state: str, t: float, bg_rgb: tu
     return Image.alpha_composite(bg_im, comp).convert("RGB").resize((size, size), Image.Resampling.LANCZOS)
 
 
+
+
+_VISOR_STATIC_CACHE: Dict[tuple[int, int, int, int], tuple[object, object]] = {}
+
+
+def _build_visor_chassis(W: int, H: int, bg_rgb: tuple[int, int, int], ss: int):
+    """Build and cache the realistic metallic bezel + curved obsidian glass dome."""
+    from PIL import Image, ImageDraw, ImageFilter
+
+    key = (W, H, bg_rgb[0] * 65536 + bg_rgb[1] * 256 + bg_rgb[2], ss)
+    cached = _VISOR_STATIC_CACHE.get(key)
+    if cached is not None:
+        return cached
+
+    cx, cy = W // 2, int(H * 0.50)
+    vw = int(W * 0.80)
+    vh = int(H * 0.54)
+    vx0, vy0 = cx - vw // 2, cy - vh // 2
+    vx1, vy1 = cx + vw // 2, cy + vh // 2
+    vr = int(vh * 0.43)
+
+    # 1. Realistic outer metallic anodized chassis gradient (top-lit gunmetal)
+    base = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    # Soft drop shadow underneath
+    sh = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    shd = ImageDraw.Draw(sh)
+    shd.rounded_rectangle(
+        (vx0 + int(2 * ss), vy0 + int(8 * ss), vx1 - int(2 * ss), vy1 + int(10 * ss)),
+        radius=vr,
+        fill=(0, 0, 0, 145),
+    )
+    sh = sh.filter(ImageFilter.GaussianBlur(radius=7 * ss))
+    base = Image.alpha_composite(base, sh)
+
+    # Outer bezel gradient mask
+    bezel_mask = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(bezel_mask).rounded_rectangle((vx0, vy0, vx1, vy1), radius=vr, fill=255)
+    bezel_grad = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    bgd = ImageDraw.Draw(bezel_grad)
+    span = max(1, vy1 - vy0)
+    for y in range(vy0, vy1 + 1):
+        p = (y - vy0) / span
+        # Bright metallic top sheen -> dark gunmetal mid -> subtle rim bounce at bottom
+        if p < 0.25:
+            k = 1.0 - p / 0.25
+            r = int(28 + 38 * k)
+            g = int(34 + 44 * k)
+            b = int(44 + 54 * k)
+        elif p > 0.82:
+            k = (p - 0.82) / 0.18
+            r = int(16 + 18 * k)
+            g = int(20 + 22 * k)
+            b = int(28 + 26 * k)
+        else:
+            r, g, b = 18, 22, 30
+        bgd.line((vx0, y, vx1, y), fill=(r, g, b, 255))
+    bezel_grad.putalpha(bezel_mask)
+    base = Image.alpha_composite(base, bezel_grad)
+
+    # 2. Inner deep curved obsidian glass screen
+    inset = max(4, int(6.5 * ss))
+    sx0, sy0, sx1, sy1 = vx0 + inset, vy0 + inset, vx1 - inset, vy1 - inset
+    sr = max(10, vr - inset)
+    screen_mask = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(screen_mask).rounded_rectangle((sx0, sy0, sx1, sy1), radius=sr, fill=255)
+
+    screen = Image.new("RGBA", (W, H), (2, 4, 8, 255))
+    sd = ImageDraw.Draw(screen)
+    # Soft vertical glass depth gradient
+    sspan = max(1, sy1 - sy0)
+    for y in range(sy0, sy1 + 1):
+        p = (y - sy0) / sspan
+        depth = math.sin(p * math.pi)
+        sd.line(
+            (sx0, y, sx1, y),
+            fill=(int(2 + 6 * depth), int(4 + 9 * depth), int(7 + 14 * depth), 255),
+        )
+
+    # 3. Curved top glass specular reflection (soft realistic sheen)
+    spec = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    spd = ImageDraw.Draw(spec)
+    rx0, rx1 = sx0 + int(vw * 0.08), sx1 - int(vw * 0.08)
+    ry0, ry1 = sy0 + int(vh * 0.03), sy0 + int(vh * 0.30)
+    spd.pieslice((rx0, ry0 - int(vh * 0.08), rx1, ry1 + int(vh * 0.04)), start=180, end=360, fill=(210, 235, 255, 36))
+    # Crisp thin upper glass curve highlight line
+    spd.arc(
+        (sx0 + int(vw * 0.12), sy0 + int(vh * 0.02), sx1 - int(vw * 0.12), sy0 + int(vh * 0.28)),
+        start=195,
+        end=345,
+        fill=(235, 248, 255, 92),
+        width=max(2, int(2.0 * ss)),
+    )
+    # Subtle bottom inner glass bounce reflection
+    spd.arc(
+        (sx0 + int(vw * 0.18), sy1 - int(vh * 0.22), sx1 - int(vw * 0.18), sy1 - int(vh * 0.02)),
+        start=20,
+        end=160,
+        fill=(140, 210, 255, 38),
+        width=max(1, int(1.6 * ss)),
+    )
+    spec = spec.filter(ImageFilter.GaussianBlur(radius=1.8 * ss))
+    screen = Image.alpha_composite(screen, spec)
+
+    # 4. Very subtle micro-OLED scanlines clipped inside screen
+    scan = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    scd = ImageDraw.Draw(scan)
+    step = max(3, int(3.0 * ss))
+    for y in range(sy0, sy1, step):
+        scd.line((sx0, y, sx1, y), fill=(0, 0, 0, 28), width=1)
+    screen = Image.alpha_composite(screen, scan)
+
+    screen.putalpha(screen_mask)
+    base = Image.alpha_composite(base, screen)
+
+    # Crisp thin outer chamfer highlight
+    ImageDraw.Draw(base).rounded_rectangle(
+        (vx0 + 1, vy0 + 1, vx1 - 1, vy1 - 1),
+        radius=vr,
+        outline=(200, 220, 245, 52),
+        width=max(1, int(1.2 * ss)),
+    )
+
+    if len(_VISOR_STATIC_CACHE) > 8:
+        _VISOR_STATIC_CACHE.clear()
+    _VISOR_STATIC_CACHE[key] = (base, screen_mask)
+    return base, screen_mask
+
+
+def _render_visor_frame(
+    size: int,
+    state: str,
+    t: float,
+    bg_rgb: tuple[int, int, int] = (1, 2, 3),
+):
+    """Render a realistic pure-code Expressive Mini Bot Face (OLED Visor) frame.
+
+    Uses a cached metallic bezel + curved obsidian glass dome with live
+    multi-pass bloom OLED eyes, natural blinking, gaze drift, and state-specific
+    expressions: IDLE, LISTENING, THINKING, SPEAKING, ERROR.
+    """
+    from PIL import Image, ImageDraw, ImageFilter
+
+    ss = 2  # 2x supersampling for silky anti-aliased edges
+    W = max(120, int(size)) * ss
+    H = W
+    st = (state or "IDLE").upper()
+    outer_hex, _inner_hex, accent_hex = STATE_COLORS.get(st, STATE_COLORS["IDLE"])
+    outer_c = _hex_to_rgb(outer_hex)
+    accent_c = _hex_to_rgb(accent_hex)
+    hot_c = (
+        min(255, accent_c[0] + 75),
+        min(255, accent_c[1] + 55),
+        min(255, accent_c[2] + 45),
+    )
+
+    chassis, screen_mask = _build_visor_chassis(W, H, bg_rgb, ss)
+    cx, cy = W // 2, int(H * 0.50)
+    vw = int(W * 0.80)
+    vh = int(H * 0.54)
+    vx0, vy0 = cx - vw // 2, cy - vh // 2
+    vx1, vy1 = cx + vw // 2, cy + vh // 2
+    vr = int(vh * 0.43)
+
+    img = Image.new("RGBA", (W, H), (*bg_rgb, 255))
+
+    # 1. Soft state-colored outer ambient rim halo
+    pulse = 0.72 + 0.28 * math.sin(t * (3.6 if st in {"LISTENING", "SPEAKING"} else 1.8))
+    rim = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    rd = ImageDraw.Draw(rim)
+    pad = int(4 * ss)
+    rd.rounded_rectangle(
+        (vx0 - pad, vy0 - pad, vx1 + pad, vy1 + pad),
+        radius=vr + pad,
+        outline=(*outer_c, int(130 * pulse)),
+        width=int(3.5 * ss),
+    )
+    rim = rim.filter(ImageFilter.GaussianBlur(radius=6.5 * ss))
+    img = Image.alpha_composite(img, rim)
+
+    # 2. Composite cached realistic glass chassis
+    bob_px = int(math.sin(t * 1.4) * (2.2 * ss))
+    img.alpha_composite(chassis, (0, bob_px))
+
+    # Subtle crisp colored inner bezel accent line
+    accent_rim = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    inset = max(4, int(6.5 * ss))
+    ImageDraw.Draw(accent_rim).rounded_rectangle(
+        (vx0 + inset, vy0 + inset + bob_px, vx1 - inset, vy1 - inset + bob_px),
+        radius=max(10, vr - inset),
+        outline=(*outer_c, int(115 * pulse)),
+        width=max(1, int(1.6 * ss)),
+    )
+    img = Image.alpha_composite(img, accent_rim)
+
+    # 3. Expressive OLED eyes + mouth
+    face = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    fd = ImageDraw.Draw(face)
+    fcy = cy + bob_px
+
+    eye_sep = int(vw * 0.215)
+    base_ey = fcy - int(vh * 0.05)
+    eye_w = int(vw * 0.175)
+    eye_h = int(vh * 0.275)
+
+    blink_phase = t % 4.2
+    blink = 0.14 if (st in {"IDLE", "LISTENING"} and 3.92 <= blink_phase <= 4.08) else 1.0
+
+    if st == "IDLE":
+        gx = int(math.sin(t * 0.7) * 5 * ss)
+        gy = int(math.cos(t * 0.5) * 2 * ss)
+    elif st == "THINKING":
+        gx = int(math.sin(t * 2.2) * 11 * ss)
+        gy = -int(5 * ss)
+    elif st == "LISTENING":
+        gx = 0
+        gy = -int(2 * ss)
+        eye_h = int(eye_h * 1.15)
+        eye_w = int(eye_w * 1.07)
+    else:
+        gx, gy = 0, 0
+
+    eh = max(int(3 * ss), int(eye_h * blink))
+    eye_r = max(int(3 * ss), min(eh // 2, int(eye_w * 0.44)))
+
+    for side in (-1, 1):
+        ex = cx + side * eye_sep + gx
+        ey = base_ey + gy
+        if st == "ERROR":
+            ew2 = eye_w // 2
+            fd.line(
+                (ex - ew2, ey - side * int(4.5 * ss), ex + ew2, ey + side * int(4.5 * ss)),
+                fill=(*outer_c, 255),
+                width=max(3, int(6.5 * ss)),
+            )
+        elif st == "SPEAKING":
+            ew2 = eye_w // 2
+            bounce = int(abs(math.sin(t * 7.0)) * 3 * ss)
+            fd.rounded_rectangle(
+                (ex - ew2, ey - int(eh * 0.36) - bounce, ex + ew2, ey + int(eh * 0.34) - bounce),
+                radius=eye_r,
+                fill=(*accent_c, 255),
+            )
+            fd.rounded_rectangle(
+                (ex - ew2 + int(3 * ss), ey - int(eh * 0.24) - bounce, ex + ew2 - int(3 * ss), ey + int(eh * 0.14) - bounce),
+                radius=max(2, eye_r - 2),
+                fill=(*hot_c, 235),
+            )
+            fd.ellipse(
+                (ex - ew2 + int(1 * ss), ey + int(eh * 0.08) - bounce, ex + ew2 - int(1 * ss), ey + int(eh * 0.78) - bounce),
+                fill=(2, 4, 8, 255),
+            )
+        else:
+            fd.rounded_rectangle(
+                (ex - eye_w // 2, ey - eh // 2, ex + eye_w // 2, ey + eh // 2),
+                radius=eye_r,
+                fill=(*accent_c, 255),
+            )
+            if blink > 0.45:
+                # Hot bright OLED inner core
+                pad_in = max(2, int(3.2 * ss))
+                fd.rounded_rectangle(
+                    (ex - eye_w // 2 + pad_in, ey - eh // 2 + pad_in, ex + eye_w // 2 - pad_in, ey + eh // 2 - pad_in),
+                    radius=max(2, eye_r - pad_in),
+                    fill=(*hot_c, 225),
+                )
+                # Subtle curved glossy eye highlight
+                sp = max(2, int(3.4 * ss))
+                fd.ellipse(
+                    (ex - eye_w // 4 - sp, ey - eh // 4 - sp, ex - eye_w // 4 + sp, ey - eh // 4 + sp),
+                    fill=(255, 255, 255, 240),
+                )
+
+    # 4. State-specific glowing mouth / indicator
+    my = fcy + int(vh * 0.24)
+    if st == "IDLE":
+        mw = int(vw * 0.14)
+        mh = int(vh * 0.10)
+        fd.arc((cx - mw // 2, my - mh // 2, cx + mw // 2, my + mh // 2), start=20, end=160, fill=(*hot_c, 225), width=max(2, int(2.6 * ss)))
+    elif st == "LISTENING":
+        pr = int((4.8 + 2.2 * math.sin(t * 6.0)) * ss)
+        fd.ellipse((cx - pr, my - pr, cx + pr, my + pr), fill=(*hot_c, 255))
+    elif st == "THINKING":
+        for idx, offset in enumerate((-1, 0, 1)):
+            dot_phase = (math.sin(t * 5.0 - idx * 0.9) + 1.0) * 0.5
+            dr = int((3.0 + 2.2 * dot_phase) * ss)
+            dx = cx + offset * int(14 * ss)
+            alpha = int(125 + 130 * dot_phase)
+            fd.ellipse((dx - dr, my - dr, dx + dr, my + dr), fill=(*hot_c, alpha))
+    elif st == "SPEAKING":
+        for idx in range(-2, 3):
+            wave = abs(math.sin(t * 10.0 + idx * 0.9))
+            bh = max(int(3 * ss), int((4 + 11 * wave) * ss))
+            bw = max(2, int(3.4 * ss))
+            bx = cx + idx * int(8.5 * ss)
+            fd.rounded_rectangle((bx - bw // 2, my - bh // 2, bx + bw // 2, my + bh // 2), radius=bw // 2, fill=(*hot_c, 255))
+    elif st == "ERROR":
+        mw = int(vw * 0.13)
+        fd.line((cx - mw // 2, my, cx + mw // 2, my), fill=(*outer_c, 235), width=max(2, int(3.0 * ss)))
+
+    # Multi-pass OLED bloom clipped neatly inside the glass screen
+    wide_bloom = face.filter(ImageFilter.GaussianBlur(radius=9.5 * ss))
+    tight_bloom = face.filter(ImageFilter.GaussianBlur(radius=3.5 * ss))
+    oled_layer = Image.alpha_composite(wide_bloom, tight_bloom)
+    oled_layer = Image.alpha_composite(oled_layer, face)
+
+    # Shift mask with hover bob so glow never leaks past the glass bezel
+    shifted_mask = Image.new("L", (W, H), 0)
+    shifted_mask.paste(screen_mask, (0, bob_px))
+    clipped = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    clipped.paste(oled_layer, (0, 0), shifted_mask)
+    img = Image.alpha_composite(img, clipped)
+
+    return img.resize((size, size), Image.Resampling.LANCZOS)
+
 class FloatingHUD:
     """Voice-first always-on-top holographic orb with minimal futuristic controls."""
 
@@ -485,13 +799,11 @@ class FloatingHUD:
 
                 canvas.delete("all")
 
-                # ZERO outer rings — silky anti-aliased glowing OLED face rendered inside the blank glass head
-                if bot_master is not None:
+                # Pure-code Expressive Mini Bot Face (OLED Visor) — zero PNG bloat
+                if _pil_ok:
                     try:
                         from PIL import ImageTk
-                        bob_y = math.sin(t * 1.1) * 1.8
-                        frame = _render_bot_frame(
-                            bot_master,
+                        frame = _render_visor_frame(
                             bot_sz,
                             self.state,
                             t,
@@ -499,18 +811,20 @@ class FloatingHUD:
                         )
                         live_photo = ImageTk.PhotoImage(frame)
                         _img_holder["photo"] = live_photo
-                        canvas.create_image(cx, cy + bob_y, image=live_photo, anchor="center")
-                    except Exception:
-                        canvas.create_image(cx, cy, image=bot_photo, anchor="center")
-                elif bot_photo is not None:
-                    bob_y = math.sin(t * 1.1) * 1.6
-                    canvas.create_image(cx, cy + bob_y, image=bot_photo, anchor="center")
+                        canvas.create_image(cx, cy, image=live_photo, anchor="center")
+                    except Exception as exc:
+                        logging.getLogger("jarvis.hud").debug("Visor render failed: %s", exc)
+                        r = 40 + math.sin(t * 1.6) * 2.0
+                        canvas.create_oval(cx - r, cy - r, cx + r, cy + r, outline=outer_c, width=2.5)
                 else:
-                    # Pure fallback if assets/jarvis_bot.png was deleted
-                    r = 40 + math.sin(t * 1.6) * 2.0
-                    canvas.create_oval(cx - r, cy - r, cx + r, cy + r, outline=outer_c, width=2.5)
-                    canvas.create_oval(cx - 24, cy - 10, cx - 8, cy - 4, fill=outer_c, outline="")
-                    canvas.create_oval(cx + 8, cy - 10, cx + 24, cy - 4, fill=outer_c, outline="")
+                    # Pure Tkinter fallback if Pillow is unavailable
+                    vw, vh = 78, 50
+                    bob_y = math.sin(t * 1.4) * 2.0
+                    vx0, vy0 = cx - vw // 2, cy - vh // 2 + bob_y
+                    vx1, vy1 = cx + vw // 2, cy + vh // 2 + bob_y
+                    canvas.create_rectangle(vx0, vy0, vx1, vy1, fill="#080c12", outline=outer_c, width=2.5)
+                    canvas.create_oval(cx - 22, cy - 9 + bob_y, cx - 8, cy + 3 + bob_y, fill=accent_c, outline="")
+                    canvas.create_oval(cx + 8, cy - 9 + bob_y, cx + 22, cy + 3 + bob_y, fill=accent_c, outline="")
 
                 root.after(55, animate)
 
