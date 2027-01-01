@@ -964,6 +964,8 @@ class FloatingHUD:
             drag = {"x": 0, "y": 0, "origin_x": 0, "origin_y": 0, "moved": False}
             panel_state: Dict[str, object] = {"win": None, "reply_var": None, "entry": None}
             toast_state: Dict[str, object] = {"win": None, "job": None}
+            layout_state = {"expanded": False, "expand_left": False, "anchor_x": init_x, "anchor_y": init_y}
+            banner_w = int(round(size * 1.08))
 
             bot_photo = None
             bot_sz = 112
@@ -988,10 +990,11 @@ class FloatingHUD:
             def _position_beside_orb(win_w: int, win_h: int) -> tuple[int, int]:
                 ox, oy = root.winfo_x(), root.winfo_y()
                 cur_sz = 64 if self._compact else size
-                if ox > sw // 2:
+                hud_w = (cur_sz + banner_w) if layout_state["expanded"] else cur_sz
+                if (ox + hud_w // 2) > sw // 2:
                     px = max(12, ox - win_w - 10)
                 else:
-                    px = min(sw - win_w - 12, ox + cur_sz + 10)
+                    px = min(sw - win_w - 12, ox + hud_w + 10)
                 py = max(12, min(sh - win_h - 48, oy))
                 return (px, py)
 
@@ -1147,10 +1150,14 @@ class FloatingHUD:
                 panel_state["entry"] = entry
 
             def _toggle_compact() -> None:
+                cur_x, cur_y = root.winfo_x(), root.winfo_y()
+                if layout_state["expanded"] and layout_state["expand_left"]:
+                    cur_x += banner_w
+                layout_state["expanded"] = False
                 self._compact = not self._compact
                 new_sz = 64 if self._compact else size
                 canvas.config(width=new_sz, height=new_sz)
-                nx, ny = self.clamp_and_snap_position(root.winfo_x(), root.winfo_y(), new_sz, sw, sh)
+                nx, ny = self.clamp_and_snap_position(cur_x, cur_y, new_sz, sw, sh)
                 root.geometry(f"{new_sz}x{new_sz}+{nx}+{ny}")
                 self._save_position(nx, ny)
 
@@ -1186,9 +1193,14 @@ class FloatingHUD:
                 if drag["moved"]:
                     drag["moved"] = False
                     cur_sz = 64 if self._compact else size
-                    nx, ny = self.clamp_and_snap_position(root.winfo_x(), root.winfo_y(), cur_sz, sw, sh)
+                    hud_w = (cur_sz + banner_w) if layout_state["expanded"] else cur_sz
+                    nx = max(8, min(sw - hud_w - 8, root.winfo_x()))
+                    ny = max(8, min(sh - cur_sz - 40, root.winfo_y()))
+                    if not layout_state["expanded"]:
+                        nx, ny = self.clamp_and_snap_position(nx, ny, cur_sz, sw, sh)
                     root.geometry(f"+{nx}+{ny}")
-                    self._save_position(nx, ny)
+                    save_x = (nx + banner_w) if (layout_state["expanded"] and layout_state["expand_left"]) else nx
+                    self._save_position(save_x, ny)
                     return
                 if _click_job["id"] is not None:
                     try:
@@ -1220,9 +1232,6 @@ class FloatingHUD:
             self.available = True
             self._ready.set()
             phase = {"t": 0.0}
-
-            layout_state = {"expanded": False, "expand_left": False, "anchor_x": init_x, "anchor_y": init_y}
-            banner_w = 104
 
             def animate():
                 if not self._running:
