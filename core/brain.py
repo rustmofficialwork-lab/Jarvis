@@ -1,6 +1,7 @@
 """Smart Brain Router: selects Reflex / Skill / RAG / Swarm / Builder / LLM + adaptive tone."""
 from __future__ import annotations
 
+import concurrent.futures
 import json
 import re
 import time
@@ -672,36 +673,52 @@ class Brain:
             if name and actions:
                 lines.append(f"- {name}: {actions}")
         lines.append(
-            'To call a tool, respond ONLY with JSON: {"tool_call": {"skill": "<skill>", "action": "<action>", "params": {...}}}'
+            'To call one tool, respond ONLY with JSON: {"tool_call": {"skill": "<skill>", "action": "<action>", "params": {...}}}\n'
+            'To call multiple independent tools in parallel (faster), respond ONLY with JSON: '
+            '{"tool_calls": [{"skill": "<skill>", "action": "<action>", "params": {...}}]}'
         )
         return "\n".join(lines)
 
     @staticmethod
     def _parse_tool_call(text: str) -> Optional[Dict[str, object]]:
-        """Extract a structured tool_call JSON payload if the model emitted one."""
+        """Extract a single structured tool_call JSON payload if the model emitted one."""
+        calls = Brain._parse_tool_calls(text)
+        return calls[0] if calls else None
+
+    @staticmethod
+    def _parse_tool_calls(text: str) -> List[Dict[str, object]]:
+        """Extract one or more structured tool_call/tool_calls JSON payloads (max 4)."""
         raw = (text or "").strip()
-        if not raw or "tool_call" not in raw:
-            return None
+        if not raw or ("tool_call" not in raw):
+            return []
         candidate = raw
         if candidate.startswith("```"):
             m = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", candidate, flags=re.DOTALL)
             if m:
                 candidate = m.group(1)
         if not candidate.startswith("{"):
-            return None
+            return []
         try:
             data = json.loads(candidate)
         except (json.JSONDecodeError, ValueError, TypeError):
-            return None
-        if not isinstance(data, dict) or not isinstance(data.get("tool_call"), dict):
-            return None
-        tc = data["tool_call"]
-        skill = str(tc.get("skill") or "").strip()
-        action = str(tc.get("action") or "").strip()
-        params = tc.get("params") if isinstance(tc.get("params"), dict) else {}
-        if not skill or not action:
-            return None
-        return {"skill": skill, "action": action, "params": params}
+            return []
+        if not isinstance(data, dict):
+            return []
+        raw_list: List[object] = []
+        if isinstance(data.get("tool_calls"), list):
+            raw_list = data["tool_calls"][:4]
+        elif isinstance(data.get("tool_call"), dict):
+            raw_list = [data["tool_call"]]
+        out: List[Dict[str, object]] = []
+        for item in raw_list:
+            if not isinstance(item, dict):
+                continue
+            skill = str(item.get("skill") or "").strip()
+            action = str(item.get("action") or "").strip()
+            params = item.get("params") if isinstance(item.get("params"), dict) else {}
+            if skill and action:
+                out.append({"skill": skill, "action": action, "params": params})
+        return out
 
     def _run_llm_with_tools(
         self,
@@ -713,7 +730,7 @@ class Brain:
         task_type: str,
         max_hops: int = 3,
     ) -> tuple[str, bool, str]:
-        """Run bounded ReAct tool loop; returns immediately in 1 call if no tool is requested."""
+        """Run bounded ReAct tool loop with parallel batching; returns in 1 call if no tool is requested."""
         prompt = user_prompt
         seen_calls: set[str] = set()
         last_err = ""
@@ -730,25 +747,44 @@ class Brain:
             if llm_response.provider == "offline" or not text.strip():
                 return (text, False, last_err)
 
-            tc = self._parse_tool_call(text)
-            if tc is None or _hop >= max_hops:
+            calls = self._parse_tool_calls(text)
+            if not calls or _hop >= max_hops:
                 return (text, True, last_err)
 
-            skill = str(tc["skill"])
-            action = str(tc["action"])
-            params = dict(tc["params"]) if isinstance(tc.get("params"), dict) else {}
-            fp = f"{skill}.{action}:{json.dumps(params, sort_keys=True, default=str)}"
-            if fp in seen_calls:
-                obs_text = f"Duplicate tool call blocked ({skill}.{action}). Provide your final answer now."
-            else:
-                seen_calls.add(fp)
-                res = runtime.skills.execute(skill, action, params, context=runtime.skill_context())
-                if res.get("ok"):
-                    obs_text = str(res.get("output") or res.get("analysis") or res)[:1200]
+            # Deduplicate before execution and run independent calls concurrently
+            to_run: List[tuple[int, str, str, Dict[str, object]]] = []
+            observations: Dict[int, str] = {}
+            for idx, tc in enumerate(calls):
+                skill = str(tc["skill"])
+                action = str(tc["action"])
+                params = dict(tc["params"]) if isinstance(tc.get("params"), dict) else {}
+                fp = f"{skill}.{action}:{json.dumps(params, sort_keys=True, default=str)}"
+                if fp in seen_calls:
+                    observations[idx] = f"[{skill}.{action}] Duplicate tool call blocked. Provide your final answer now."
                 else:
-                    obs_text = f"Tool error: {res.get('error', 'unknown error')}"
+                    seen_calls.add(fp)
+                    to_run.append((idx, skill, action, params))
+
+            def _exec_tool(entry: tuple[int, str, str, Dict[str, object]]) -> tuple[int, str]:
+                idx_i, sk, act, prm = entry
+                res = runtime.skills.execute(sk, act, prm, context=runtime.skill_context())
+                if res.get("ok"):
+                    obs = str(res.get("output") or res.get("analysis") or res)[:1200]
+                else:
+                    obs = f"Tool error: {res.get('error', 'unknown error')}"
+                return idx_i, f"[{sk}.{act}]: {obs}"
+
+            if len(to_run) > 1:
+                with concurrent.futures.ThreadPoolExecutor(max_workers=min(4, len(to_run))) as pool:
+                    for idx_i, obs_line in pool.map(_exec_tool, to_run):
+                        observations[idx_i] = obs_line
+            elif len(to_run) == 1:
+                idx_i, obs_line = _exec_tool(to_run[0])
+                observations[idx_i] = obs_line
+
+            ordered_obs = "\n".join(observations[i] for i in sorted(observations))
             prompt = (
-                f"{prompt}\n\n[Tool observation from {skill}.{action}]:\n{obs_text}\n\n"
+                f"{prompt}\n\n[Tool observations]:\n{ordered_obs}\n\n"
                 "Now give a clear, direct final answer to the user (or call another tool if strictly necessary)."
             )
         return ("", False, last_err)

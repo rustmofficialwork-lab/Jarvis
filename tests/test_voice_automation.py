@@ -1,0 +1,131 @@
+"""Tests for 100% voice-triggered automation, Marvel protocols, parallel tool calls, and voice stop interrupts."""
+from __future__ import annotations
+
+import json
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+
+from core.llm_clients import LLMResponse
+from core.realtime_voice import RealtimeVoiceController, VoiceConfig
+from core.reflex import ReflexEngine
+from core.workflows import WorkflowEngine
+from main import JarvisApp
+
+
+class TestVoiceAutomationAndParallelTools(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def test_voice_reflexes_and_negation_guard(self) -> None:
+        rx = ReflexEngine()
+        m1 = rx.match("morning briefing")
+        self.assertIsNotNone(m1)
+        self.assertEqual((m1.skill, m1.action, m1.params["name"]), ("workflow_skill", "run_protocol", "morning_briefing"))
+
+        m2 = rx.match("coding mode")
+        self.assertIsNotNone(m2)
+        self.assertEqual(m2.params["name"], "work_mode")
+
+        m3 = rx.match("padhai mode")
+        self.assertIsNotNone(m3)
+        self.assertEqual(m3.params["name"], "focus_mode")
+
+        m4 = rx.match("calculate 12 * 12")
+        self.assertIsNotNone(m4)
+        self.assertEqual((m4.skill, m4.action), ("productivity_skill", "calculate"))
+
+        m5 = rx.match("add todo deploy jarvis")
+        self.assertIsNotNone(m5)
+        self.assertEqual((m5.skill, m5.action), ("productivity_skill", "add_todo"))
+
+        m6 = rx.match("google latest ai news")
+        self.assertIsNotNone(m6)
+        self.assertEqual((m6.skill, m6.action), ("web_skill", "search_web"))
+
+        # Negation must never fire a blind reflex
+        self.assertIsNone(rx.match("don't run focus mode"))
+        self.assertIsNone(rx.match("focus mode mat chalao"))
+
+    def test_workflow_engine_custom_and_builtin(self) -> None:
+        wf = WorkflowEngine(self.root / "data" / "workflows.json")
+        names = {w["name"] for w in wf.list_workflows()}
+        self.assertTrue({"morning_briefing", "status_briefing", "work_mode", "focus_mode"} <= names)
+
+        # Reject sensitive credentials inside workflows
+        bad = wf.save_workflow(
+            "secret_flow",
+            [{"skill": "productivity_skill", "action": "add_todo", "params": {"task": "password=abc123456"}}],
+        )
+        self.assertFalse(bad["ok"])
+
+        saved = wf.save_workflow(
+            "quick_math",
+            [{"skill": "productivity_skill", "action": "calculate", "params": {"expression": "10 + 5"}}],
+            description="Quick math check",
+        )
+        self.assertTrue(saved["ok"])
+        self.assertTrue(wf.delete_workflow("quick_math")["ok"])
+
+    def test_voice_stop_words_interrupt_tts_and_clear_followup(self) -> None:
+        stopped = {"count": 0}
+        dispatched = []
+        ctrl = RealtimeVoiceController(
+            command_handler=lambda cmd: dispatched.append(cmd) or "ok",
+            tts_stop=lambda: stopped.__setitem__("count", stopped["count"] + 1),
+            config=VoiceConfig(enabled=False, follow_up_window_sec=10.0),
+        )
+        ctrl._follow_up_until = 9999999999.0
+        ctrl._accept_transcript("chup", 0.0)
+        self.assertEqual(stopped["count"], 1)
+        self.assertEqual(ctrl._follow_up_until, 0.0)
+        self.assertEqual(dispatched, [])
+
+    def test_parallel_tool_calls_and_morning_briefing_end_to_end(self) -> None:
+        src_skills = Path(__file__).resolve().parent.parent / "skills"
+        dst_skills = self.root / "skills"
+        dst_skills.mkdir(parents=True, exist_ok=True)
+        for fname in ("system_skill.py", "productivity_skill.py", "timer_skill.py", "workflow_skill.py"):
+            shutil.copy2(src_skills / fname, dst_skills / fname)
+
+        app = JarvisApp(base_dir=self.root, headless=True)
+        try:
+            # 1. Voice-triggered morning briefing runs all read-only telemetry in parallel
+            brief = app.handle_command("morning briefing")
+            self.assertIn("Abhi time hai", brief)
+            self.assertIn("Aaj ki date hai", brief)
+
+            # 2. Parallel batch tool_calls in Brain
+            calls = {"n": 0}
+            def _fake_generate(prompt: str, **kwargs) -> LLMResponse:
+                calls["n"] += 1
+                if calls["n"] == 1:
+                    return LLMResponse(
+                        text=json.dumps({
+                            "tool_calls": [
+                                {"skill": "productivity_skill", "action": "calculate", "params": {"expression": "7 * 8"}},
+                                {"skill": "system_skill", "action": "get_time", "params": {}},
+                            ]
+                        }),
+                        provider="cerebras",
+                        model="stub",
+                    )
+                self.assertIn("7 * 8 = 56", prompt)
+                self.assertIn("Abhi time hai", prompt)
+                return LLMResponse(text="56 hai aur abhi ka time bata diya.", provider="cerebras", model="stub")
+
+            app.llm.generate = _fake_generate  # type: ignore[method-assign]
+            reply = app.handle_command("Give me 7 multiplied by 8 along with the clock reading")
+            self.assertEqual(reply, "56 hai aur abhi ka time bata diya.")
+            self.assertEqual(calls["n"], 2)
+        finally:
+            app.shutdown()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -45,6 +45,7 @@ from core.safety import classify_command  # noqa: E402
 from core.skills_loader import SkillsLoader  # noqa: E402
 from core.time_machine import TimeMachine  # noqa: E402
 from core.voice import RealtimeVoiceController, VoiceConfig, VoiceEngine  # noqa: E402
+from core.workflows import WorkflowEngine  # noqa: E402
 from updater import check_for_update  # noqa: E402
 
 
@@ -86,6 +87,7 @@ class JarvisApp:
             db_path=self.config.data_dir / "jarvis.db",
             experiences_dir=self.config.data_dir / "experiences",
         )
+        self.workflows = WorkflowEngine(self.config.data_dir / "workflows.json")
         self.rag = LocalRAG(self.config.knowledge_dir)
         self.rag.index()
         self.benchmark = SelfBenchmark(self.config.data_dir / "benchmark.json")
@@ -140,7 +142,7 @@ class JarvisApp:
             state_path=self.config.data_dir / "hud_state.json",
         )
         self.voice_ctrl = RealtimeVoiceController(
-            command_handler=self.handle_command,
+            command_handler=self._voice_handle_command,
             tts_speak=lambda text: self.voice.speak_stream(text),
             tts_stop=self.voice.stop_speaking,
             tts_is_speaking=lambda: self.voice.speaking,
@@ -182,6 +184,13 @@ class JarvisApp:
         self._running = False
 
 
+    def _voice_handle_command(self, raw_text: str) -> str:
+        """Handle a hands-free voice command and display the response beside the Floating Orb."""
+        reply = self.handle_command(raw_text)
+        if reply:
+            self.hud.show_toast(reply)
+        return reply
+
     def _skill_context(self) -> Dict[str, object]:
         return {
             "config": self.config,
@@ -191,6 +200,8 @@ class JarvisApp:
             "voice": self.voice,
             "builder": self.builder,
             "memory": self.memory,
+            "skills": self.skills,
+            "workflows": self.workflows,
         }
 
     def _open_settings(self) -> None:

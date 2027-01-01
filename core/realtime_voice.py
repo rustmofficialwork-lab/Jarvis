@@ -419,6 +419,15 @@ class RealtimeVoiceController:
         if not text:
             self._status("listening_command", "Wake word accepted; waiting for command.")
             return
+        if text in {"stop", "quiet", "silence", "chup", "bas", "ruko", "cancel"}:
+            if self.tts_stop:
+                try:
+                    self.tts_stop()
+                except Exception:
+                    pass
+            self._follow_up_until = 0.0
+            self._status("idle_wake_wait", "Standing by.")
+            return
         now = time.monotonic()
         if any(old == text and now - ts < self.cfg.dedup_window_sec for old, ts in self._last_commands):
             return

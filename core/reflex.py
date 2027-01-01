@@ -176,6 +176,45 @@ class ReflexEngine:
         if m_org and not re.search(r"\b(?:build|banao|website|game|array|list|algorithm|numbers|data)\b", low):
             return ReflexMatch("files_skill", "organize_folder", {"path": m_org.group(1).strip()})
 
+        # Marvel-style voice automation protocols (100% hands-free)
+        if re.search(r"\b(?:morning briefing|good morning jarvis|subah ka briefing|start my day)\b", low):
+            return ReflexMatch("workflow_skill", "run_protocol", {"name": "morning_briefing"})
+        if re.search(r"\b(?:work mode|coding mode|dev mode|kaam shuru karo)\b", low):
+            return ReflexMatch("workflow_skill", "run_protocol", {"name": "work_mode"})
+        if re.search(r"\b(?:focus mode|study mode|padhai mode)\b", low):
+            return ReflexMatch("workflow_skill", "run_protocol", {"name": "focus_mode"})
+        if re.search(r"\b(?:full report|all systems check|suit status|jarvis report)\b", low):
+            return ReflexMatch("workflow_skill", "run_protocol", {"name": "status_briefing"})
+        m_proto = re.match(r"^(?:run\s+)?(?:protocol|routine|workflow)\s+([a-z0-9_ -]+)$", low)
+        if m_proto:
+            return ReflexMatch("workflow_skill", "run_protocol", {"name": m_proto.group(1).strip()})
+
+        # Instant voice calculator
+        m_calc = re.match(r"^(?:calculate|calc|compute)\s+([0-9a-zA-Z_+\-*/%.(),\s]+)$", text, flags=re.IGNORECASE)
+        if m_calc and re.search(r"\d", m_calc.group(1)):
+            return ReflexMatch("productivity_skill", "calculate", {"expression": m_calc.group(1).strip()})
+
+        # Instant voice To-Do management
+        m_todo_add = re.match(r"^(?:add\s+(?:a\s+)?(?:todo|to-do|task)|todo\s+add)\s+(.+)$", text, flags=re.IGNORECASE)
+        if m_todo_add:
+            return ReflexMatch("productivity_skill", "add_todo", {"task": m_todo_add.group(1).strip()})
+        if re.search(r"\b(?:my todos|todo list|list todos|show todos|mere tasks|mere todos)\b", low):
+            return ReflexMatch("productivity_skill", "list_todos", {})
+        m_todo_done = re.match(r"^(?:complete|finish|done)\s+(?:todo|to-do|task)\s+#?(\d+)$", low)
+        if m_todo_done:
+            return ReflexMatch("productivity_skill", "complete_todo", {"todo_id": int(m_todo_done.group(1))})
+
+        # Instant voice clipboard read
+        if re.search(r"\b(?:read clipboard|clipboard me kya hai|clipboard read karo|what(?:'s| is) on (?:my )?clipboard)\b", low):
+            return ReflexMatch("productivity_skill", "clipboard_read", {})
+
+        # Instant live web search (English + Hinglish)
+        m_web = re.match(r"^(?:google|web search|search online|search web)\s+(.+)$", text, flags=re.IGNORECASE)
+        if not m_web:
+            m_web = re.match(r"^(?:internet par|google par|online)\s+(.+?)\s+(?:search karo|dhundo|batao)$", text, flags=re.IGNORECASE)
+        if m_web and not re.search(r"\b(?:and then|aur phir)\b", low):
+            return ReflexMatch("web_skill", "search_web", {"query": m_web.group(1).strip()})
+
         # Autonomous Builder trigger (word boundaries prevent "happy" matching "app")
         if _BUILDER_ACTION_RE.search(low) and _BUILDER_TARGET_RE.search(low):
             return ReflexMatch("_core", "build_project", {"request": text})
