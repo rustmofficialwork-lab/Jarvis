@@ -127,15 +127,31 @@ class StatusDashboard:
         ) or "<span class='muted'>None</span>"
 
         prov_configured = settings.get("providers", {}) if isinstance(settings.get("providers"), dict) else {}
+        masked_keys = settings.get("masked_keys", {}) if isinstance(settings.get("masked_keys"), dict) else {}
         provider_cards = []
         for pid, pname, pdesc in PROVIDER_META:
             is_cfg = bool(prov_configured.get(pid, False))
+            masked = str(masked_keys.get(pid, "") or "")
             badge_cls = "badge ok" if is_cfg else "badge"
             badge_txt = "Configured" if is_cfg else "Not configured"
             ptel = providers_status.get(pid, {}) if isinstance(providers_status.get(pid), dict) else {}
             calls = ptel.get("success_count", 0)
             avg_ms = ptel.get("avg_latency_ms")
-            tel_note = f"{calls} ok · {avg_ms}ms avg" if avg_ms else (f"{calls} ok" if calls else "Ready")
+            if avg_ms:
+                tel_note = f"{calls} ok · {avg_ms}ms avg"
+            elif calls:
+                tel_note = f"{calls} ok"
+            elif is_cfg and masked:
+                tel_note = f"Saved ({masked})"
+            elif is_cfg:
+                tel_note = "Saved"
+            else:
+                tel_note = "Not configured"
+            placeholder = (
+                f"Saved ({masked}) — paste new key to replace"
+                if (is_cfg and masked)
+                else ("Saved — paste new key to replace" if is_cfg else "Paste API key...")
+            )
             provider_cards.append(f"""
             <div class="card provider-card">
               <div class="row-between">
@@ -146,7 +162,7 @@ class StatusDashboard:
                 <span class="{badge_cls}" id="badge-{pid}">{badge_txt}</span>
               </div>
               <div class="key-row">
-                <input type="password" id="key-{pid}" placeholder="{'Leave blank to keep saved key' if is_cfg else 'Paste API key...'}" autocomplete="off" />
+                <input type="password" id="key-{pid}" placeholder="{html.escape(placeholder, quote=True)}" autocomplete="off" />
                 <button type="button" class="btn-ghost" onclick="toggleKey('{pid}', this)">Show</button>
               </div>
               <div class="row-between" style="margin-top:10px;">
@@ -437,15 +453,30 @@ async function apiPost(url, payload) {{
   return {{ status: res.status, out }};
 }}
 
+function applySavedKeyUI(pid, out) {{
+  const inp = document.getElementById('key-' + pid);
+  const masked = (out && out.settings && out.settings.masked_keys && out.settings.masked_keys[pid]) || '';
+  if (inp) {{
+    inp.value = '';
+    inp.placeholder = masked
+      ? ('Saved (' + masked + ') — paste new key to replace')
+      : 'Saved — paste new key to replace';
+  }}
+  const b = document.getElementById('badge-' + pid);
+  if (b) {{ b.textContent = 'Configured'; b.className = 'badge ok'; }}
+  const st = document.getElementById('status-' + pid);
+  if (st) {{ st.textContent = masked ? ('Saved (' + masked + ')') : 'Saved'; }}
+}}
+
 async function saveSingleKey(pid) {{
-  const val = document.getElementById('key-' + pid).value.trim();
+  const inp = document.getElementById('key-' + pid);
+  const val = inp ? inp.value.trim() : '';
   if (!val) {{ toast('Enter an API key for ' + pid + ' first.', false); return; }}
   const {{ out }} = await apiPost('/api/save-settings', {{ keys: {{ [pid]: val }} }});
   if (out.ok) {{
-    document.getElementById('key-' + pid).value = '';
-    const b = document.getElementById('badge-' + pid);
-    b.textContent = 'Configured'; b.className = 'badge ok';
+    applySavedKeyUI(pid, out);
     toast(pid.toUpperCase() + ' key saved securely.');
+    if (typeof refreshLiveStatus === 'function') refreshLiveStatus();
   }} else {{
     toast('Failed: ' + (out.error || 'unknown'), false);
   }}
@@ -460,12 +491,9 @@ async function saveAllKeys() {{
   if (!Object.keys(keys).length) {{ toast('No new keys entered.', false); return; }}
   const {{ out }} = await apiPost('/api/save-settings', {{ keys }});
   if (out.ok) {{
-    Object.keys(keys).forEach(pid => {{
-      document.getElementById('key-' + pid).value = '';
-      const b = document.getElementById('badge-' + pid);
-      b.textContent = 'Configured'; b.className = 'badge ok';
-    }});
+    Object.keys(keys).forEach(pid => applySavedKeyUI(pid, out));
     toast('Saved ' + Object.keys(keys).length + ' API key(s) securely.');
+    if (typeof refreshLiveStatus === 'function') refreshLiveStatus();
   }} else {{
     toast('Save failed: ' + (out.error || 'unknown'), false);
   }}

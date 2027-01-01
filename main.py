@@ -219,7 +219,8 @@ class JarvisApp:
         return reply
 
     def _dashboard_get_settings(self) -> Dict[str, object]:
-        """Return non-secret settings and boolean provider state for the unified Dashboard."""
+        """Return non-secret settings, boolean provider state, and masked key previews for the Dashboard."""
+        from core.secure_store import mask_secret
         return {
             "version": self.config.version,
             "providers": {
@@ -228,6 +229,13 @@ class JarvisApp:
                 "gemini": bool(self.config.gemini_api_key),
                 "openrouter": bool(self.config.openrouter_api_key),
                 "nvidia": bool(self.config.nvidia_api_key),
+            },
+            "masked_keys": {
+                "cerebras": mask_secret(self.config.cerebras_api_key),
+                "groq": mask_secret(self.config.groq_api_key),
+                "gemini": mask_secret(self.config.gemini_api_key),
+                "openrouter": mask_secret(self.config.openrouter_api_key),
+                "nvidia": mask_secret(self.config.nvidia_api_key),
             },
             "tts_voice": self.config.tts_voice,
             "voice_wake_word": self.config.voice_wake_word,
@@ -252,6 +260,7 @@ class JarvisApp:
         cred_store = SecureCredentialStore(self.config.base_dir)
         prov_by_id = {m["id"].lower(): (name, m) for name, m in PROVIDERS.items()}
         keys = payload.get("keys")
+        saved_keys: list[str] = []
         if isinstance(keys, dict):
             for provider, raw_val in keys.items():
                 pid = str(provider).strip().lower()
@@ -262,8 +271,12 @@ class JarvisApp:
                 if not key:
                     continue
                 _name, meta = entry
-                cred_store.set_secret(meta["env"], key, mirror_env=True)
-                setattr(self.config, meta["key_attr"], key)
+                try:
+                    cred_store.set_secret(meta["env"], key, mirror_env=True)
+                    setattr(self.config, meta["key_attr"], key)
+                    saved_keys.append(pid)
+                except OSError as exc:
+                    return {"ok": False, "error": f"Could not save {pid} key to {env_path}: {exc}"}
 
         prefs = payload.get("prefs")
         if isinstance(prefs, dict):

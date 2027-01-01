@@ -187,6 +187,52 @@ class TestVoiceAutomationAndParallelTools(unittest.TestCase):
         # Live HUD loop renders the unified Marvel JARVIS orb (_render_orb_pil)
         self.assertIn("frame = _render_orb_pil(", hud_src)
 
+    def test_dashboard_api_key_save_masked_display_and_restart_persistence(self) -> None:
+        import os
+        import urllib.request
+
+        old_groq = os.environ.get("GROQ_API_KEY")
+        os.environ["GROQ_API_KEY"] = ""
+        try:
+            app = JarvisApp(base_dir=self.root, headless=True)
+            app.dashboard.port = 0
+            try:
+                self.assertTrue(app.dashboard.start(open_browser=False))
+                req = urllib.request.Request(
+                    app.dashboard.url + "/api/save-settings",
+                    data=json.dumps({"keys": {"groq": "gsk_demo_live_key_9876"}}).encode("utf-8"),
+                    headers={"Content-Type": "application/json", "X-CSRF-Token": app.dashboard.csrf_token},
+                    method="POST",
+                )
+                out = json.loads(urllib.request.urlopen(req, timeout=5).read().decode("utf-8"))
+                self.assertTrue(out["ok"])
+                self.assertTrue(out["settings"]["providers"]["groq"])
+                masked = out["settings"]["masked_keys"]["groq"]
+                self.assertTrue(masked.endswith("9876"))
+                self.assertNotIn("gsk_demo_live_key_9876", masked)
+
+                html_body = urllib.request.urlopen(app.dashboard.url + "/", timeout=5).read().decode("utf-8")
+                self.assertIn(f"Saved ({masked})", html_body)
+                self.assertNotIn("gsk_demo_live_key_9876", html_body)
+            finally:
+                app.shutdown()
+
+            # Simulate restart even when parent shell has blank GROQ_API_KEY=""
+            os.environ["GROQ_API_KEY"] = ""
+            app2 = JarvisApp(base_dir=self.root, headless=True)
+            try:
+                self.assertEqual(app2.config.groq_api_key, "gsk_demo_live_key_9876")
+                settings2 = app2._dashboard_get_settings()
+                self.assertTrue(settings2["providers"]["groq"])
+                self.assertTrue(settings2["masked_keys"]["groq"].endswith("9876"))
+            finally:
+                app2.shutdown()
+        finally:
+            if old_groq is None:
+                os.environ.pop("GROQ_API_KEY", None)
+            else:
+                os.environ["GROQ_API_KEY"] = old_groq
+
 
 if __name__ == "__main__":
     unittest.main()

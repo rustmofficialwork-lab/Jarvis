@@ -72,7 +72,7 @@ def load_dotenv_file(env_path: Path | None = None, override: bool = False) -> Di
             if not key:
                 continue
             loaded[key] = value
-            if override or key not in os.environ:
+            if override or key not in os.environ or (value and not os.environ.get(key, "").strip()):
                 os.environ[key] = value
     except OSError:
         pass
