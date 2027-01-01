@@ -16,6 +16,7 @@ OutputBaseFilename=JARVIS-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+SetupIconFile=..\..\assets\jarvis.ico
 UninstallDisplayIcon={app}\JARVIS.exe
 ArchitecturesInstallIn64BitMode=x64
 ArchitecturesAllowed=x64
@@ -27,9 +28,9 @@ SetupLogging=yes
 Source: "..\..\dist\JARVIS-App\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\JARVIS"; Filename: "{app}\JARVIS.exe"; WorkingDir: "{app}"
-Name: "{autodesktop}\JARVIS"; Filename: "{app}\JARVIS.exe"; WorkingDir: "{app}"; Tasks: desktopicon
-Name: "{userstartup}\JARVIS"; Filename: "{app}\JARVIS.exe"; WorkingDir: "{app}"; Tasks: autostart
+Name: "{autoprograms}\JARVIS"; Filename: "{app}\JARVIS.exe"; WorkingDir: "{app}"; IconFilename: "{app}\assets\jarvis.ico"
+Name: "{autodesktop}\JARVIS"; Filename: "{app}\JARVIS.exe"; WorkingDir: "{app}"; IconFilename: "{app}\assets\jarvis.ico"; Tasks: desktopicon
+Name: "{userstartup}\JARVIS"; Filename: "{app}\JARVIS.exe"; WorkingDir: "{app}"; IconFilename: "{app}\assets\jarvis.ico"; Tasks: autostart
 
 [Tasks]
 Name: "autostart"; Description: "Start JARVIS Floating Orb automatically when Windows starts"; GroupDescription: "Additional shortcuts:"

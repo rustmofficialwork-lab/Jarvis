@@ -46,6 +46,7 @@ class StatusDashboard:
         memory_prune_fn: Optional[Callable[[], Dict[str, object]]] = None,
         quit_fn: Optional[Callable[[], None]] = None,
         voice_toggle_fn: Optional[Callable[[], Dict[str, object]]] = None,
+        chat_fn: Optional[Callable[[str], str]] = None,
     ):
         self.host = host
         self.port = port
@@ -57,6 +58,7 @@ class StatusDashboard:
         self.memory_prune_fn = memory_prune_fn
         self.quit_fn = quit_fn
         self.voice_toggle_fn = voice_toggle_fn
+        self.chat_fn = chat_fn
         self.csrf_token = secrets.token_urlsafe(24)
         self._server: Optional[ThreadingHTTPServer] = None
         self._thread: Optional[threading.Thread] = None
@@ -292,15 +294,14 @@ class StatusDashboard:
   <header>
     <div class="brand">
       <svg class="brand-avatar" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="JARVIS">
-        <rect x="6" y="16" width="52" height="32" rx="14" fill="#080c12" stroke="#38bdf8" stroke-width="2.5"/>
-        <rect x="10" y="20" width="44" height="24" rx="10" fill="#020408"/>
-        <rect x="17" y="27" width="10" height="9" rx="4.5" fill="#7dd3fc"/>
-        <rect x="37" y="27" width="10" height="9" rx="4.5" fill="#7dd3fc"/>
-        <path d="M27 39.5 Q32 43 37 39.5" stroke="#38bdf8" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="32" cy="32" r="24" stroke="#00d9ff" stroke-width="2.2" opacity="0.85"/>
+        <circle cx="32" cy="32" r="16" stroke="#67e8f9" stroke-width="1.6" stroke-dasharray="18 8"/>
+        <circle cx="32" cy="32" r="8" fill="#074b72" stroke="#00d9ff" stroke-width="2"/>
+        <circle cx="32" cy="32" r="3.5" fill="#ecfeff"/>
       </svg>
       <div>
         <h1>JARVIS Control Center <span class="live-dot {'on' if v_on else ''}" id="hdr-live-dot"></span></h1>
-        <div class="sub">Obsidian Edition · v{cfg_version} · Cloud API Mode</div>
+        <div class="sub">Windows Desktop Edition · v{cfg_version} · Cloud API Mode</div>
       </div>
     </div>
     <div class="btn-group"><button type="button" class="btn-ghost" onclick="location.reload()">Refresh Status</button><button type="button" class="btn-ghost" style="border-color:rgba(251,113,133,.4);color:#fecdd3;" onclick="quitJarvis()">Quit</button></div>
@@ -315,6 +316,25 @@ class StatusDashboard:
   {settings_disabled_note}
 
   <section id="panel-overview" class="panel active">
+    <div class="card" style="margin-bottom:16px; border-color:var(--border-strong);">
+      <div class="row-between" style="flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+        <h2 style="margin:0;">JARVIS Command & Chat</h2>
+        <div class="btn-group" style="flex-wrap:wrap;">
+          <button type="button" class="btn-ghost" onclick="sendQuickCmd('morning briefing')">Morning Briefing</button>
+          <button type="button" class="btn-ghost" onclick="sendQuickCmd('work mode')">Work Mode</button>
+          <button type="button" class="btn-ghost" onclick="sendQuickCmd('focus mode')">Focus Mode</button>
+          <button type="button" class="btn-ghost" onclick="sendQuickCmd('full report')">Full Report</button>
+          <button type="button" class="btn-ghost" onclick="sendQuickCmd('/todos')">Todos</button>
+        </div>
+      </div>
+      <div id="chat-log" style="max-height:220px; overflow-y:auto; background:#050b14; border:1px solid rgba(56,189,248,.18); border-radius:10px; padding:12px; margin-bottom:10px; font-size:.92rem; line-height:1.45;">
+        <div class="muted small">JARVIS online. Type a message in English, Hindi, or Hinglish — or use voice via the Floating Orb.</div>
+      </div>
+      <div class="key-row" style="margin-top:0;">
+        <input type="text" id="chat-input" placeholder="Ask JARVIS anything or run a command..." autocomplete="off" onkeydown="if(event.key==='Enter') sendChat()" />
+        <button type="button" class="btn-sm" id="btn-chat-send" onclick="sendChat()">Send</button>
+      </div>
+    </div>
     <div class="card" style="margin-bottom:16px; border-color:var(--border-strong);">
       <div class="row-between" style="flex-wrap:wrap; gap:10px;">
         <div style="display:flex; align-items:center; gap:10px;">
@@ -538,6 +558,41 @@ async function quitJarvis() {{
   toast('JARVIS is shutting down…');
 }}
 
+async function sendQuickCmd(cmd) {{
+  const inp = document.getElementById('chat-input');
+  if (inp) inp.value = cmd;
+  return sendChat();
+}}
+
+async function sendChat() {{
+  const inp = document.getElementById('chat-input');
+  const log = document.getElementById('chat-log');
+  const btn = document.getElementById('btn-chat-send');
+  const msg = inp ? inp.value.trim() : '';
+  if (!msg) return;
+  inp.value = '';
+  if (btn) btn.disabled = true;
+  if (log) {{
+    const u = document.createElement('div');
+    u.style.marginBottom = '6px';
+    u.innerHTML = '<strong style="color:#67e8f9;">You:</strong> ' + msg.replace(/</g,'&lt;');
+    log.appendChild(u);
+    log.scrollTop = log.scrollHeight;
+  }}
+  const {{ out }} = await apiPost('/api/chat', {{ message: msg }});
+  if (btn) btn.disabled = false;
+  if (log) {{
+    const a = document.createElement('div');
+    a.style.marginBottom = '10px';
+    a.style.color = out.ok ? '#e2f7ff' : '#fda4af';
+    const text = String(out.reply || out.error || 'No response').replace(/</g,'&lt;').replace(/\n/g,'<br>');
+    a.innerHTML = '<strong style="color:#38bdf8;">JARVIS:</strong> ' + text;
+    log.appendChild(a);
+    log.scrollTop = log.scrollHeight;
+  }}
+  if (typeof refreshLiveStatus === 'function') refreshLiveStatus();
+}}
+
 async function toggleMic() {{
   const btn = document.getElementById('btn-mic-toggle');
   if (btn) btn.disabled = true;
@@ -671,7 +726,7 @@ async function rollback(id) {{
 
             def do_POST(self) -> None:  # noqa: N802
                 route = urlsplit(self.path).path
-                if route not in {"/api/rollback", "/api/save-settings", "/api/test-provider", "/api/prune-memory", "/api/quit", "/api/voice-toggle"}:
+                if route not in {"/api/rollback", "/api/save-settings", "/api/test-provider", "/api/prune-memory", "/api/quit", "/api/voice-toggle", "/api/chat"}:
                     self.send_response(404)
                     self.end_headers()
                     return
@@ -737,6 +792,21 @@ async function rollback(id) {{
                         self._send_json(500, {"ok": False, "error": str(exc)})
                     return
 
+                if route == "/api/chat":
+                    if not dash.chat_fn:
+                        self._send_json(501, {"ok": False, "error": "Chat API not configured"})
+                        return
+                    message = str(parsed.get("message", "")).strip()
+                    if not message:
+                        self._send_json(400, {"ok": False, "error": "Empty message"})
+                        return
+                    try:
+                        reply = str(dash.chat_fn(message) or "")
+                        self._send_json(200, {"ok": True, "reply": reply})
+                    except Exception as exc:
+                        self._send_json(500, {"ok": False, "error": str(exc)})
+                    return
+
                 if route == "/api/quit":
                     if not dash.quit_fn:
                         self._send_json(501, {"ok": False, "error": "Quit API not configured"})
@@ -761,7 +831,8 @@ async function rollback(id) {{
             self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
             self._thread.start()
             if open_browser:
-                webbrowser.open(self.url)
+                from core.desktop_window import open_native_app_window
+                open_native_app_window(self.url)
             return True
         except OSError:
             return False

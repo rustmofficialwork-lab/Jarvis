@@ -233,6 +233,41 @@ class TestVoiceAutomationAndParallelTools(unittest.TestCase):
             else:
                 os.environ["GROQ_API_KEY"] = old_groq
 
+    def test_windows_desktop_app_chat_endpoint_tray_and_icons(self) -> None:
+        import urllib.request
+        from core.desktop_window import DesktopTrayIcon, open_native_app_window
+
+        repo = Path(__file__).resolve().parent.parent
+        self.assertTrue((repo / "assets" / "jarvis.ico").is_file())
+        self.assertTrue((repo / "assets" / "jarvis.png").is_file())
+
+        # Invalid URL rejected cleanly
+        self.assertFalse(open_native_app_window("javascript:alert(1)")["ok"])
+
+        # Tray icon is completely headless-safe when disabled
+        tray = DesktopTrayIcon(enabled=False)
+        self.assertFalse(tray.start())
+        tray.stop()
+
+        # Live /api/chat endpoint wired through Dashboard with CSRF protection
+        (self.root / "skills").mkdir(parents=True, exist_ok=True)
+        shutil.copy2(repo / "skills" / "system_skill.py", self.root / "skills" / "system_skill.py")
+        app = JarvisApp(base_dir=self.root, headless=True)
+        app.dashboard.port = 0
+        try:
+            self.assertTrue(app.dashboard.start(open_browser=False))
+            req = urllib.request.Request(
+                app.dashboard.url + "/api/chat",
+                data=json.dumps({"message": "time kya hua"}).encode("utf-8"),
+                headers={"Content-Type": "application/json", "X-CSRF-Token": app.dashboard.csrf_token},
+                method="POST",
+            )
+            out = json.loads(urllib.request.urlopen(req, timeout=5).read().decode("utf-8"))
+            self.assertTrue(out["ok"])
+            self.assertIn("Abhi time hai", out["reply"])
+        finally:
+            app.shutdown()
+
 
 if __name__ == "__main__":
     unittest.main()

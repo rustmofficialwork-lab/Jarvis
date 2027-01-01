@@ -31,6 +31,7 @@ from core.brain import Brain, BrainRuntime  # noqa: E402
 from core.builder import AutonomousBuilder  # noqa: E402
 from core.cache import PromptCache  # noqa: E402
 from core.dashboard import StatusDashboard  # noqa: E402
+from core.desktop_window import DesktopTrayIcon, open_native_app_window  # noqa: E402
 from core.device_bridge import DeviceBridgeServer  # noqa: E402
 from core.experience import ExperienceManager  # noqa: E402
 from core.hud import FloatingHUD  # noqa: E402
@@ -124,6 +125,14 @@ class JarvisApp:
             memory_prune_fn=self._dashboard_prune_memory,
             quit_fn=self.shutdown,
             voice_toggle_fn=self._dashboard_toggle_voice,
+            chat_fn=self._hud_submit_command,
+        )
+        self.tray = DesktopTrayIcon(
+            enabled=not self.headless,
+            icon_path=self.config.base_dir / "assets" / "jarvis.png",
+            on_open_app=self._open_settings,
+            on_toggle_voice=lambda: self.handle_command("/voice toggle"),
+            on_quit=self.shutdown,
         )
         self.device_bridge = DeviceBridgeServer(
             host=self.config.device_bridge_host,
@@ -205,8 +214,13 @@ class JarvisApp:
         }
 
     def _open_settings(self) -> None:
-        """Open the unified Dashboard & Control Center in the default browser."""
-        self.dashboard.start(open_browser=True)
+        """Open JARVIS in a proper standalone native desktop app window."""
+        if self.dashboard.start(open_browser=False):
+            open_native_app_window(
+                self.dashboard.url,
+                title="JARVIS AI Assistant",
+                data_dir=self.config.data_dir,
+            )
 
     def _hud_submit_command(self, text: str) -> str:
         """Execute a command submitted directly from the Floating Orb Quick Command Bar."""
@@ -478,6 +492,8 @@ class JarvisApp:
         hud_started = False
         if not self.headless:
             hud_started = self.hud.start()
+            self.tray.start()
+            self.dashboard.start(open_browser=False)
         if self.config.proactive_enabled and not self.headless:
             self.proactive.start()
         if self.config.device_bridge_enabled:
@@ -533,6 +549,8 @@ class JarvisApp:
         if hasattr(self, "voice_ctrl"):
             self.voice_ctrl.shutdown()
         self.proactive.stop()
+        if hasattr(self, "tray"):
+            self.tray.stop()
         self.hud.stop()
         self.dashboard.stop()
         self.device_bridge.stop()
