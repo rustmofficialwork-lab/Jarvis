@@ -71,12 +71,16 @@ def stop_setup_orb() -> None:
 
 
 def announce_ready() -> None:
-    """Use Windows' built-in speech engine; no prerecorded voice files are used."""
+    """Use Windows' built-in speech engine with strict male-only voice selection."""
     if os.name != "nt" or "--self-test" in sys.argv or "--headless" in sys.argv:
         return
     script = (
-        "$s=New-Object -ComObject SAPI.SpVoice; "
-        "$s.Speak('System ready. JARVIS is online.') | Out-Null"
+        "Add-Type -AssemblyName System.Speech; "
+        "$s=New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+        "$m=$s.GetInstalledVoices() | Where-Object { $_.Enabled -and $_.VoiceInfo.Gender -eq [System.Speech.Synthesis.VoiceGender]::Male -and $_.VoiceInfo.Name -notmatch 'Zira|Heera|Neerja|Swara|Aria|Jenny|Hazel|Susan' } | Select-Object -First 1; "
+        "if (-not $m) { exit 0 }; "
+        "$s.SelectVoice($m.VoiceInfo.Name); $s.Rate = 1; "
+        "$s.Speak('System ready. JARVIS is online.')"
     )
     try:
         subprocess.run(

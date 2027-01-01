@@ -1051,34 +1051,53 @@ class FloatingHUD:
                 speed = 0.05 if self.state == "IDLE" else (0.13 if self.state in {"LISTENING", "SPEAKING"} else 0.16)
                 phase["t"] += speed
                 t = phase["t"]
-                outer_c, _inner_c, accent_c = STATE_COLORS.get(self.state, STATE_COLORS["IDLE"])
+                pulse = (math.sin(t * 2.2) + 1.0) * 0.5
+                outer_c, inner_c, accent_c = STATE_COLORS.get(self.state, STATE_COLORS["IDLE"])
 
                 canvas.delete("all")
 
                 if _pil_ok:
                     try:
                         from PIL import ImageTk
-                        frame = _render_visor_frame(
+                        frame = _render_orb_pil(
                             render_sz,
-                            self.state,
                             t,
-                            _hex_to_rgb(bg_key) if bg_key.startswith("#") else (1, 2, 3),
+                            pulse,
+                            outer_c,
+                            inner_c,
+                            accent_c,
+                            bg_key if bg_key.startswith("#") else "#010203",
+                            self.state,
                         )
                         live_photo = ImageTk.PhotoImage(frame)
                         _img_holder["photo"] = live_photo
                         canvas.create_image(cx, cy, image=live_photo, anchor="center")
                     except Exception as exc:
-                        logging.getLogger("jarvis.hud").debug("Visor render failed: %s", exc)
-                        r = (cur_sz * 0.34) + math.sin(t * 1.6) * 2.0
+                        logging.getLogger("jarvis.hud").debug("Orb PIL render failed: %s", exc)
+                        r = (cur_sz * 0.34) + pulse * 2.0
                         canvas.create_oval(cx - r, cy - r, cx + r, cy + r, outline=outer_c, width=2.5)
                 else:
-                    vw, vh = int(cur_sz * 0.63), int(cur_sz * 0.40)
-                    bob_y = math.sin(t * 1.4) * 2.0
-                    vx0, vy0 = cx - vw // 2, cy - vh // 2 + bob_y
-                    vx1, vy1 = cx + vw // 2, cy + vh // 2 + bob_y
-                    canvas.create_rectangle(vx0, vy0, vx1, vy1, fill="#080c12", outline=outer_c, width=2.5)
-                    canvas.create_oval(cx - vw * 0.28, cy - vh * 0.18 + bob_y, cx - vw * 0.1, cy + vh * 0.08 + bob_y, fill=accent_c, outline="")
-                    canvas.create_oval(cx + vw * 0.1, cy - vh * 0.18 + bob_y, cx + vw * 0.28, cy + vh * 0.08 + bob_y, fill=accent_c, outline="")
+                    # Matching pure-Tk Marvel JARVIS holographic orb (consistent before & after Pillow install)
+                    scale = render_sz / 96.0
+                    halo_r = (30 + pulse * (2.6 if self.state in {"LISTENING", "SPEAKING"} else 1.4)) * scale
+                    canvas.create_oval(cx - halo_r - 5 * scale, cy - halo_r - 5 * scale, cx + halo_r + 5 * scale, cy + halo_r + 5 * scale, outline=outer_c, width=1.4)
+                    canvas.create_oval(cx - halo_r - 1.5 * scale, cy - halo_r - 1.5 * scale, cx + halo_r + 1.5 * scale, cy + halo_r + 1.5 * scale, outline=outer_c, width=2.0)
+                    angle = (t * (145 if self.state == "THINKING" else 68)) % 360
+                    canvas.create_arc(cx - 34 * scale, cy - 15 * scale, cx + 34 * scale, cy + 15 * scale, start=angle, extent=148, style="arc", outline=outer_c, width=2.0)
+                    canvas.create_arc(cx - 34 * scale, cy - 15 * scale, cx + 34 * scale, cy + 15 * scale, start=angle + 180, extent=112, style="arc", outline=accent_c, width=1.6)
+                    globe_r = (21 + pulse * 1.0) * scale
+                    canvas.create_oval(cx - globe_r, cy - globe_r, cx + globe_r, cy + globe_r, outline=outer_c, width=1.5)
+                    core_r = (9.5 + pulse * (1.8 if self.state == "SPEAKING" else 0.9)) * scale
+                    canvas.create_oval(cx - core_r, cy - core_r, cx + core_r, cy + core_r, fill=inner_c, outline=outer_c, width=1.8)
+                    cr = 4.2 * scale
+                    canvas.create_oval(cx - cr, cy - cr, cx + cr, cy + cr, fill="#ecfeff", outline="")
+                    for i in range(6):
+                        a = t * 1.45 + i * (math.tau / 6)
+                        orbit = (27 + 2.0 * math.sin(t + i)) * scale
+                        px = cx + math.cos(a) * orbit
+                        py = cy + math.sin(a) * orbit * 0.56
+                        dot = (2.1 if i % 2 == 0 else 1.4) * scale
+                        canvas.create_oval(px - dot, py - dot, px + dot, py + dot, fill=accent_c if i % 2 == 0 else outer_c, outline="")
 
                 root.after(55, animate)
 

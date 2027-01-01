@@ -171,6 +171,22 @@ class TestVoiceAutomationAndParallelTools(unittest.TestCase):
         finally:
             app.shutdown()
 
+    def test_consistent_jarvis_orb_and_male_only_windows_voice(self) -> None:
+        repo = Path(__file__).resolve().parent.parent
+        launcher_src = (repo / "bootstrap_launcher.py").read_text(encoding="utf-8")
+        # Must NEVER use unfiltered SAPI.SpVoice (which defaults to female Microsoft Zira on Windows)
+        self.assertNotIn("SAPI.SpVoice", launcher_src)
+        self.assertIn("VoiceGender]::Male", launcher_src)
+
+        voice_src = (repo / "core" / "voice.py").read_text(encoding="utf-8")
+        # Windows edge-tts MediaPlayer playback must use -STA and System.Uri
+        self.assertIn('"-STA"', voice_src)
+        self.assertIn("System.Uri", voice_src)
+
+        hud_src = (repo / "core" / "hud.py").read_text(encoding="utf-8")
+        # Live HUD loop renders the unified Marvel JARVIS orb (_render_orb_pil)
+        self.assertIn("frame = _render_orb_pil(", hud_src)
+
 
 if __name__ == "__main__":
     unittest.main()

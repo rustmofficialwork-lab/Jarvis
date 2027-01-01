@@ -116,12 +116,14 @@ def _find_audio_player_cmd(mp3_path: Path) -> Optional[List[str]]:
         ps_cmd = (
             "Add-Type -AssemblyName presentationCore; "
             "$p=New-Object System.Windows.Media.MediaPlayer; "
-            f"$p.Open('{safe_path}'); $p.Play(); "
-            "$w=0; while(-not $p.NaturalDuration.HasTimeSpan -and $w -lt 25){Start-Sleep -Milliseconds 100; $w++}; "
-            "$t=0; while($p.NaturalDuration.HasTimeSpan -and $p.Position -lt $p.NaturalDuration.TimeSpan -and $t -lt 600){Start-Sleep -Milliseconds 100; $t++}; "
+            f"$p.Open((New-Object System.Uri('{safe_path}'))); "
+            "$p.Volume = 1.0; $p.Play(); "
+            "$w=0; while(-not $p.NaturalDuration.HasTimeSpan -and $w -lt 40){Start-Sleep -Milliseconds 100; $w++}; "
+            "if(-not $p.NaturalDuration.HasTimeSpan){ $p.Close(); exit 1 }; "
+            "$t=0; while($p.Position -lt $p.NaturalDuration.TimeSpan -and $t -lt 600){Start-Sleep -Milliseconds 100; $t++}; "
             "$p.Close()"
         )
-        return ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps_cmd]
+        return ["powershell", "-STA", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", ps_cmd]
     if sys.platform == "darwin" and shutil.which("afplay"):
         return ["afplay", str(mp3_path)]
     for candidate in (
@@ -229,9 +231,11 @@ class VoiceEngine:
         with self._proc_lock:
             self._active_proc = proc
         deadline = time.monotonic() + timeout
+        interrupted = False
         try:
             while proc.poll() is None:
                 if self._stop_event.is_set() or time.monotonic() >= deadline:
+                    interrupted = True
                     try:
                         proc.terminate()
                         proc.wait(timeout=1.5)
@@ -242,7 +246,7 @@ class VoiceEngine:
                             pass
                     break
                 time.sleep(0.05)
-            return True
+            return True if interrupted else (proc.returncode == 0)
         finally:
             with self._proc_lock:
                 if self._active_proc is proc:
