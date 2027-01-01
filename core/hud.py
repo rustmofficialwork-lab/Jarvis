@@ -215,45 +215,45 @@ def _render_hud_banner_pil(
     wbd = ImageDraw.Draw(wing_bloom)
     wcd = ImageDraw.Draw(wing_crisp)
 
-    # Slim, ultra-compact HUD tag proportioned cleanly to the orb
+    # Ultra-short, slim HUD tag (1:1 length with orb diameter)
     sc = (orb_size / 96.0) * ss
-    pad_y = int(H * 0.34)
+    pad_y = int(H * 0.35)
     y0, y1 = pad_y, H - pad_y
-    ch = int(7.0 * sc)
-    gap_edge = orb_r * 1.07
+    ch = int(6.5 * sc)
+    gap_edge = orb_r * 1.06
 
     if expand_left:
-        x0 = int(4 * sc)
+        x0 = int(3.5 * sc)
         x1 = int(orb_cx - gap_edge)
         poly = [(x0 + ch, y0), (x1, y0), (x1, y1), (x0 + ch, y1), (x0, y1 - ch), (x0, y0 + ch)]
-        inner_poly = [(x0 + ch + 1.8 * sc, y0 + 2.0 * sc), (x1 - 1.8 * sc, y0 + 2.0 * sc), (x1 - 1.8 * sc, y1 - 2.0 * sc), (x0 + ch + 1.8 * sc, y1 - 2.0 * sc), (x0 + 2.0 * sc, y1 - ch - 1.4 * sc), (x0 + 2.0 * sc, y0 + ch + 1.4 * sc)]
+        inner_poly = [(x0 + ch + 1.6 * sc, y0 + 1.8 * sc), (x1 - 1.6 * sc, y0 + 1.8 * sc), (x1 - 1.6 * sc, y1 - 1.8 * sc), (x0 + ch + 1.6 * sc, y1 - 1.8 * sc), (x0 + 1.8 * sc, y1 - ch - 1.2 * sc), (x0 + 1.8 * sc, y0 + ch + 1.2 * sc)]
     else:
         x0 = int(orb_cx + gap_edge)
-        x1 = W - int(4 * sc)
+        x1 = W - int(3.5 * sc)
         poly = [(x0, y0), (x1 - ch, y0), (x1, y0 + ch), (x1, y1 - ch), (x1 - ch, y1), (x0, y1)]
-        inner_poly = [(x0 + 1.8 * sc, y0 + 2.0 * sc), (x1 - ch - 1.8 * sc, y0 + 2.0 * sc), (x1 - 2.0 * sc, y0 + ch + 1.4 * sc), (x1 - 2.0 * sc, y1 - ch - 1.4 * sc), (x1 - ch - 1.8 * sc, y1 - 2.0 * sc), (x0 + 1.8 * sc, y1 - 2.0 * sc)]
+        inner_poly = [(x0 + 1.6 * sc, y0 + 1.8 * sc), (x1 - ch - 1.6 * sc, y0 + 1.8 * sc), (x1 - 1.8 * sc, y0 + ch + 1.2 * sc), (x1 - 1.8 * sc, y1 - ch - 1.2 * sc), (x1 - ch - 1.6 * sc, y1 - 1.8 * sc), (x0 + 1.6 * sc, y1 - 1.8 * sc)]
 
     # Dark translucent obsidian glass fill + razor-sharp double tech border
     wcd.polygon(poly, fill=(4, 14, 30, 238))
-    wbd.line(poly + [poly[0]], fill=(*o_rgb, 185), width=max(2, int(2.2 * sc)))
-    wcd.line(poly + [poly[0]], fill=(*a_rgb, 255), width=max(1, int(1.15 * sc)))
-    wcd.line(inner_poly + [inner_poly[0]], fill=(*cobalt, 175), width=max(1, int(0.7 * sc)))
+    wbd.line(poly + [poly[0]], fill=(*o_rgb, 185), width=max(2, int(2.1 * sc)))
+    wcd.line(poly + [poly[0]], fill=(*a_rgb, 255), width=max(1, int(1.1 * sc)))
+    wcd.line(inner_poly + [inner_poly[0]], fill=(*cobalt, 175), width=max(1, int(0.65 * sc)))
 
     # Crisp glowing top rail & bottom diagonal tech-stripe ticks (////)
-    bar_x0 = x0 + int((11 if expand_left else 8) * sc)
-    bar_x1 = x1 - int((8 if expand_left else 11) * sc)
-    wbd.line([(bar_x0, y0 - 1.6 * sc), (bar_x0 + int(22 * sc), y0 - 1.6 * sc)], fill=(*o_rgb, 180), width=max(2, int(1.7 * sc)))
-    wcd.line([(bar_x0, y0 - 1.6 * sc), (bar_x0 + int(22 * sc), y0 - 1.6 * sc)], fill=(*white_cyan, 250), width=max(1, int(0.85 * sc)))
+    bar_x0 = x0 + int((9 if expand_left else 6.5) * sc)
+    bar_x1 = x1 - int((6.5 if expand_left else 9) * sc)
+    wbd.line([(bar_x0, y0 - 1.5 * sc), (bar_x0 + int(18 * sc), y0 - 1.5 * sc)], fill=(*o_rgb, 180), width=max(2, int(1.6 * sc)))
+    wcd.line([(bar_x0, y0 - 1.5 * sc), (bar_x0 + int(18 * sc), y0 - 1.5 * sc)], fill=(*white_cyan, 250), width=max(1, int(0.8 * sc)))
     for i in range(4):
-        sx = bar_x1 - int((20 - i * 4.8) * sc)
-        wcd.line([(sx, y1 + 1.5 * sc), (sx + 2.8 * sc, y1 - 1.8 * sc)], fill=(*o_rgb, 240), width=max(1, int(1.15 * sc)))
+        sx = bar_x1 - int((17 - i * 4.2) * sc)
+        wcd.line([(sx, y1 + 1.4 * sc), (sx + 2.4 * sc, y1 - 1.6 * sc)], fill=(*o_rgb, 240), width=max(1, int(1.1 * sc)))
 
     # Twin horizontal energy connector rails bridging orb ring -> wing edge
-    for dy in (-2.0 * sc, 2.0 * sc):
+    for dy in (-1.8 * sc, 1.8 * sc):
         bx_a = orb_cx + (-(orb_r * 0.78) if expand_left else (orb_r * 0.78))
         bx_b = x1 if expand_left else x0
-        wbd.line([(bx_a, orb_cy + dy), (bx_b, orb_cy + dy)], fill=(*o_rgb, 175), width=max(1, int(1.4 * sc)))
-        wcd.line([(bx_a, orb_cy + dy), (bx_b, orb_cy + dy)], fill=(*white_cyan, 235), width=max(1, int(0.7 * sc)))
+        wbd.line([(bx_a, orb_cy + dy), (bx_b, orb_cy + dy)], fill=(*o_rgb, 175), width=max(1, int(1.35 * sc)))
+        wcd.line([(bx_a, orb_cy + dy), (bx_b, orb_cy + dy)], fill=(*white_cyan, 235), width=max(1, int(0.65 * sc)))
 
     # Crisp glowing status text ("Listening...", "Thinking...", "Speaking...")
     label_map = {
@@ -263,34 +263,34 @@ def _render_hud_banner_pil(
         "ERROR": "Standby...",
     }
     label_txt = label_map.get(state, "Listening...")
-    font_px = max(10, int(10.8 * sc))
+    font_px = max(9, int(9.8 * sc))
     font = _get_oled_font(font_px)
-    tx = x0 + int((11 if expand_left else 8) * sc)
+    tx = x0 + int((9 if expand_left else 6.5) * sc)
     ty = orb_cy - font_px * 0.58
     wbd.text((tx, ty), label_txt, fill=(*o_rgb, 190), font=font)
     wcd.text((tx, ty), label_txt, fill=(*white_cyan, 255), font=font)
 
-    # Slim 9-bar symmetric neon waveform spectrum right beside the status text
-    wf_x0 = x1 - int((32 if expand_left else 34) * sc)
-    wf_x1 = x1 - int((7 if expand_left else 9.5) * sc)
-    n_bars = 9
+    # Micro 7-bar symmetric neon waveform spectrum right beside the status text
+    wf_x0 = x1 - int((22.5 if expand_left else 24) * sc)
+    wf_x1 = x1 - int((5.5 if expand_left else 7.5) * sc)
+    n_bars = 7
     step_x = (wf_x1 - wf_x0) / max(1, n_bars - 1)
     max_half_h = (y1 - y0) * 0.34
     for i in range(n_bars):
         norm_pos = (i - (n_bars - 1) / 2.0) / max(1.0, (n_bars - 1) / 2.0)
-        envelope = max(0.18, math.cos(norm_pos * math.pi * 0.48) ** 1.6)
+        envelope = max(0.20, math.cos(norm_pos * math.pi * 0.48) ** 1.55)
         if state == "THINKING":
-            wave = 0.22 + 0.78 * abs(math.sin(t * 4.5 - i * 0.68))
+            wave = 0.22 + 0.78 * abs(math.sin(t * 4.5 - i * 0.78))
         elif state == "SPEAKING":
-            wave = 0.18 + 0.82 * abs(math.sin(t * 7.8 + i * 0.92) * math.cos(t * 3.2 - i * 0.38))
+            wave = 0.18 + 0.82 * abs(math.sin(t * 7.8 + i * 1.05) * math.cos(t * 3.2 - i * 0.42))
         else:
-            wave = 0.20 + 0.80 * abs(math.sin(t * 5.4 + i * 0.78))
-        bh = max(1.8 * sc, int(max_half_h * envelope * wave))
+            wave = 0.20 + 0.80 * abs(math.sin(t * 5.4 + i * 0.88))
+        bh = max(1.6 * sc, int(max_half_h * envelope * wave))
         bx = wf_x0 + i * step_x
-        wbd.line([(bx, orb_cy - bh), (bx, orb_cy + bh)], fill=(*o_rgb, 195), width=max(1, int(1.9 * sc)))
-        wcd.line([(bx, orb_cy - bh), (bx, orb_cy + bh)], fill=(*white_cyan, 250), width=max(1, int(0.95 * sc)))
+        wbd.line([(bx, orb_cy - bh), (bx, orb_cy + bh)], fill=(*o_rgb, 195), width=max(1, int(1.8 * sc)))
+        wcd.line([(bx, orb_cy - bh), (bx, orb_cy + bh)], fill=(*white_cyan, 250), width=max(1, int(0.9 * sc)))
 
-    base.alpha_composite(wing_bloom.filter(ImageFilter.GaussianBlur(radius=1.4 * sc)))
+    base.alpha_composite(wing_bloom.filter(ImageFilter.GaussianBlur(radius=1.3 * sc)))
     base.alpha_composite(wing_crisp)
 
     # Draw live Iron Man HUD orb cleanly beside the wing
@@ -1221,7 +1221,7 @@ class FloatingHUD:
             phase = {"t": 0.0}
 
             layout_state = {"expanded": False, "expand_left": False, "anchor_x": init_x, "anchor_y": init_y}
-            banner_w = 118
+            banner_w = 98
 
             def animate():
                 if not self._running:
