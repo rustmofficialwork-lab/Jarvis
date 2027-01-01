@@ -14,7 +14,7 @@ from typing import Callable, Dict, Optional
 STATE_COLORS: Dict[str, tuple[str, str, str]] = {
     # (outer glow, inner core, accent highlight)
     "IDLE": ("#00d9ff", "#074b72", "#67e8f9"),
-    "LISTENING": ("#00ffb8", "#065f46", "#99f6e4"),
+    "LISTENING": ("#00e5ff", "#064e78", "#7dd3fc"),
     "THINKING": ("#00e5ff", "#083344", "#a5f3fc"),
     "SPEAKING": ("#38bdf8", "#0c4a6e", "#bae6fd"),
     "ERROR": ("#38bdf8", "#0c4a6e", "#7dd3fc"),
@@ -28,71 +28,262 @@ def _hex_to_rgb(hex_color: str) -> tuple[int, int, int]:
     return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16))
 
 
-def _render_orb_pil(size: int, t: float, pulse: float, outer_c: str, inner_c: str, accent_c: str, bg_key: str, state: str):
-    """Render a crisp 4x-supersampled anti-aliased holographic cyan orb via Pillow."""
+def _draw_iron_hud_reticle(
+    base_rgba,
+    cx: float,
+    cy: float,
+    radius: float,
+    t: float,
+    pulse: float,
+    outer_c: str,
+    inner_c: str,
+    accent_c: str,
+    state: str,
+) -> None:
+    """Draw a pure-code Iron Man / JARVIS holographic HUD reticle onto an RGBA PIL image."""
     from PIL import Image, ImageDraw, ImageFilter
 
-    scale = 4 * (size / 96.0)
-    S = int(round(96 * scale))
-    cx = S / 2.0
-    cy = S / 2.0
+    W, H = base_rgba.size
+    glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    sharp = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow)
+    sd = ImageDraw.Draw(sharp)
+
     o_rgb = _hex_to_rgb(outer_c)
-    i_rgb = _hex_to_rgb(inner_c)
     a_rgb = _hex_to_rgb(accent_c)
-    bg_rgb = _hex_to_rgb(bg_key)
+    blue_rgb = (37, 99, 235)  # Electric Stark HUD blue
+    hot_rgb = (210, 250, 255)
+    sc = radius / 48.0
 
+    # Spin speed reacts to state
+    spin_mult = 2.4 if state == "THINKING" else (1.55 if state in {"LISTENING", "SPEAKING"} else 0.7)
+    ang = (t * 48.0 * spin_mult) % 360.0
+    rev = (-ang * 0.72) % 360.0
+
+    # 1. Soft radial core + ring ambient glow
+    for r_m, col, alpha in (
+        (0.76, blue_rgb, 65),
+        (0.56, o_rgb, 85),
+        (0.32, a_rgb, 115),
+    ):
+        rr = radius * r_m
+        gd.ellipse([cx - rr, cy - rr, cx + rr, cy + rr], outline=(*col, alpha), width=max(2, int(4.5 * sc)))
+    core_halo = radius * (0.20 + pulse * 0.04)
+    gd.ellipse([cx - core_halo, cy - core_halo, cx + core_halo, cy + core_halo], fill=(*o_rgb, 110))
+
+    # 2. Outer asymmetrical holographic HUD sector wedges (Stark reticle look)
+    for start_a, span_a, r_in, r_out, col in (
+        (ang + 200, 42, 0.72, 0.96, o_rgb),
+        (ang + 298, 34, 0.68, 0.94, blue_rgb),
+        (rev + 14, 38, 0.70, 0.92, blue_rgb),
+        (rev + 122, 32, 0.72, 0.88, o_rgb),
+    ):
+        ri, ro = radius * r_in, radius * r_out
+        sd.arc([cx - ro, cy - ro, cx + ro, cy + ro], start=start_a, end=start_a + span_a, fill=(*col, 210), width=max(1, int(1.6 * sc)))
+        gd.arc([cx - ro, cy - ro, cx + ro, cy + ro], start=start_a, end=start_a + span_a, fill=(*col, 150), width=max(2, int(3.0 * sc)))
+        for edge_a in (start_a, start_a + span_a):
+            rad = math.radians(edge_a)
+            x0, y0 = cx + math.cos(rad) * ri, cy + math.sin(rad) * ri
+            x1, y1 = cx + math.cos(rad) * ro, cy + math.sin(rad) * ro
+            sd.line([x0, y0, x1, y1], fill=(*col, 185), width=max(1, int(1.2 * sc)))
+
+    # 3. Dotted radar fan arcs (top-right & bottom)
+    for fan_start, fan_span, r_dot in ((rev + 255, 44, 0.91), (ang + 62, 52, 0.90)):
+        rr = radius * r_dot
+        steps = 16
+        for i in range(steps + 1):
+            a_rad = math.radians(fan_start + (fan_span * i / steps))
+            px = cx + math.cos(a_rad) * rr
+            py = cy + math.sin(a_rad) * rr
+            d = max(1.0, 1.15 * sc)
+            sd.ellipse([px - d, py - d, px + d, py + d], fill=(*a_rgb, 215))
+
+    # 4. Extending telemetry pointer rays with glowing terminal nodes
+    for ray_a, r_from, r_to, node_r in (
+        (ang + 238, 0.36, 0.95, 2.3),
+        (ang + 132, 0.56, 0.96, 1.8),
+        (rev + 318, 0.44, 0.90, 2.0),
+    ):
+        rad = math.radians(ray_a)
+        x0, y0 = cx + math.cos(rad) * (radius * r_from), cy + math.sin(rad) * (radius * r_from)
+        x1, y1 = cx + math.cos(rad) * (radius * r_to), cy + math.sin(rad) * (radius * r_to)
+        sd.line([x0, y0, x1, y1], fill=(*a_rgb, 225), width=max(1, int(1.4 * sc)))
+        gd.line([x0, y0, x1, y1], fill=(*o_rgb, 150), width=max(2, int(2.8 * sc)))
+        nr = node_r * sc
+        sd.ellipse([x1 - nr, y1 - nr, x1 + nr, y1 + nr], fill=(*hot_rgb, 255), outline=(*o_rgb, 255), width=max(1, int(1.0 * sc)))
+
+    # 5. Precision 48-tick compass ring
+    r_tick_in = radius * 0.62
+    r_tick_out = radius * 0.69
+    for i in range(48):
+        a_rad = math.radians(i * (360.0 / 48.0) + ang * 0.25)
+        is_major = (i % 4 == 0)
+        ro = r_tick_out + (2.5 * sc if is_major else 0.0)
+        x0, y0 = cx + math.cos(a_rad) * r_tick_in, cy + math.sin(a_rad) * r_tick_in
+        x1, y1 = cx + math.cos(a_rad) * ro, cy + math.sin(a_rad) * ro
+        sd.line([x0, y0, x1, y1], fill=(*a_rgb, 210 if is_major else 125), width=max(1, int((1.5 if is_major else 0.9) * sc)))
+
+    # 6. Main glowing concentric rings + thick bright rotating arc segments
+    for r_f, col, w, alpha in (
+        (0.73, blue_rgb, 1.4, 180),
+        (0.61, o_rgb, 2.0, 240),
+        (0.46, blue_rgb, 1.3, 195),
+        (0.32, o_rgb, 1.6, 235),
+        (0.18, a_rgb, 1.3, 220),
+    ):
+        rr = radius * r_f
+        sd.ellipse([cx - rr, cy - rr, cx + rr, cy + rr], outline=(*col, alpha), width=max(1, int(w * sc)))
+
+    # Thick bright glowing energy arcs (signature Stark HUD look)
+    r_mid = radius * 0.61
+    gd.arc([cx - r_mid, cy - r_mid, cx + r_mid, cy + r_mid], start=ang + 150, end=ang + 235, fill=(*o_rgb, 240), width=max(2, int(5.0 * sc)))
+    sd.arc([cx - r_mid, cy - r_mid, cx + r_mid, cy + r_mid], start=ang + 155, end=ang + 230, fill=(*hot_rgb, 255), width=max(2, int(2.6 * sc)))
+
+    r_in_arc = radius * 0.36
+    gd.arc([cx - r_in_arc, cy - r_in_arc, cx + r_in_arc, cy + r_in_arc], start=rev - 25, end=rev + 105, fill=(*o_rgb, 255), width=max(2, int(6.0 * sc)))
+    sd.arc([cx - r_in_arc, cy - r_in_arc, cx + r_in_arc, cy + r_in_arc], start=rev - 20, end=rev + 100, fill=(*a_rgb, 255), width=max(2, int(3.4 * sc)))
+
+    # 7. Bright central targeting core
+    cr_out = radius * (0.10 + pulse * 0.025)
+    sd.ellipse([cx - cr_out, cy - cr_out, cx + cr_out, cy + cr_out], fill=(*_hex_to_rgb(inner_c), 255), outline=(*o_rgb, 255), width=max(1, int(1.6 * sc)))
+    cr_in = radius * 0.045
+    sd.ellipse([cx - cr_in, cy - cr_in, cx + cr_in, cy + cr_in], fill=(*hot_rgb, 255))
+
+    # Composite multi-pass bloom + sharp reticle
+    wide_glow = glow.filter(ImageFilter.GaussianBlur(radius=max(1.5, 4.8 * sc)))
+    tight_glow = glow.filter(ImageFilter.GaussianBlur(radius=max(1.0, 1.8 * sc)))
+    base_rgba.alpha_composite(wide_glow)
+    base_rgba.alpha_composite(tight_glow)
+    base_rgba.alpha_composite(sharp)
+
+
+def _render_orb_pil(size: int, t: float, pulse: float, outer_c: str, inner_c: str, accent_c: str, bg_key: str, state: str):
+    """Render a crisp 3x-supersampled Iron Man / JARVIS holographic HUD reticle orb via Pillow."""
+    from PIL import Image
+
+    ss = 3
+    S = max(64, int(round(size * ss)))
+    bg_rgb = _hex_to_rgb(bg_key) if bg_key.startswith("#") else (1, 2, 3)
     base = Image.new("RGBA", (S, S), (*bg_rgb, 255))
-    glow = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    gdraw = ImageDraw.Draw(glow)
-
-    # Soft outer ambient glow
-    halo_r = (30 + pulse * (2.6 if state in {"LISTENING", "SPEAKING"} else 1.4)) * scale
-    for mult, alpha in ((1.18, 45), (1.02, 75), (0.82, 110)):
-        rr = halo_r * mult
-        gdraw.ellipse([cx - rr, cy - rr, cx + rr, cy + rr], fill=(*o_rgb, alpha))
-    glow = glow.filter(ImageFilter.GaussianBlur(radius=6 * scale))
-    base = Image.alpha_composite(base, glow)
-    draw = ImageDraw.Draw(base)
-
-    # Crisp outer rings + expanding ripple wave during active LISTENING
-    for pad, width, alpha in ((6.0, 1.4, 150), (2.0, 2.0, 230)):
-        rr = halo_r + pad * scale
-        draw.ellipse([cx - rr, cy - rr, cx + rr, cy + rr], outline=(*o_rgb, alpha), width=max(1, int(width * scale)))
-    if state == "LISTENING":
-        wave = (t * 0.7) % 1.0
-        wr = (24 + wave * 20) * scale
-        wa = int(200 * (1.0 - wave))
-        draw.ellipse([cx - wr, cy - wr, cx + wr, cy + wr], outline=(*a_rgb, wa), width=max(1, int(1.8 * scale)))
-
-    # Smooth counter-rotating orbital arcs
-    angle = (t * (145 if state == "THINKING" else 68)) % 360
-    draw.arc([cx - 34 * scale, cy - 15 * scale, cx + 34 * scale, cy + 15 * scale], start=angle, end=angle + 148, fill=(*o_rgb, 240), width=int(2.2 * scale))
-    draw.arc([cx - 34 * scale, cy - 15 * scale, cx + 34 * scale, cy + 15 * scale], start=angle + 180, end=angle + 292, fill=(*a_rgb, 235), width=int(1.8 * scale))
-    draw.arc([cx - 25 * scale, cy - 29 * scale, cx + 25 * scale, cy + 29 * scale], start=(-angle * 0.75) % 360, end=((-angle * 0.75) % 360) + 112, fill=(*i_rgb, 220), width=int(1.8 * scale))
-
-    # Inner globe ring
-    globe_r = (21 + pulse * 1.0) * scale
-    draw.ellipse([cx - globe_r, cy - globe_r, cx + globe_r, cy + globe_r], outline=(*o_rgb, 210), width=int(1.6 * scale))
-
-    # Glowing central core
-    core_r = (9.5 + pulse * (1.8 if state == "SPEAKING" else 0.9)) * scale
-    draw.ellipse([cx - core_r - 3 * scale, cy - core_r - 3 * scale, cx + core_r + 3 * scale, cy + core_r + 3 * scale], outline=(*o_rgb, 180), width=int(1.4 * scale))
-    draw.ellipse([cx - core_r, cy - core_r, cx + core_r, cy + core_r], fill=(*i_rgb, 255), outline=(*o_rgb, 255), width=int(1.8 * scale))
-    cr = 4.2 * scale
-    draw.ellipse([cx - cr, cy - cr, cx + cr, cy + cr], fill=(236, 254, 255, 255))
-
-    # Crisp orbiting particles
-    for i in range(6):
-        a = t * 1.45 + i * (math.tau / 6)
-        orbit = (27 + 2.0 * math.sin(t + i)) * scale
-        px = cx + math.cos(a) * orbit
-        py = cy + math.sin(a) * orbit * 0.56
-        dot = (2.1 if i % 2 == 0 else 1.4) * scale
-        col = (*a_rgb, 255) if i % 2 == 0 else (*o_rgb, 240)
-        draw.ellipse([px - dot, py - dot, px + dot, py + dot], fill=col)
-
-    # Downsample with LANCZOS for silky-smooth anti-aliasing
+    _draw_iron_hud_reticle(base, S / 2.0, S / 2.0, S * 0.46, t, pulse, outer_c, inner_c, accent_c, state)
     return base.convert("RGB").resize((size, size), Image.Resampling.LANCZOS)
+
+
+def _render_hud_banner_pil(
+    orb_size: int,
+    banner_w: int,
+    t: float,
+    pulse: float,
+    outer_c: str,
+    inner_c: str,
+    accent_c: str,
+    bg_key: str,
+    state: str,
+    expand_left: bool = False,
+):
+    """Render expanded active JARVIS HUD: Iron Man orb + glowing chamfered status & waveform wing."""
+    from PIL import Image, ImageDraw, ImageFilter
+
+    ss = 2
+    total_w = orb_size + banner_w
+    W, H = int(total_w * ss), int(orb_size * ss)
+    bg_rgb = _hex_to_rgb(bg_key) if bg_key.startswith("#") else (1, 2, 3)
+    base = Image.new("RGBA", (W, H), (*bg_rgb, 255))
+
+    o_rgb = _hex_to_rgb(outer_c)
+    a_rgb = _hex_to_rgb(accent_c)
+    blue_rgb = (29, 78, 216)
+    hot_rgb = (224, 249, 255)
+
+    orb_r = (orb_size * ss) * 0.45
+    orb_cx = (W - (orb_size * ss) / 2.0) if expand_left else ((orb_size * ss) / 2.0)
+    orb_cy = H / 2.0
+
+    # 1. Draw glowing chamfered sci-fi HUD wing behind/connected to the orb
+    wing_glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    wing_sharp = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    wgd = ImageDraw.Draw(wing_glow)
+    wsd = ImageDraw.Draw(wing_sharp)
+
+    pad_y = int(H * 0.25)
+    y0, y1 = pad_y, H - pad_y
+    ch = int(16 * ss)  # chamfer size
+
+    if expand_left:
+        x0 = int(10 * ss)
+        x1 = int(orb_cx - orb_r * 0.68)
+        poly = [(x0 + ch, y0), (x1, y0), (x1, y1), (x0 + ch, y1), (x0, y1 - ch), (x0, y0 + ch)]
+        inner_poly = [(x0 + ch + 4, y0 + 5), (x1 - 2, y0 + 5), (x1 - 2, y1 - 5), (x0 + ch + 4, y1 - 5), (x0 + 5, y1 - ch - 3), (x0 + 5, y0 + ch + 3)]
+    else:
+        x0 = int(orb_cx + orb_r * 0.68)
+        x1 = W - int(10 * ss)
+        poly = [(x0, y0), (x1 - ch, y0), (x1, y0 + ch), (x1, y1 - ch), (x1 - ch, y1), (x0, y1)]
+        inner_poly = [(x0 + 2, y0 + 5), (x1 - ch - 4, y0 + 5), (x1 - 5, y0 + ch + 3), (x1 - 5, y1 - ch - 3), (x1 - ch - 4, y1 - 5), (x0 + 2, y1 - 5)]
+
+    # Translucent dark tech glass fill + neon glowing border
+    wsd.polygon(poly, fill=(5, 16, 34, 232))
+    wgd.line(poly + [poly[0]], fill=(*o_rgb, 220), width=max(2, int(4.5 * ss)))
+    wsd.line(poly + [poly[0]], fill=(*a_rgb, 255), width=max(1, int(2.0 * ss)))
+    wsd.line(inner_poly + [inner_poly[0]], fill=(*blue_rgb, 175), width=max(1, int(1.1 * ss)))
+
+    # Tech accent bars & diagonal slash ticks on top/bottom edges
+    bar_x0 = x0 + int(18 * ss)
+    bar_x1 = x1 - int(22 * ss)
+    wgd.line([(bar_x0, y0 - 3 * ss), (bar_x0 + int(42 * ss), y0 - 3 * ss)], fill=(*o_rgb, 200), width=max(2, int(2.6 * ss)))
+    wsd.line([(bar_x0, y0 - 3 * ss), (bar_x0 + int(42 * ss), y0 - 3 * ss)], fill=(*hot_rgb, 240), width=max(1, int(1.2 * ss)))
+    for i in range(5):
+        sx = bar_x1 - int((46 - i * 8) * ss)
+        wsd.line([(sx, y1 + 2 * ss), (sx + 5 * ss, y1 - 4 * ss)], fill=(*o_rgb, 235), width=max(2, int(2.0 * ss)))
+
+    # Horizontal energy connector beams from orb into wing
+    for dy in (-4 * ss, 0, 4 * ss):
+        bx_a = orb_cx + (-(orb_r * 0.45) if expand_left else (orb_r * 0.45))
+        bx_b = x1 if expand_left else x0
+        wgd.line([(bx_a, orb_cy + dy), (bx_b, orb_cy + dy)], fill=(*o_rgb, 190), width=max(1, int(2.2 * ss)))
+        wsd.line([(bx_a, orb_cy + dy), (bx_b, orb_cy + dy)], fill=(*hot_rgb, 230), width=max(1, int(1.0 * ss)))
+
+    # Status label text ("Listening...", "Thinking...", "Speaking...")
+    label_map = {
+        "LISTENING": "Listening...",
+        "THINKING": "Thinking...",
+        "SPEAKING": "Speaking...",
+        "ERROR": "Standby...",
+    }
+    label_txt = label_map.get(state, "Listening...")
+    font_px = max(14, int(16 * ss))
+    font = _get_oled_font(font_px)
+    tx = x0 + int(18 * ss)
+    ty = orb_cy - font_px * 0.62
+    wgd.text((tx, ty), label_txt, fill=(*o_rgb, 220), font=font)
+    wsd.text((tx, ty), label_txt, fill=(*hot_rgb, 255), font=font)
+
+    # Live animated neon cyan symmetric waveform bars on right side of wing
+    wf_x0 = x1 - int(96 * ss)
+    wf_x1 = x1 - int(18 * ss)
+    n_bars = 15
+    step_x = (wf_x1 - wf_x0) / max(1, n_bars - 1)
+    max_half_h = (y1 - y0) * 0.37
+    for i in range(n_bars):
+        norm_pos = (i - (n_bars - 1) / 2.0) / max(1.0, (n_bars - 1) / 2.0)
+        envelope = max(0.16, math.cos(norm_pos * math.pi * 0.48) ** 1.6)
+        if state == "THINKING":
+            wave = 0.25 + 0.75 * abs(math.sin(t * 4.2 - i * 0.55))
+        elif state == "SPEAKING":
+            wave = 0.20 + 0.80 * abs(math.sin(t * 7.5 + i * 0.85) * math.cos(t * 3.1 - i * 0.35))
+        else:
+            wave = 0.22 + 0.78 * abs(math.sin(t * 5.2 + i * 0.7))
+        bh = max(3 * ss, int(max_half_h * envelope * wave))
+        bx = wf_x0 + i * step_x
+        wgd.line([(bx, orb_cy - bh), (bx, orb_cy + bh)], fill=(*o_rgb, 210), width=max(2, int(3.8 * ss)))
+        wsd.line([(bx, orb_cy - bh), (bx, orb_cy + bh)], fill=(*a_rgb, 255), width=max(1, int(2.0 * ss)))
+
+    base.alpha_composite(wing_glow.filter(ImageFilter.GaussianBlur(radius=3.8 * ss)))
+    base.alpha_composite(wing_sharp)
+
+    # 2. Draw live Iron Man HUD orb on top of the wing junction
+    _draw_iron_hud_reticle(base, orb_cx, orb_cy, orb_r, t, pulse, outer_c, inner_c, accent_c, state)
+
+    return base.convert("RGB").resize((total_w, orb_size), Image.Resampling.LANCZOS)
 
 
 _OLED_FONT_CACHE: Dict[int, object] = {}
@@ -1016,6 +1207,9 @@ class FloatingHUD:
             self._ready.set()
             phase = {"t": 0.0}
 
+            layout_state = {"expanded": False, "expand_left": False, "anchor_x": init_x, "anchor_y": init_y}
+            banner_w = 248
+
             def animate():
                 if not self._running:
                     _close_command_bar()
@@ -1045,7 +1239,28 @@ class FloatingHUD:
 
                 cur_sz = 64 if self._compact else size
                 render_sz = 56 if self._compact else bot_sz
-                cx = cur_sz / 2.0
+                want_expanded = (not self._compact) and _pil_ok and (self.state in {"LISTENING", "THINKING", "SPEAKING"})
+
+                if want_expanded != layout_state["expanded"]:
+                    cur_x, cur_y = root.winfo_x(), root.winfo_y()
+                    if want_expanded:
+                        layout_state["anchor_x"] = cur_x
+                        layout_state["anchor_y"] = cur_y
+                        exp_left = (cur_x + cur_sz // 2) > (sw // 2)
+                        layout_state["expand_left"] = exp_left
+                        new_w = cur_sz + banner_w
+                        new_x = max(8, cur_x - banner_w) if exp_left else min(sw - new_w - 8, cur_x)
+                        canvas.config(width=new_w, height=cur_sz)
+                        root.geometry(f"{new_w}x{cur_sz}+{new_x}+{cur_y}")
+                    else:
+                        ax = cur_x + banner_w if layout_state["expand_left"] else cur_x
+                        ax, ay = self.clamp_and_snap_position(ax, cur_y, cur_sz, sw, sh, snap_margin=0)
+                        canvas.config(width=cur_sz, height=cur_sz)
+                        root.geometry(f"{cur_sz}x{cur_sz}+{ax}+{ay}")
+                    layout_state["expanded"] = want_expanded
+
+                win_w = (cur_sz + banner_w) if layout_state["expanded"] else cur_sz
+                cx = win_w / 2.0
                 cy = cur_sz / 2.0
 
                 speed = 0.05 if self.state == "IDLE" else (0.13 if self.state in {"LISTENING", "SPEAKING"} else 0.16)
@@ -1059,16 +1274,30 @@ class FloatingHUD:
                 if _pil_ok:
                     try:
                         from PIL import ImageTk
-                        frame = _render_orb_pil(
-                            render_sz,
-                            t,
-                            pulse,
-                            outer_c,
-                            inner_c,
-                            accent_c,
-                            bg_key if bg_key.startswith("#") else "#010203",
-                            self.state,
-                        )
+                        if layout_state["expanded"]:
+                            frame = _render_hud_banner_pil(
+                                cur_sz,
+                                banner_w,
+                                t,
+                                pulse,
+                                outer_c,
+                                inner_c,
+                                accent_c,
+                                bg_key if bg_key.startswith("#") else "#010203",
+                                self.state,
+                                expand_left=bool(layout_state["expand_left"]),
+                            )
+                        else:
+                            frame = _render_orb_pil(
+                                render_sz,
+                                t,
+                                pulse,
+                                outer_c,
+                                inner_c,
+                                accent_c,
+                                bg_key if bg_key.startswith("#") else "#010203",
+                                self.state,
+                            )
                         live_photo = ImageTk.PhotoImage(frame)
                         _img_holder["photo"] = live_photo
                         canvas.create_image(cx, cy, image=live_photo, anchor="center")
