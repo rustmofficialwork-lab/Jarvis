@@ -90,9 +90,9 @@ def _draw_iron_hud_reticle(
             )
 
     # 3. Dedicated Open-Gap Dotted Radar Arcs (positioned strictly in the gaps between the 3 sectors)
-    for gap_start, gap_span in ((ang + 252, 58), (ang + 130, 58)):
+    for gap_start, gap_span in ((ang + 253, 56), (ang + 129, 53)):
         rr = radius * 0.88
-        steps = 18
+        steps = 16
         for i in range(steps + 1):
             a_rad = math.radians(gap_start + (gap_span * i / steps))
             px = cx + math.cos(a_rad) * rr
@@ -100,27 +100,27 @@ def _draw_iron_hud_reticle(
             d = max(0.7, 0.85 * sc)
             cd.ellipse([px - d, py - d, px + d, py + d], fill=(*a_rgb, 210))
 
-    # 4. Dedicated Open-Gap Precision Telemetry Pointers (zero collision with sectors)
+    # 4. Dedicated Open-Gap Precision Telemetry Pointers (start cleanly outside 0.735 ring — zero ring/tick crossing)
     for ray_offset, r_from, r_to, node_r in (
-        (16, 0.66, 0.94, 1.7),
-        (194, 0.66, 0.93, 1.5),
+        (16, 0.765, 0.94, 1.65),
+        (194, 0.765, 0.93, 1.45),
     ):
         rad = math.radians(ang + ray_offset)
         x0, y0 = cx + math.cos(rad) * (radius * r_from), cy + math.sin(rad) * (radius * r_from)
         x1, y1 = cx + math.cos(rad) * (radius * r_to), cy + math.sin(rad) * (radius * r_to)
-        bd.line([x0, y0, x1, y1], fill=(*o_rgb, 145), width=max(1, int(1.8 * sc)))
+        bd.line([x0, y0, x1, y1], fill=(*o_rgb, 145), width=max(1, int(1.7 * sc)))
         cd.line([x0, y0, x1, y1], fill=(*white_cyan, 235), width=max(1, int(0.85 * sc)))
         nr = node_r * sc
-        bd.ellipse([x1 - nr * 1.5, y1 - nr * 1.5, x1 + nr * 1.5, y1 + nr * 1.5], fill=(*o_rgb, 160))
+        bd.ellipse([x1 - nr * 1.45, y1 - nr * 1.45, x1 + nr * 1.45, y1 + nr * 1.45], fill=(*o_rgb, 155))
         cd.ellipse([x1 - nr, y1 - nr, x1 + nr, y1 + nr], fill=(*white_cyan, 255))
 
-    # 5. Razor-Sharp 60-Tick Precision Compass Ring (r = 0.63..0.70)
-    r_tick_in = radius * 0.63
-    r_tick_out = radius * 0.685
+    # 5. Razor-Sharp 60-Tick Precision Compass Ring (r = 0.635..0.708 — clean gaps to both 0.605 and 0.735 rings)
+    r_tick_in = radius * 0.635
+    r_tick_out = radius * 0.678
     for i in range(60):
         a_rad = math.radians(i * 6.0 + rev * 0.4)
         is_major = (i % 5 == 0)
-        ro = r_tick_out + (2.4 * sc if is_major else 0.0)
+        ro = r_tick_out + (1.45 * sc if is_major else 0.0)
         x0, y0 = cx + math.cos(a_rad) * r_tick_in, cy + math.sin(a_rad) * r_tick_in
         x1, y1 = cx + math.cos(a_rad) * ro, cy + math.sin(a_rad) * ro
         cd.line([x0, y0, x1, y1], fill=(*a_rgb, 215 if is_major else 110), width=max(1, int((1.05 if is_major else 0.65) * sc)))
@@ -145,12 +145,12 @@ def _draw_iron_hud_reticle(
     bd.arc([cx - r_in_arc, cy - r_in_arc, cx + r_in_arc, cy + r_in_arc], start=rev - 25, end=rev + 100, fill=(*o_rgb, 220), width=max(2, int(4.0 * sc)))
     cd.arc([cx - r_in_arc, cy - r_in_arc, cx + r_in_arc, cy + r_in_arc], start=rev - 20, end=rev + 95, fill=(*a_rgb, 255), width=max(1, int(2.2 * sc)))
 
-    # Inner segmented crosshair ticks (r = 0.22..0.34)
+    # Inner segmented crosshair ticks (r = 0.242..0.322 — clean gaps to both 0.215 and 0.350 rings)
     for k in range(4):
         rad = math.radians(rev + k * 90 + 45)
         cd.line(
-            [cx + math.cos(rad) * (radius * 0.22), cy + math.sin(rad) * (radius * 0.22),
-             cx + math.cos(rad) * (radius * 0.34), cy + math.sin(rad) * (radius * 0.34)],
+            [cx + math.cos(rad) * (radius * 0.242), cy + math.sin(rad) * (radius * 0.242),
+             cx + math.cos(rad) * (radius * 0.322), cy + math.sin(rad) * (radius * 0.322)],
             fill=(*o_rgb, 180),
             width=max(1, int(0.8 * sc)),
         )
@@ -215,21 +215,21 @@ def _render_hud_banner_pil(
     wbd = ImageDraw.Draw(wing_bloom)
     wcd = ImageDraw.Draw(wing_crisp)
 
-    # Ultra-short, slim HUD tag (1:1 length with orb diameter)
+    # Ultra-short, slim HUD tag with strict zero-overlap clearance across all 360° rotation angles
     sc = (orb_size / 96.0) * ss
     pad_y = int(H * 0.35)
     y0, y1 = pad_y, H - pad_y
     ch = int(6.5 * sc)
-    gap_edge = orb_r * 1.06
+    gap_edge = orb_r * 1.12
 
     if expand_left:
-        x0 = int(3.5 * sc)
+        x0 = int(3.0 * sc)
         x1 = int(orb_cx - gap_edge)
         poly = [(x0 + ch, y0), (x1, y0), (x1, y1), (x0 + ch, y1), (x0, y1 - ch), (x0, y0 + ch)]
         inner_poly = [(x0 + ch + 1.6 * sc, y0 + 1.8 * sc), (x1 - 1.6 * sc, y0 + 1.8 * sc), (x1 - 1.6 * sc, y1 - 1.8 * sc), (x0 + ch + 1.6 * sc, y1 - 1.8 * sc), (x0 + 1.8 * sc, y1 - ch - 1.2 * sc), (x0 + 1.8 * sc, y0 + ch + 1.2 * sc)]
     else:
         x0 = int(orb_cx + gap_edge)
-        x1 = W - int(3.5 * sc)
+        x1 = W - int(3.0 * sc)
         poly = [(x0, y0), (x1 - ch, y0), (x1, y0 + ch), (x1, y1 - ch), (x1 - ch, y1), (x0, y1)]
         inner_poly = [(x0 + 1.6 * sc, y0 + 1.8 * sc), (x1 - ch - 1.6 * sc, y0 + 1.8 * sc), (x1 - 1.8 * sc, y0 + ch + 1.2 * sc), (x1 - 1.8 * sc, y1 - ch - 1.2 * sc), (x1 - ch - 1.6 * sc, y1 - 1.8 * sc), (x0 + 1.6 * sc, y1 - 1.8 * sc)]
 
@@ -248,9 +248,9 @@ def _render_hud_banner_pil(
         sx = bar_x1 - int((17 - i * 4.2) * sc)
         wcd.line([(sx, y1 + 1.4 * sc), (sx + 2.4 * sc, y1 - 1.6 * sc)], fill=(*o_rgb, 240), width=max(1, int(1.1 * sc)))
 
-    # Twin horizontal energy connector rails bridging orb ring -> wing edge
+    # Twin horizontal energy connector rails bridging ONLY the clean gap (0.985*R -> wing edge)
     for dy in (-1.8 * sc, 1.8 * sc):
-        bx_a = orb_cx + (-(orb_r * 0.78) if expand_left else (orb_r * 0.78))
+        bx_a = orb_cx + (-(orb_r * 0.985) if expand_left else (orb_r * 0.985))
         bx_b = x1 if expand_left else x0
         wbd.line([(bx_a, orb_cy + dy), (bx_b, orb_cy + dy)], fill=(*o_rgb, 175), width=max(1, int(1.35 * sc)))
         wcd.line([(bx_a, orb_cy + dy), (bx_b, orb_cy + dy)], fill=(*white_cyan, 235), width=max(1, int(0.65 * sc)))
@@ -263,18 +263,19 @@ def _render_hud_banner_pil(
         "ERROR": "Standby...",
     }
     label_txt = label_map.get(state, "Listening...")
-    font_px = max(9, int(9.8 * sc))
+    font_px = max(9, int(9.4 * sc))
     font = _get_oled_font(font_px)
-    tx = x0 + int((9 if expand_left else 6.5) * sc)
+    tx = x0 + int((8.5 if expand_left else 6.0) * sc)
     ty = orb_cy - font_px * 0.58
     wbd.text((tx, ty), label_txt, fill=(*o_rgb, 190), font=font)
     wcd.text((tx, ty), label_txt, fill=(*white_cyan, 255), font=font)
 
-    # Micro 7-bar symmetric neon waveform spectrum right beside the status text
-    wf_x0 = x1 - int((22.5 if expand_left else 24) * sc)
-    wf_x1 = x1 - int((5.5 if expand_left else 7.5) * sc)
+    # Micro 7-bar symmetric neon waveform spectrum with guaranteed >= 7px clearance from text
+    txt_right = wcd.textbbox((tx, ty), label_txt, font=font)[2]
+    wf_x1 = x1 - int((5.0 if expand_left else 7.0) * sc)
+    wf_x0 = max(txt_right + int(7.0 * sc), wf_x1 - int(16.0 * sc))
     n_bars = 7
-    step_x = (wf_x1 - wf_x0) / max(1, n_bars - 1)
+    step_x = max(1.0, (wf_x1 - wf_x0) / max(1, n_bars - 1))
     max_half_h = (y1 - y0) * 0.34
     for i in range(n_bars):
         norm_pos = (i - (n_bars - 1) / 2.0) / max(1.0, (n_bars - 1) / 2.0)
@@ -287,8 +288,8 @@ def _render_hud_banner_pil(
             wave = 0.20 + 0.80 * abs(math.sin(t * 5.4 + i * 0.88))
         bh = max(1.6 * sc, int(max_half_h * envelope * wave))
         bx = wf_x0 + i * step_x
-        wbd.line([(bx, orb_cy - bh), (bx, orb_cy + bh)], fill=(*o_rgb, 195), width=max(1, int(1.8 * sc)))
-        wcd.line([(bx, orb_cy - bh), (bx, orb_cy + bh)], fill=(*white_cyan, 250), width=max(1, int(0.9 * sc)))
+        wbd.line([(bx, orb_cy - bh), (bx, orb_cy + bh)], fill=(*o_rgb, 195), width=max(1, int(1.7 * sc)))
+        wcd.line([(bx, orb_cy - bh), (bx, orb_cy + bh)], fill=(*white_cyan, 250), width=max(1, int(0.85 * sc)))
 
     base.alpha_composite(wing_bloom.filter(ImageFilter.GaussianBlur(radius=1.3 * sc)))
     base.alpha_composite(wing_crisp)
@@ -1221,7 +1222,7 @@ class FloatingHUD:
             phase = {"t": 0.0}
 
             layout_state = {"expanded": False, "expand_left": False, "anchor_x": init_x, "anchor_y": init_y}
-            banner_w = 98
+            banner_w = 104
 
             def animate():
                 if not self._running:
