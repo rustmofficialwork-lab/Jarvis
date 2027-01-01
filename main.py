@@ -136,6 +136,8 @@ class JarvisApp:
             on_open_settings=self._open_settings,
             on_quit=self.shutdown,
             on_toggle_listen=lambda: self.handle_command("/voice toggle"),
+            on_submit_command=self._hud_submit_command,
+            state_path=self.config.data_dir / "hud_state.json",
         )
         self.voice_ctrl = RealtimeVoiceController(
             command_handler=self.handle_command,
@@ -194,6 +196,16 @@ class JarvisApp:
     def _open_settings(self) -> None:
         """Open the unified Dashboard & Control Center in the default browser."""
         self.dashboard.start(open_browser=True)
+
+    def _hud_submit_command(self, text: str) -> str:
+        """Execute a command submitted directly from the Floating Orb Quick Command Bar."""
+        reply = self.handle_command(text)
+        if not text.strip().startswith("/"):
+            try:
+                self.voice.speak(reply, blocking=False)
+            except Exception:
+                pass
+        return reply
 
     def _dashboard_get_settings(self) -> Dict[str, object]:
         """Return non-secret settings and boolean provider state for the unified Dashboard."""

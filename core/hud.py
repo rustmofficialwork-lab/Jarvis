@@ -1,11 +1,13 @@
 """Movable cross-platform holographic floating orb for JARVIS v5."""
 from __future__ import annotations
 
+import json
 import logging
 import math
 import queue
 import sys
 import threading
+from pathlib import Path
 from typing import Callable, Dict, Optional
 
 
@@ -557,7 +559,7 @@ def _render_visor_frame(
     return img.resize((size, size), Image.Resampling.LANCZOS)
 
 class FloatingHUD:
-    """Voice-first always-on-top holographic orb with minimal futuristic controls."""
+    """Voice-first always-on-top holographic orb with Quick Command Bar & position persistence."""
 
     def __init__(
         self,
@@ -566,20 +568,87 @@ class FloatingHUD:
         on_open_dashboard: Optional[Callable[[], None]] = None,
         on_open_settings: Optional[Callable[[], None]] = None,
         on_quit: Optional[Callable[[], None]] = None,
+        on_submit_command: Optional[Callable[[str], str]] = None,
+        state_path: Optional[Path] = None,
     ):
         self.enabled = enabled
         self.on_toggle_listen = on_toggle_listen
         self.on_open_dashboard = on_open_dashboard
         self.on_open_settings = on_open_settings
         self.on_quit = on_quit
+        self.on_submit_command = on_submit_command
+        self.state_path = Path(state_path) if state_path else None
         self.state = "IDLE"
         self.voice_status: Dict[str, str] = {"state": "disabled", "detail": ""}
         self.available = False
         self._queue: "queue.Queue[str]" = queue.Queue()
+        self._toast_queue: "queue.Queue[str]" = queue.Queue()
         self._thread: Optional[threading.Thread] = None
         self._ready = threading.Event()
         self._running = False
         self._root = None
+        self._compact = False
+        self._saved_pos = self._load_position()
+
+    def _load_position(self) -> Optional[tuple[int, int]]:
+        """Load last saved orb (x, y) coordinates from disk if available."""
+        if not self.state_path or not self.state_path.exists():
+            return None
+        try:
+            raw = json.loads(self.state_path.read_text(encoding="utf-8"))
+            if isinstance(raw, dict) and isinstance(raw.get("x"), int) and isinstance(raw.get("y"), int):
+                return (int(raw["x"]), int(raw["y"]))
+        except (OSError, json.JSONDecodeError, ValueError, TypeError):
+            pass
+        return None
+
+    def _save_position(self, x: int, y: int) -> None:
+        """Persist orb (x, y) screen coordinates atomically."""
+        self._saved_pos = (int(x), int(y))
+        if not self.state_path:
+            return
+        try:
+            self.state_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.state_path.with_suffix(".tmp")
+            tmp.write_text(
+                json.dumps({"x": int(x), "y": int(y), "compact": bool(self._compact)}, indent=2),
+                encoding="utf-8",
+            )
+            tmp.replace(self.state_path)
+        except OSError:
+            pass
+
+    @staticmethod
+    def clamp_and_snap_position(
+        x: int,
+        y: int,
+        size: int,
+        screen_w: int,
+        screen_h: int,
+        snap_margin: int = 24,
+    ) -> tuple[int, int]:
+        """Clamp orb coordinates inside the display and gently snap near screen edges."""
+        max_x = max(0, screen_w - size)
+        max_y = max(0, screen_h - size)
+        cx = max(0, min(int(x), max_x))
+        cy = max(0, min(int(y), max_y))
+        if cx <= snap_margin:
+            cx = 12
+        elif max_x - cx <= snap_margin:
+            cx = max(0, max_x - 12)
+        if cy <= snap_margin:
+            cy = 12
+        elif max_y - cy <= snap_margin:
+            cy = max(0, max_y - 12)
+        return (cx, cy)
+
+    def show_toast(self, text: str) -> None:
+        """Queue a short floating response/status toast beside the orb (headless-safe)."""
+        clean = (text or "").strip()
+        if not clean:
+            return
+        if self.enabled and self._running:
+            self._toast_queue.put(clean[:600])
 
     def update_voice_status(self, state: str, detail: str = "") -> None:
         """Map detailed microphone states onto the orb animation states."""
@@ -665,7 +734,6 @@ class FloatingHUD:
                     root.wm_attributes("-transparentcolor", bg_key)
                 except Exception as exc:
                     logging.getLogger("jarvis.hud").debug("Transparent color unsupported: %s", exc)
-                    # Linux compositors without -transparentcolor: use subtle translucency
                     try:
                         root.attributes("-alpha", 0.92)
                     except Exception:
@@ -674,7 +742,13 @@ class FloatingHUD:
             root.configure(bg=bg_key)
             sw = root.winfo_screenwidth()
             sh = root.winfo_screenheight()
-            root.geometry(f"{size}x{size}+{sw - size - 28}+{sh - size - 72}")
+            if self._saved_pos is not None:
+                init_x, init_y = self.clamp_and_snap_position(
+                    self._saved_pos[0], self._saved_pos[1], size, sw, sh, snap_margin=0
+                )
+            else:
+                init_x, init_y = sw - size - 28, sh - size - 72
+            root.geometry(f"{size}x{size}+{init_x}+{init_y}")
 
             canvas = tk.Canvas(
                 root, width=size, height=size, bg=bg_key,
@@ -683,7 +757,8 @@ class FloatingHUD:
             canvas.pack()
 
             drag = {"x": 0, "y": 0, "origin_x": 0, "origin_y": 0, "moved": False}
-            hover = {"active": False}
+            panel_state: Dict[str, object] = {"win": None, "reply_var": None, "entry": None}
+            toast_state: Dict[str, object] = {"win": None, "job": None}
 
             bot_photo = None
             bot_sz = 112
@@ -705,6 +780,190 @@ class FloatingHUD:
                         logging.getLogger("jarvis.hud").exception("HUD callback failed")
                 threading.Thread(target=_bg, name="jarvis-hud-action", daemon=True).start()
 
+            def _position_beside_orb(win_w: int, win_h: int) -> tuple[int, int]:
+                ox, oy = root.winfo_x(), root.winfo_y()
+                cur_sz = 64 if self._compact else size
+                if ox > sw // 2:
+                    px = max(12, ox - win_w - 10)
+                else:
+                    px = min(sw - win_w - 12, ox + cur_sz + 10)
+                py = max(12, min(sh - win_h - 48, oy))
+                return (px, py)
+
+            def _close_command_bar() -> None:
+                win = panel_state.get("win")
+                if win is not None:
+                    try:
+                        win.destroy()
+                    except Exception:
+                        pass
+                panel_state["win"] = None
+                panel_state["reply_var"] = None
+                panel_state["entry"] = None
+
+            def _show_floating_toast(message: str) -> None:
+                old = toast_state.get("win")
+                if old is not None:
+                    try:
+                        old.destroy()
+                    except Exception:
+                        pass
+                if toast_state.get("job") is not None:
+                    try:
+                        root.after_cancel(toast_state["job"])
+                    except Exception:
+                        pass
+                tw = tk.Toplevel(root)
+                tw.overrideredirect(True)
+                tw.attributes("-topmost", True)
+                tw.configure(bg="#0a1220")
+                w, h = 320, 84
+                tx, ty = _position_beside_orb(w, h)
+                tw.geometry(f"{w}x{h}+{tx}+{ty}")
+                frame = tk.Frame(tw, bg="#0a1220", highlightbackground="#00d9ff", highlightthickness=1)
+                frame.pack(fill="both", expand=True)
+                lbl = tk.Label(
+                    frame,
+                    text=message[:260],
+                    bg="#0a1220",
+                    fg="#e2f7ff",
+                    font=("Segoe UI", 9),
+                    wraplength=298,
+                    justify="left",
+                    padx=10,
+                    pady=8,
+                )
+                lbl.pack(fill="both", expand=True)
+                toast_state["win"] = tw
+
+                def _dismiss() -> None:
+                    if toast_state.get("win") is tw:
+                        try:
+                            tw.destroy()
+                        except Exception:
+                            pass
+                        toast_state["win"] = None
+                        toast_state["job"] = None
+
+                lbl.bind("<Button-1>", lambda _e: _dismiss())
+                toast_state["job"] = root.after(5500, _dismiss)
+
+            def _toggle_command_bar() -> None:
+                if panel_state.get("win") is not None:
+                    _close_command_bar()
+                    return
+                pw = tk.Toplevel(root)
+                pw.overrideredirect(True)
+                pw.attributes("-topmost", True)
+                pw.configure(bg="#070d18")
+                w, h = 370, 210
+                px, py = _position_beside_orb(w, h)
+                pw.geometry(f"{w}x{h}+{px}+{py}")
+
+                outer = tk.Frame(pw, bg="#070d18", highlightbackground="#00d9ff", highlightthickness=1)
+                outer.pack(fill="both", expand=True)
+
+                hdr = tk.Frame(outer, bg="#0b1526")
+                hdr.pack(fill="x")
+                tk.Label(
+                    hdr, text="JARVIS Quick Command", bg="#0b1526", fg="#67e8f9",
+                    font=("Segoe UI", 9, "bold"), padx=10, pady=5,
+                ).pack(side="left")
+                tk.Button(
+                    hdr, text="✕", command=_close_command_bar, bg="#0b1526", fg="#94a3b8",
+                    bd=0, activebackground="#1e293b", activeforeground="#ffffff", padx=8,
+                ).pack(side="right")
+
+                input_row = tk.Frame(outer, bg="#070d18", padx=8, pady=6)
+                input_row.pack(fill="x")
+                entry = tk.Entry(
+                    input_row, bg="#0f1b2e", fg="#f0f9ff", insertbackground="#00e5ff",
+                    relief="flat", font=("Segoe UI", 10),
+                )
+                entry.pack(side="left", fill="x", expand=True, ipady=5, padx=(0, 6))
+
+                reply_var = tk.StringVar(value="Type any command in English / Hindi / Hinglish...")
+
+                def _submit(_event=None) -> None:
+                    cmd = entry.get().strip()
+                    if not cmd:
+                        return
+                    entry.delete(0, "end")
+                    reply_var.set("Thinking...")
+                    if not self.on_submit_command:
+                        reply_var.set("Command handler is not attached.")
+                        return
+
+                    def _worker() -> None:
+                        try:
+                            out = str(self.on_submit_command(cmd) or "Done.")
+                        except Exception as exc:
+                            out = f"Error: {exc}"
+                        try:
+                            root.after(0, lambda: reply_var.set(out[:480]))
+                        except Exception:
+                            pass
+
+                    threading.Thread(target=_worker, name="jarvis-hud-cmd", daemon=True).start()
+
+                tk.Button(
+                    input_row, text="Send", command=_submit, bg="#0284c7", fg="#ffffff",
+                    relief="flat", font=("Segoe UI", 9, "bold"), padx=10, pady=3,
+                ).pack(side="right")
+
+                # Quick-action pill bar
+                pills = tk.Frame(outer, bg="#070d18", padx=8, pady=2)
+                pills.pack(fill="x")
+                for label, action in (
+                    ("Mic", lambda: _run_callback(self.on_toggle_listen)),
+                    ("Dashboard", lambda: _run_callback(self.on_open_dashboard)),
+                    ("Skills", lambda: (entry.delete(0, "end"), entry.insert(0, "/skills"), _submit())),
+                    ("Memory", lambda: (entry.delete(0, "end"), entry.insert(0, "/memory"), _submit())),
+                    ("Todos", lambda: (entry.delete(0, "end"), entry.insert(0, "/todos"), _submit())),
+                ):
+                    tk.Button(
+                        pills, text=label, command=action, bg="#102038", fg="#7dd3fc",
+                        relief="flat", font=("Segoe UI", 8), padx=7, pady=2,
+                        activebackground="#1d3557", activeforeground="#ffffff",
+                    ).pack(side="left", padx=(0, 4))
+
+                reply_lbl = tk.Label(
+                    outer, textvariable=reply_var, bg="#070d18", fg="#cbd5e1",
+                    font=("Segoe UI", 9), wraplength=346, justify="left", anchor="nw",
+                    padx=10, pady=6,
+                )
+                reply_lbl.pack(fill="both", expand=True)
+
+                entry.bind("<Return>", _submit)
+                pw.bind("<Escape>", lambda _e: _close_command_bar())
+                entry.focus_force()
+                panel_state["win"] = pw
+                panel_state["reply_var"] = reply_var
+                panel_state["entry"] = entry
+
+            def _toggle_compact() -> None:
+                self._compact = not self._compact
+                new_sz = 64 if self._compact else size
+                canvas.config(width=new_sz, height=new_sz)
+                nx, ny = self.clamp_and_snap_position(root.winfo_x(), root.winfo_y(), new_sz, sw, sh)
+                root.geometry(f"{new_sz}x{new_sz}+{nx}+{ny}")
+                self._save_position(nx, ny)
+
+            # Right-click context menu
+            menu = tk.Menu(root, tearoff=0, bg="#0b1526", fg="#e2f7ff", activebackground="#0284c7", activeforeground="#ffffff")
+            menu.add_command(label="Quick Ask (Command Bar)", command=_toggle_command_bar)
+            menu.add_command(label="Toggle Voice Listening", command=lambda: _run_callback(self.on_toggle_listen))
+            menu.add_command(label="Open Dashboard & Settings", command=lambda: _run_callback(self.on_open_dashboard or self.on_open_settings))
+            menu.add_command(label="Compact / Full Orb", command=_toggle_compact)
+            menu.add_separator()
+            menu.add_command(label="Quit JARVIS", command=lambda: _run_callback(self.on_quit))
+
+            def on_right_click(event):
+                try:
+                    menu.tk_popup(event.x_root, event.y_root)
+                finally:
+                    menu.grab_release()
+
             def on_press(event):
                 drag["x"], drag["y"] = event.x, event.y
                 drag["origin_x"], drag["origin_y"] = root.winfo_x(), root.winfo_y()
@@ -721,8 +980,11 @@ class FloatingHUD:
             def on_release(_event):
                 if drag["moved"]:
                     drag["moved"] = False
+                    cur_sz = 64 if self._compact else size
+                    nx, ny = self.clamp_and_snap_position(root.winfo_x(), root.winfo_y(), cur_sz, sw, sh)
+                    root.geometry(f"+{nx}+{ny}")
+                    self._save_position(nx, ny)
                     return
-                # Brief 220ms debounce so double-click opens Dashboard without toggling mic
                 if _click_job["id"] is not None:
                     try:
                         root.after_cancel(_click_job["id"])
@@ -741,22 +1003,22 @@ class FloatingHUD:
                     except Exception:
                         pass
                     _click_job["id"] = None
-                _run_callback(self.on_open_dashboard or self.on_open_settings)
+                _toggle_command_bar()
 
             canvas.bind("<ButtonPress-1>", on_press)
             canvas.bind("<B1-Motion>", on_motion)
             canvas.bind("<ButtonRelease-1>", on_release)
             canvas.bind("<Double-Button-1>", on_double_click)
+            canvas.bind("<Button-3>", on_right_click)
+            canvas.bind("<Button-2>", lambda _e: _toggle_command_bar())
 
             self.available = True
             self._ready.set()
             phase = {"t": 0.0}
-            cx = size / 2.0
-            cy = size / 2.0
-            base_ring_r = (bot_sz / 2.0) + 2.5 if bot_photo else 42.0
 
             def animate():
                 if not self._running:
+                    _close_command_bar()
                     root.destroy()
                     return
                 while True:
@@ -765,14 +1027,26 @@ class FloatingHUD:
                     except queue.Empty:
                         break
                     if item == "__QUIT__":
+                        _close_command_bar()
                         root.destroy()
                         return
                     self.state = item
 
-                # Pause heavy canvas redraws while dragging for butter-smooth movement
+                while True:
+                    try:
+                        toast_msg = self._toast_queue.get_nowait()
+                    except queue.Empty:
+                        break
+                    _show_floating_toast(toast_msg)
+
                 if drag["moved"]:
                     root.after(24, animate)
                     return
+
+                cur_sz = 64 if self._compact else size
+                render_sz = 56 if self._compact else bot_sz
+                cx = cur_sz / 2.0
+                cy = cur_sz / 2.0
 
                 speed = 0.05 if self.state == "IDLE" else (0.13 if self.state in {"LISTENING", "SPEAKING"} else 0.16)
                 phase["t"] += speed
@@ -781,12 +1055,11 @@ class FloatingHUD:
 
                 canvas.delete("all")
 
-                # Pure-code Expressive Mini Bot Face (OLED Visor) — zero PNG bloat
                 if _pil_ok:
                     try:
                         from PIL import ImageTk
                         frame = _render_visor_frame(
-                            bot_sz,
+                            render_sz,
                             self.state,
                             t,
                             _hex_to_rgb(bg_key) if bg_key.startswith("#") else (1, 2, 3),
@@ -796,17 +1069,16 @@ class FloatingHUD:
                         canvas.create_image(cx, cy, image=live_photo, anchor="center")
                     except Exception as exc:
                         logging.getLogger("jarvis.hud").debug("Visor render failed: %s", exc)
-                        r = 40 + math.sin(t * 1.6) * 2.0
+                        r = (cur_sz * 0.34) + math.sin(t * 1.6) * 2.0
                         canvas.create_oval(cx - r, cy - r, cx + r, cy + r, outline=outer_c, width=2.5)
                 else:
-                    # Pure Tkinter fallback if Pillow is unavailable
-                    vw, vh = 78, 50
+                    vw, vh = int(cur_sz * 0.63), int(cur_sz * 0.40)
                     bob_y = math.sin(t * 1.4) * 2.0
                     vx0, vy0 = cx - vw // 2, cy - vh // 2 + bob_y
                     vx1, vy1 = cx + vw // 2, cy + vh // 2 + bob_y
                     canvas.create_rectangle(vx0, vy0, vx1, vy1, fill="#080c12", outline=outer_c, width=2.5)
-                    canvas.create_oval(cx - 22, cy - 9 + bob_y, cx - 8, cy + 3 + bob_y, fill=accent_c, outline="")
-                    canvas.create_oval(cx + 8, cy - 9 + bob_y, cx + 22, cy + 3 + bob_y, fill=accent_c, outline="")
+                    canvas.create_oval(cx - vw * 0.28, cy - vh * 0.18 + bob_y, cx - vw * 0.1, cy + vh * 0.08 + bob_y, fill=accent_c, outline="")
+                    canvas.create_oval(cx + vw * 0.1, cy - vh * 0.18 + bob_y, cx + vw * 0.28, cy + vh * 0.08 + bob_y, fill=accent_c, outline="")
 
                 root.after(55, animate)
 

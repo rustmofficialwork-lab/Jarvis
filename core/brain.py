@@ -5,7 +5,7 @@ import json
 import re
 import time
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, List
+from typing import Any, Callable, Dict, List, Optional
 
 from config import JarvisConfig
 from core.memory import MemoryEngine, is_sensitive_memory
@@ -494,6 +494,40 @@ class Brain:
                 indent=2,
             )
 
+        if low in {"/todos", "/todo", "/todo list"}:
+            res = runtime.skills.execute("productivity_skill", "list_todos", {}, context=runtime.skill_context())
+            return str(res.get("output") or res.get("error") or "No pending to-do tasks.")
+
+        todo_add = re.match(r"^/todo\s+add\s+(.+)$", text, flags=re.IGNORECASE)
+        if todo_add:
+            res = runtime.skills.execute(
+                "productivity_skill",
+                "add_todo",
+                {"task": todo_add.group(1).strip()},
+                context=runtime.skill_context(),
+            )
+            return str(res.get("output") or res.get("error"))
+
+        todo_done = re.fullmatch(r"/todo\s+done\s+(\d+)", text, flags=re.IGNORECASE)
+        if todo_done:
+            res = runtime.skills.execute(
+                "productivity_skill",
+                "complete_todo",
+                {"todo_id": int(todo_done.group(1))},
+                context=runtime.skill_context(),
+            )
+            return str(res.get("output") or res.get("error"))
+
+        calc_match = re.match(r"^/calc\s+(.+)$", text, flags=re.IGNORECASE)
+        if calc_match:
+            res = runtime.skills.execute(
+                "productivity_skill",
+                "calculate",
+                {"expression": calc_match.group(1).strip()},
+                context=runtime.skill_context(),
+            )
+            return str(res.get("output") or res.get("error"))
+
         verdict = classify_command(text)
         if not verdict.allowed:
             audit_log(self.config.logs_dir, "command_blocked", {
@@ -585,21 +619,21 @@ class Brain:
                     rag_context=rag_context,
                     episode_context=episode_context,
                 )
+                tool_catalog = self._build_tool_catalog_prompt(runtime.skills)
+                if tool_catalog:
+                    system_prompt = f"{system_prompt}\n{tool_catalog}"
                 llm_user_prompt = (
                     f"Recent conversation:\n{conversation_context}\n\nUser: {text}"
                     if conversation_context
                     else text
                 )
-                llm_response = runtime.llm.generate(
-                    llm_user_prompt,
-                    system=system_prompt,
+                reply, ok, err_note = self._run_llm_with_tools(
+                    runtime=runtime,
+                    user_prompt=llm_user_prompt,
+                    system_prompt=system_prompt,
                     tier=decision.tier,
                     task_type=decision.task_type,
                 )
-                reply = llm_response.text
-                ok = llm_response.provider != "offline" and bool(reply.strip())
-                if llm_response.error:
-                    err_note = llm_response.error
 
         except Exception as exc:
             ok = False
@@ -619,3 +653,102 @@ class Brain:
         )
         runtime.hud.set_state("IDLE")
         return reply
+
+    @staticmethod
+    def _build_tool_catalog_prompt(skills_loader: Any) -> str:
+        """Build a compact, token-efficient catalog of enabled skills for tool-augmented LLM turns."""
+        if skills_loader is None or not hasattr(skills_loader, "list_skills"):
+            return ""
+        items = [s for s in skills_loader.list_skills() if s.get("enabled", True)]
+        if not items:
+            return ""
+        lines = [
+            "Available live tools (use ONLY when real-time data, math, todos, files, or actions are needed; "
+            'otherwise answer directly in plain text):',
+        ]
+        for s in items[:12]:
+            name = str(s.get("name") or "")
+            actions = ", ".join(str(a) for a in (s.get("actions") or [])[:6])
+            if name and actions:
+                lines.append(f"- {name}: {actions}")
+        lines.append(
+            'To call a tool, respond ONLY with JSON: {"tool_call": {"skill": "<skill>", "action": "<action>", "params": {...}}}'
+        )
+        return "\n".join(lines)
+
+    @staticmethod
+    def _parse_tool_call(text: str) -> Optional[Dict[str, object]]:
+        """Extract a structured tool_call JSON payload if the model emitted one."""
+        raw = (text or "").strip()
+        if not raw or "tool_call" not in raw:
+            return None
+        candidate = raw
+        if candidate.startswith("```"):
+            m = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", candidate, flags=re.DOTALL)
+            if m:
+                candidate = m.group(1)
+        if not candidate.startswith("{"):
+            return None
+        try:
+            data = json.loads(candidate)
+        except (json.JSONDecodeError, ValueError, TypeError):
+            return None
+        if not isinstance(data, dict) or not isinstance(data.get("tool_call"), dict):
+            return None
+        tc = data["tool_call"]
+        skill = str(tc.get("skill") or "").strip()
+        action = str(tc.get("action") or "").strip()
+        params = tc.get("params") if isinstance(tc.get("params"), dict) else {}
+        if not skill or not action:
+            return None
+        return {"skill": skill, "action": action, "params": params}
+
+    def _run_llm_with_tools(
+        self,
+        *,
+        runtime: BrainRuntime,
+        user_prompt: str,
+        system_prompt: str,
+        tier: str,
+        task_type: str,
+        max_hops: int = 3,
+    ) -> tuple[str, bool, str]:
+        """Run bounded ReAct tool loop; returns immediately in 1 call if no tool is requested."""
+        prompt = user_prompt
+        seen_calls: set[str] = set()
+        last_err = ""
+        for _hop in range(max(1, int(max_hops)) + 1):
+            llm_response = runtime.llm.generate(
+                prompt,
+                system=system_prompt,
+                tier=tier,
+                task_type=task_type,
+            )
+            text = llm_response.text
+            if llm_response.error:
+                last_err = llm_response.error
+            if llm_response.provider == "offline" or not text.strip():
+                return (text, False, last_err)
+
+            tc = self._parse_tool_call(text)
+            if tc is None or _hop >= max_hops:
+                return (text, True, last_err)
+
+            skill = str(tc["skill"])
+            action = str(tc["action"])
+            params = dict(tc["params"]) if isinstance(tc.get("params"), dict) else {}
+            fp = f"{skill}.{action}:{json.dumps(params, sort_keys=True, default=str)}"
+            if fp in seen_calls:
+                obs_text = f"Duplicate tool call blocked ({skill}.{action}). Provide your final answer now."
+            else:
+                seen_calls.add(fp)
+                res = runtime.skills.execute(skill, action, params, context=runtime.skill_context())
+                if res.get("ok"):
+                    obs_text = str(res.get("output") or res.get("analysis") or res)[:1200]
+                else:
+                    obs_text = f"Tool error: {res.get('error', 'unknown error')}"
+            prompt = (
+                f"{prompt}\n\n[Tool observation from {skill}.{action}]:\n{obs_text}\n\n"
+                "Now give a clear, direct final answer to the user (or call another tool if strictly necessary)."
+            )
+        return ("", False, last_err)
