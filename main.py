@@ -32,6 +32,7 @@ from core.builder import AutonomousBuilder  # noqa: E402
 from core.cache import PromptCache  # noqa: E402
 from core.dashboard import StatusDashboard  # noqa: E402
 from core.device_bridge import DeviceBridgeServer  # noqa: E402
+from core.experience import ExperienceManager  # noqa: E402
 from core.hud import FloatingHUD  # noqa: E402
 from core.logging_system import configure_structured_logging, write_crash_report  # noqa: E402
 from core.platform_info import collect_platform_report  # noqa: E402
@@ -81,6 +82,10 @@ class JarvisApp:
             db_path=self.config.data_dir / "jarvis.db",
             learned_reflexes_path=self.config.data_dir / "learned_reflexes.json",
         )
+        self.experiences = ExperienceManager(
+            db_path=self.config.data_dir / "jarvis.db",
+            experiences_dir=self.config.data_dir / "experiences",
+        )
         self.rag = LocalRAG(self.config.knowledge_dir)
         self.rag.index()
         self.benchmark = SelfBenchmark(self.config.data_dir / "benchmark.json")
@@ -91,9 +96,15 @@ class JarvisApp:
             skills_dir=self.config.skills_dir,
             drafts_dir=self.config.drafts_dir,
             logs_dir=self.config.logs_dir,
+            state_path=self.config.data_dir / "skills_state.json",
         )
         self.skills.load_all()
-        self.swarm = MultiAgentSwarm(self.llm, self.skills)
+        self.swarm = MultiAgentSwarm(
+            self.llm,
+            self.skills,
+            experience_manager=self.experiences,
+            logs_dir=self.config.logs_dir,
+        )
         self.builder = AutonomousBuilder(self.config.workspace_dir, self.llm)
         self.voice = VoiceEngine(self.config)
         self.proactive = ProactiveMonitor(
@@ -162,6 +173,7 @@ class JarvisApp:
             headless=self.headless,
             skill_context=self._skill_context,
             status_snapshot=self.get_status_snapshot,
+            experiences=self.experiences,
         ))
         if self.config.voice_auto_start:
             self.voice_ctrl.enable_listening()
@@ -329,6 +341,7 @@ class JarvisApp:
             "system": collect_system_metrics(),
             "skills": self.skills.list_skills(),
             "memory": self.memory.stats(),
+            "experiences": self.experiences.stats(),
             "rag": self.rag.stats(),
             "cache": self.cache.stats(),
             "usage": self.llm.usage,

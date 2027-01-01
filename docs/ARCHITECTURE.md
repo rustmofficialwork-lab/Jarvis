@@ -59,15 +59,16 @@ Typical lifecycle: launcher -> bootstrap/config -> main.py constructs services -
 | core/brain.py | High-level intent routing and orchestration | Brain, BrainRuntime, RouteDecision |
 | core/reflex.py | Deterministic quick/offline English/Hindi/Hinglish commands | ReflexEngine, ReflexMatch |
 | core/llm_clients.py | Provider requests, priority/fallback, cooldown, cache and usage | LLMRouter, LLMResponse |
-| core/agents.py | Plan/execute/verify agent workflow | PlannerAgent, CoderAgent, OperatorAgent, VerifierAgent, MultiAgentSwarm |
-| core/skills_loader.py | Skill discovery, loading, execution and synthesis | SkillsLoader |
+| core/agents.py | Plan/execute/verify agent workflow with duplicate-call guards, run deadlines, and turn traces | PlannerAgent, CoderAgent, OperatorAgent, VerifierAgent, MultiAgentSwarm |
+| core/skills_loader.py | Skill discovery, lifecycle state (enabled/available), schema validation, execution and synthesis | SkillsLoader |
 | core/safety.py | Command risk classification, code validation, immutable targets and audit log | SafetyVerdict, classify_command, validate_generated_code |
 | core/desktop_automation.py | Native app launch, guarded CLI, GUI input and browser extraction | open_application, run_safe_cli, gui_click, gui_type |
 | core/voice.py | Speech output, interruptible playback, file transcription and voice PIN/biometrics | VoiceEngine, VoiceBiometrics |
 | core/realtime_voice.py | Microphone capture, wake detection, transcription, command forwarding and diagnostics | RealtimeVoiceController, VoiceConfig |
 | core/hud.py | Floating orb, voice state, drag and Settings menu | FloatingHUD |
 | core/settings_ui.py | Local API key settings and provider connection tests | SettingsWindow, check_provider_connection |
-| core/memory.py | Conversation history, preferences, episodes and corrections | MemoryEngine |
+| core/memory.py | Conversation history, preferences, temporary TTL context, episodes, recall and corrections | MemoryEngine |
+| core/experience.py | Bounded procedural experience memory (SQLite + Markdown) with lexical matching | ExperienceManager |
 | core/cache.py | Persistent SQLite response cache | PromptCache |
 | core/rag.py | Local knowledge indexing and BM25 retrieval | LocalRAG |
 | core/vision.py | Screenshot capture and multimodal screen analysis | capture_screenshot, analyze_screen |

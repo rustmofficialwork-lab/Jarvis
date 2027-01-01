@@ -23,7 +23,7 @@ except ImportError:
     np = None
 try:
     import sounddevice as sd
-except ImportError:
+except (ImportError, OSError):
     sd = None
 try:
     import speech_recognition as sr

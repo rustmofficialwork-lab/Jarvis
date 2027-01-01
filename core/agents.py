@@ -15,7 +15,9 @@ import json
 import re
 import time
 from dataclasses import dataclass, field
-from typing import Callable, Dict, List, Optional
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional
 
 from core.llm_clients import LLMRouter
 from core.skills_loader import SkillsLoader
@@ -46,11 +48,30 @@ class PlannerAgent:
     def __init__(self, llm: LLMRouter):
         self.llm = llm
 
-    def plan(self, goal: str, available_skills: List[str]) -> List[AgentStep]:
+    def plan(
+        self,
+        goal: str,
+        available_skills: List[str],
+        experience_hints: Optional[List[Dict[str, object]]] = None,
+    ) -> List[AgentStep]:
+        hint_block = ""
+        if experience_hints:
+            hint_lines = []
+            for exp in experience_hints[:2]:
+                steps_preview = " -> ".join(
+                    str(s.get("description") or "")[:60]
+                    for s in (exp.get("steps") or [])[:4]
+                    if isinstance(s, dict)
+                )
+                if steps_preview:
+                    hint_lines.append(f"- {exp.get('name', 'procedure')}: {steps_preview}")
+            if hint_lines:
+                hint_block = "\nRelevant verified past procedures (reuse only if preconditions match):\n" + "\n".join(hint_lines) + "\n"
         prompt = (
             f"Break this goal into 1 to 4 concise JSON steps.\n"
             f"Goal: {goal}\n"
             f"Available skills: {', '.join(available_skills)}\n"
+            f"{hint_block}"
             'Respond ONLY with a JSON array like: [{"id":1,"description":"...","skill":"","action":"","params":{}}]'
         )
         resp = self.llm.generate(
@@ -209,7 +230,13 @@ class VerifierAgent:
 
 
 class MultiAgentSwarm:
-    def __init__(self, llm: LLMRouter, skills: SkillsLoader):
+    def __init__(
+        self,
+        llm: LLMRouter,
+        skills: SkillsLoader,
+        experience_manager: Optional[Any] = None,
+        logs_dir: Optional[Path] = None,
+    ):
         self.planner = PlannerAgent(llm)
         self.coder = CoderAgent(llm)
         self.researcher = ResearchAgent(llm, skills=skills)
@@ -217,6 +244,52 @@ class MultiAgentSwarm:
         self.operator = OperatorAgent(skills, llm)
         self.verifier = VerifierAgent()
         self.skills = skills
+        self.experience_manager = experience_manager
+        self.logs_dir = Path(logs_dir) if logs_dir else None
+
+    @staticmethod
+    def _step_fingerprint(step: AgentStep) -> Optional[str]:
+        """Build a deterministic fingerprint for skill-backed steps to guard against duplicate calls."""
+        if not step.skill or not step.action:
+            return None
+        try:
+            params_key = json.dumps(step.params or {}, sort_keys=True, ensure_ascii=False, default=str)
+        except TypeError:
+            params_key = str(step.params)
+        return f"{step.skill}.{step.action}:{params_key}"
+
+    def _write_turn_trace(self, goal: str, trace: List[Dict[str, object]], all_ok: bool, total_ms: float) -> None:
+        if not self.logs_dir:
+            return
+        try:
+            from core.memory import is_sensitive_memory
+            turns_dir = self.logs_dir / "turns"
+            turns_dir.mkdir(parents=True, exist_ok=True)
+            day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+            log_file = turns_dir / f"{day}.jsonl"
+            safe_goal = "[redacted]" if is_sensitive_memory(goal) else goal[:240]
+            record = {
+                "ts": datetime.now(timezone.utc).isoformat(),
+                "goal": safe_goal,
+                "ok": all_ok,
+                "total_ms": round(total_ms, 1),
+                "step_count": len(trace),
+                "steps": [
+                    {
+                        "step": t.get("step"),
+                        "ok": t.get("ok"),
+                        "duration_ms": t.get("duration_ms"),
+                        "blocked": bool(t.get("blocked")),
+                        "duplicate_blocked": bool(t.get("duplicate_blocked")),
+                        "timed_out": bool(t.get("timed_out")),
+                    }
+                    for t in trace
+                ],
+            }
+            with log_file.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+        except OSError:
+            pass
 
     def _execute_with_timeout(
         self,
@@ -243,31 +316,84 @@ class MultiAgentSwarm:
         max_retries: int = 1,
         context: Optional[Dict[str, object]] = None,
         step_timeout_sec: float = 30.0,
+        run_deadline_sec: float = 90.0,
     ) -> Dict[str, object]:
-        available = [str(s["name"]) for s in self.skills.list_skills()]
-        steps = self.planner.plan(goal, available)
+        run_started = time.perf_counter()
+        enabled_skills = [s for s in self.skills.list_skills() if s.get("enabled", True)]
+        available = [str(s["name"]) for s in enabled_skills]
+        matched_experiences: List[Dict[str, object]] = []
+        if self.experience_manager is not None:
+            try:
+                matched_experiences = self.experience_manager.find_relevant(goal, limit=2)
+            except Exception:
+                matched_experiences = []
+        steps = self.planner.plan(goal, available, experience_hints=matched_experiences or None)
         trace: List[Dict[str, object]] = []
         all_ok = True
+        deadline_exceeded = False
         step_ctx = dict(context) if isinstance(context, dict) else {}
         previous_outputs: List[str] = []
+        seen_fingerprints: set[str] = set()
 
         for step in steps:
+            if run_deadline_sec > 0:
+                elapsed = time.perf_counter() - run_started
+                remaining = run_deadline_sec - elapsed
+                if remaining <= 0:
+                    deadline_exceeded = True
+                    all_ok = False
+                    trace.append(
+                        {
+                            "step": step.id,
+                            "description": step.description,
+                            "ok": False,
+                            "output": f"Run deadline ({run_deadline_sec:.1f}s) exceeded before step {step.id}.",
+                            "duration_ms": 0.0,
+                            "timed_out": True,
+                        }
+                    )
+                    break
+                effective_timeout = min(step_timeout_sec, remaining) if step_timeout_sec > 0 else remaining
+            else:
+                effective_timeout = step_timeout_sec
+
+            fp = self._step_fingerprint(step)
+            if fp is not None and fp in seen_fingerprints:
+                all_ok = False
+                trace.append(
+                    {
+                        "step": step.id,
+                        "description": step.description,
+                        "ok": False,
+                        "output": f"Duplicate skill call blocked: {step.skill}.{step.action}",
+                        "duration_ms": 0.0,
+                        "duplicate_blocked": True,
+                    }
+                )
+                continue
+
             result: Dict[str, object] = {"ok": False, "error": "not run"}
             passed = False
             step_started = time.perf_counter()
             if previous_outputs:
                 step_ctx["previous_outputs"] = list(previous_outputs)
             for _attempt in range(max_retries + 1):
-                result = self._execute_with_timeout(step, step_ctx, step_timeout_sec)
-                # Never retry blocked, confirmation-gated, or timed-out actions automatically.
+                result = self._execute_with_timeout(step, step_ctx, effective_timeout)
+                # Never retry blocked, confirmation-gated, validation-failed, disabled, or timed-out actions.
                 if isinstance(result, dict) and (
-                    result.get("blocked") or result.get("needs_confirmation") or result.get("timed_out")
+                    result.get("blocked")
+                    or result.get("needs_confirmation")
+                    or result.get("timed_out")
+                    or result.get("validation_error")
+                    or result.get("disabled")
                 ):
                     passed = False
                     break
                 passed = self.verifier.verify(step, result)
                 if passed:
                     break
+            if fp is not None:
+                seen_fingerprints.add(fp)
             duration_ms = round((time.perf_counter() - step_started) * 1000.0, 1)
             all_ok = all_ok and passed
             out_text = str(result.get("output") or result.get("analysis") or result.get("error") or "")[:500]
@@ -276,6 +402,8 @@ class MultiAgentSwarm:
             entry: Dict[str, object] = {
                 "step": step.id,
                 "description": step.description,
+                "skill": step.skill,
+                "action": step.action,
                 "ok": passed,
                 "output": out_text,
                 "duration_ms": duration_ms,
@@ -290,8 +418,23 @@ class MultiAgentSwarm:
             if isinstance(result, dict) and (result.get("blocked") or result.get("needs_confirmation")):
                 break
 
+        total_ms = (time.perf_counter() - run_started) * 1000.0
+        self._write_turn_trace(goal, trace, all_ok, total_ms)
+
+        if all_ok and len(trace) >= 2 and self.experience_manager is not None:
+            try:
+                self.experience_manager.record_experience(goal, trace)
+                for exp in matched_experiences:
+                    if exp.get("id"):
+                        self.experience_manager.mark_used(str(exp["id"]))
+            except Exception:
+                pass
+
         summary = "\n".join(f"{t['step']}. [{'OK' if t['ok'] else 'FAIL'}] {t['description']} -> {t['output'][:160]}" for t in trace)
-        return {"ok": all_ok, "steps": trace, "output": summary}
+        payload: Dict[str, object] = {"ok": all_ok, "steps": trace, "output": summary, "total_ms": round(total_ms, 1)}
+        if deadline_exceeded:
+            payload["deadline_exceeded"] = True
+        return payload
 
     def run_verified_loop(
         self,

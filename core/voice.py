@@ -7,7 +7,6 @@ import hmac
 import json
 import logging
 import math
-import logging
 import os
 
 log = logging.getLogger(__name__)

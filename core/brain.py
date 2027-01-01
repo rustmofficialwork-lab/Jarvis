@@ -44,6 +44,7 @@ class BrainRuntime:
     headless: bool
     skill_context: Callable[[], Dict[str, object]]
     status_snapshot: Callable[[], Dict[str, object]]
+    experiences: Any = None
 
 
 class Brain:
@@ -122,6 +123,10 @@ class Brain:
         if prefs:
             top = "; ".join(f"{k}={v}" for k, v in list(prefs.items())[:8])
             parts.append(f"User preferences: {top}")
+        temps = self.memory.get_temporary_context(limit=4)
+        if temps:
+            temp_line = "; ".join(str(t["content"]) for t in temps)
+            parts.append(f"Active temporary context: {temp_line[:400]}")
         if rag_context:
             parts.append(f"Local knowledge context:\n{rag_context[:1500]}")
         if episode_context:
@@ -424,6 +429,70 @@ class Brain:
                 return f"Yaad rakh liya: {key.strip()} = {value.strip()}"
             self.memory.set_preference(f"note_{time.time_ns()}", fact, category="note")
             return f"Yaad rakh liya: {fact}"
+
+        temp_match = re.match(r"^/remember-temp\s+(\d+)\s+(.+)$", text, flags=re.IGNORECASE)
+        if temp_match:
+            ttl_min = max(1, min(int(temp_match.group(1)), 10080))
+            note = temp_match.group(2).strip()
+            if is_sensitive_memory(note):
+                return "I can't store passwords, API keys, tokens, or other sensitive credentials in memory."
+            self.memory.add_temporary_context(note, ttl_seconds=ttl_min * 60, source="explicit_user")
+            return f"Temporary context saved for {ttl_min} min: {note}"
+
+        if low == "/skills" or low.startswith("/skills "):
+            query = text[7:].strip()
+            items = runtime.skills.search_skills(query, include_disabled=True) if query else runtime.skills.list_skills(include_disabled=True)
+            summary = [
+                {
+                    "name": item.get("name"),
+                    "enabled": bool(item.get("enabled", True)),
+                    "available": bool(item.get("available", True)),
+                    "actions": item.get("actions", []),
+                    "description": item.get("description", ""),
+                }
+                for item in items
+            ]
+            return json.dumps(summary, ensure_ascii=False, indent=2)
+
+        skill_toggle = re.fullmatch(r"/skill\s+(enable|disable)\s+([A-Za-z0-9_]+)", text, flags=re.IGNORECASE)
+        if skill_toggle:
+            verb = skill_toggle.group(1).lower()
+            sname = skill_toggle.group(2)
+            res = runtime.skills.enable_skill(sname) if verb == "enable" else runtime.skills.disable_skill(sname)
+            return json.dumps(res, ensure_ascii=False, indent=2)
+
+        if low in {"/memory", "/memory status"}:
+            return json.dumps(
+                {
+                    "stats": self.memory.stats(),
+                    "profile_summary": self.memory.build_owner_profile_summary(),
+                    "temporary_context": self.memory.get_temporary_context(limit=8),
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+
+        if low in {"/experiences", "/experience"}:
+            if runtime.experiences is None:
+                return json.dumps({"ok": True, "experiences": [], "stats": {"total_experiences": 0}}, indent=2)
+            return json.dumps(
+                {
+                    "stats": runtime.experiences.stats(),
+                    "experiences": runtime.experiences.list_experiences(limit=20),
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+
+        if low == "/usage":
+            return json.dumps(
+                {
+                    "usage": getattr(runtime.llm, "usage", {}),
+                    "providers": runtime.llm.get_provider_status(),
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
 
         verdict = classify_command(text)
         if not verdict.allowed:
