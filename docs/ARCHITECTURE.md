@@ -80,6 +80,7 @@ Typical lifecycle: launcher -> bootstrap/config -> main.py constructs services -
 | core/benchmark.py | Component latency/success statistics | SelfBenchmark |
 | core/dashboard.py | Optional localhost status dashboard | StatusDashboard |
 | core/device_bridge.py | Token-authenticated local network/device HTTP bridge | DeviceBridgeServer |
+| core/workflows.py | Voice-triggered automation protocols and custom routines | WorkflowEngine |
 
 ## 5. Skills map
 
@@ -89,11 +90,13 @@ Skills are feature adapters loaded by core/skills_loader.py. Keep skill interfac
 |---|---|
 | skills/system_skill.py | Time/date, system status, app launch, volume, lock and screenshot |
 | skills/files_skill.py | List/read/search and guarded folder organization |
-| skills/web_skill.py | Open URLs and fetch/extract page text |
+| skills/web_skill.py | Open URLs, fetch/extract page text, and live web search |
 | skills/timer_skill.py | Background timers and reminders |
 | skills/vision_skill.py | Screen-analysis adapter |
 | skills/rag_skill.py | Knowledge reindex and search adapter |
 | skills/developer_skill.py | Syntax checks, Git status and builder adapter |
+| skills/productivity_skill.py | Safe AST math calculator, persistent SQLite to-dos, and clipboard |
+| skills/workflow_skill.py | Built-in and custom voice automation protocols |
 | skills/drafts/ | Draft/generated skills; inspect loader policy before promotion |
 
 ## 6. Model and API configuration

@@ -2,9 +2,8 @@
 .env
 .env.*
 !.env.example
-data/mcp_servers.json
-data/mcp_oauth_tokens*
-data/*token*
+data/*
+!data/*.example.json
 logs/
 snapshots/
 sandbox/

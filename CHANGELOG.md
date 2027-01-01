@@ -1,5 +1,26 @@
 # Changelog
 
+## [5.9.1] - 2027-01-01 (JARVIS Voice-First Automation & Floating Orb Final)
+
+### Added & Upgraded
+- **Always-On Floating Orb HUD (`core/hud.py`, `main.py`, `scripts/enable_autostart.py`)**:
+  - Double-click / middle-click opens an attached Spotlight-style **Quick Command Bar** with instant reply display and quick-action pills (`Mic`, `Dashboard`, `Skills`, `Memory`, `Todos`).
+  - Single-click toggles voice listening; right-click opens context menu with **Compact / Full Orb** toggle.
+  - Dragging snaps cleanly to screen edges and persists coordinates in `data/hud_state.json`.
+  - Floating response toast bubble (`show_toast`) displays spoken voice replies beside the orb.
+  - PID-verified single-instance lock (`data/jarvis_orb.lock`) prevents duplicate orbs, and `scripts/enable_autostart.py` configures Windows/Linux login auto-start.
+- **100% Voice-First Automation & Marvel Protocols (`core/workflows.py`, `skills/workflow_skill.py`, `core/reflex.py`)**:
+  - Built-in one-phrase voice protocols (`morning briefing`, `work mode`, `focus mode`, `full report`) plus custom saved routines in `data/workflows.json`.
+  - Instant voice reflexes for live web search (`google ...`), safe AST calculator (`calculate ...`), persistent to-dos (`add todo ...`, `my todos`, `complete todo ...`), and clipboard (`read clipboard`).
+  - Hands-free voice interrupt words (`stop`, `chup`, `bas`, `ruko`, `quiet`) and expanded Hindi/Hinglish wake-word recognition (`ok jarvis`, `hi jarvis`, `हे जार्विस`, `जार्विस`).
+- **Parallel Multi-Tool ReAct Brain & Leon-Inspired Upgrades (`core/brain.py`, `core/agents.py`, `core/experience.py`, `core/memory.py`, `core/skills_loader.py`)**:
+  - Bounded parallel multi-tool calling (`tool_calls`) with `core/safety.py` parameter validation and duplicate-call guards.
+  - Procedural `ExperienceManager` (`core/experience.py`) capturing verified multi-step workflows in SQLite + Markdown.
+  - Temporary TTL memory (`add_temporary_context`, `recall_context`), separated skill enabled/disabled state + signature schema validation, and built-in slash commands (`/skills`, `/skill enable|disable`, `/memory`, `/remember-temp`, `/experiences`, `/usage`, `/todos`, `/todo add|done`, `/calc`).
+  - Live DuckDuckGo web search (`skills/web_skill.py::search_web`) and everyday productivity skill (`skills/productivity_skill.py`).
+- **Reliability Fixes**: Graceful `OSError` handling when Linux PortAudio is missing (`core/realtime_voice.py`), Groq Whisper API key hot-reload on Dashboard save (`main.py`), case-insensitive `delete_preference` (`core/memory.py`).
+- **Tests**: Expanded automated suite to **129/129 passing** (`tests/test_leon_integration.py`, `tests/test_power_orb_and_tools.py`, `tests/test_voice_automation.py`).
+
 ## [5.5.0] - 2026-12-27 (JARVIS-ADVANCED)
 
 ### Added
