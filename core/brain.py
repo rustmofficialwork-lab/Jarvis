@@ -767,6 +767,11 @@ class Brain:
 
             def _exec_tool(entry: tuple[int, str, str, Dict[str, object]]) -> tuple[int, str]:
                 idx_i, sk, act, prm = entry
+                param_text = " ".join(str(v) for v in prm.values() if v is not None)
+                if param_text:
+                    verdict = classify_command(param_text)
+                    if not verdict.allowed:
+                        return idx_i, f"[{sk}.{act}]: Blocked by safety policy ({'; '.join(verdict.reasons)})"
                 res = runtime.skills.execute(sk, act, prm, context=runtime.skill_context())
                 if res.get("ok"):
                     obs = str(res.get("output") or res.get("analysis") or res)[:1200]

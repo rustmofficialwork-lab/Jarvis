@@ -345,8 +345,10 @@ class JarvisApp:
             self.voice_ctrl.cfg.language_mode = self.config.voice_language_mode
             self.voice_ctrl.cfg.stt_provider = self.config.voice_stt_provider
             self.voice_ctrl.cfg.allow_online_stt = self.config.voice_allow_online_stt
+            self.voice_ctrl.cfg.groq_api_key = self.config.groq_api_key
             self.voice_ctrl.cfg.barge_in_enabled = self.config.voice_barge_in_enabled
             self.voice_ctrl.cfg.follow_up_window_sec = self.config.voice_follow_up_sec
+            self.voice_ctrl._models_loaded = False
 
     def get_diagnostics_report(self) -> Dict[str, object]:
         """Return cross-platform hardware, audio, provider, and backup diagnostics."""
@@ -411,8 +413,54 @@ class JarvisApp:
         )
         return {"ok": bool(ok), "version": self.config.version, "checks": checks}
 
+    @staticmethod
+    def _is_pid_running(pid: int) -> bool:
+        """Check whether a numeric OS process ID is currently alive."""
+        if pid <= 0:
+            return False
+        if pid == os.getpid():
+            return False
+        try:
+            os.kill(pid, 0)
+            return True
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        except OSError:
+            return False
+
+    def _acquire_instance_lock(self) -> bool:
+        """Prevent duplicate GUI floating orbs when JARVIS is already running."""
+        lock_path = self.config.data_dir / "jarvis_orb.lock"
+        try:
+            if lock_path.exists():
+                raw = lock_path.read_text(encoding="utf-8").strip()
+                if raw.isdigit() and self._is_pid_running(int(raw)):
+                    return False
+            lock_path.parent.mkdir(parents=True, exist_ok=True)
+            lock_path.write_text(str(os.getpid()), encoding="utf-8")
+            self._instance_lock_path = lock_path
+            return True
+        except OSError:
+            return True
+
+    def _release_instance_lock(self) -> None:
+        lock_path = getattr(self, "_instance_lock_path", None)
+        if lock_path is not None:
+            try:
+                if lock_path.exists() and lock_path.read_text(encoding="utf-8").strip() == str(os.getpid()):
+                    lock_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            self._instance_lock_path = None
+
     def run_interactive(self) -> int:
         """Start the interactive voice/HUD and command-loop lifecycle."""
+        if not self.headless and not self._acquire_instance_lock():
+            _safe_print("JARVIS Floating Orb is already running.")
+            self.shutdown()
+            return 0
         self._running = True
         hud_started = False
         if not self.headless:
@@ -475,6 +523,7 @@ class JarvisApp:
         self.hud.stop()
         self.dashboard.stop()
         self.device_bridge.stop()
+        self._release_instance_lock()
 
 
 def main() -> int:

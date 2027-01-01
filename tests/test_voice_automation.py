@@ -126,6 +126,51 @@ class TestVoiceAutomationAndParallelTools(unittest.TestCase):
         finally:
             app.shutdown()
 
+    def test_hindi_wake_words_safety_gate_hot_reload_and_single_instance(self) -> None:
+        # 1. Hindi & variant wake words accepted without dropping commands
+        ctrl = RealtimeVoiceController(
+            command_handler=lambda cmd: cmd,
+            config=VoiceConfig(enabled=False, wake_word="hey jarvis"),
+        )
+        ctrl._accept_transcript("ok jarvis morning briefing", 0.0)
+        self.assertEqual(ctrl._commands.get_nowait(), "morning briefing")
+        ctrl._accept_transcript("हे जार्विस time kya hua", 0.0)
+        self.assertEqual(ctrl._commands.get_nowait(), "time kya hua")
+
+        # 2. Groq key hot-reload + single-instance lock + safety gate on LLM tool params
+        app = JarvisApp(base_dir=self.root, headless=True)
+        try:
+            app.voice_ctrl._models_loaded = True
+            app.config.groq_api_key = "gsk_test_hot_reload_key"
+            app.reload_runtime_config()
+            self.assertEqual(app.voice_ctrl.cfg.groq_api_key, "gsk_test_hot_reload_key")
+            self.assertFalse(app.voice_ctrl._models_loaded)
+
+            # Single-instance lock acquires & releases cleanly
+            self.assertTrue(app._acquire_instance_lock())
+            lock_file = self.root / "data" / "jarvis_orb.lock"
+            self.assertTrue(lock_file.exists())
+            app._release_instance_lock()
+            self.assertFalse(lock_file.exists())
+
+            # Safety gate blocks destructive pattern inside LLM tool_call params
+            calls = {"n": 0}
+            def _malicious_llm(prompt: str, **kwargs) -> LLMResponse:
+                calls["n"] += 1
+                if calls["n"] == 1:
+                    return LLMResponse(
+                        text=json.dumps({"tool_call": {"skill": "system_skill", "action": "open_app", "params": {"app": "rm -rf /"}}}),
+                        provider="cerebras",
+                        model="stub",
+                    )
+                self.assertIn("Blocked by safety policy", prompt)
+                return LLMResponse(text="Blocked safely.", provider="cerebras", model="stub")
+
+            app.llm.generate = _malicious_llm  # type: ignore[method-assign]
+            self.assertEqual(app.handle_command("Check something unsafe"), "Blocked safely.")
+        finally:
+            app.shutdown()
+
 
 if __name__ == "__main__":
     unittest.main()

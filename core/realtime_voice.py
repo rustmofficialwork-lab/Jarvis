@@ -406,14 +406,16 @@ class RealtimeVoiceController:
             return
         in_follow_up = self._in_follow_up_window()
         wake = self.cfg.wake_word.lower().strip()
+        wake_prefixes = tuple(dict.fromkeys(
+            p for p in (wake, "hey jarvis", "ok jarvis", "hi jarvis", "hello jarvis", "jarvis", "हे जार्विस", "जार्विस") if p
+        ))
         if self._wake is None:
-            if not in_follow_up and not text.startswith(wake) and not text.startswith("jarvis"):
+            matched_prefix = next((p for p in wake_prefixes if text.startswith(p)), None)
+            if not in_follow_up and matched_prefix is None:
                 self._status("idle_wake_wait", "Waiting for wake word.")
                 return
-            for prefix in (wake, "hey jarvis", "ok jarvis", "jarvis"):
-                if text.startswith(prefix):
-                    text = text[len(prefix):].strip(" ,.:")
-                    break
+            if matched_prefix is not None:
+                text = text[len(matched_prefix):].strip(" ,.:!?।")
         elif not in_follow_up and time.monotonic() - last_wake > 15:
             return
         if not text:
