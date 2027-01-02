@@ -383,10 +383,25 @@ class JarvisApp:
         )
         return {"ok": ok, "detail": detail}
 
-    def _dashboard_toggle_voice(self) -> Dict[str, object]:
-        """Toggle live voice listening directly from the unified Dashboard."""
-        enabled = self.voice_ctrl.toggle_listening()
-        return {"ok": True, "enabled": enabled, "voice": self.voice_ctrl.get_status()}
+    def _dashboard_toggle_voice(self, desired_enabled: Optional[bool] = None) -> Dict[str, object]:
+        """Turn live voice listening ON or OFF directly from the unified Dashboard."""
+        if desired_enabled is None:
+            want_on = not bool(self.voice_ctrl.get_status().get("enabled"))
+        else:
+            want_on = bool(desired_enabled)
+        if want_on:
+            enabled = self.voice_ctrl.enable_listening()
+            st = self.voice_ctrl.get_status()
+            if not enabled:
+                return {
+                    "ok": False,
+                    "enabled": False,
+                    "error": str(st.get("detail") or "Microphone unavailable"),
+                    "voice": st,
+                }
+            return {"ok": True, "enabled": True, "voice": st}
+        self.voice_ctrl.disable_listening()
+        return {"ok": True, "enabled": False, "voice": self.voice_ctrl.get_status()}
 
     def _dashboard_prune_memory(self) -> Dict[str, object]:
         """Trigger safe memory expiration pruning from the unified Dashboard."""
@@ -396,6 +411,7 @@ class JarvisApp:
     def reload_runtime_config(self) -> None:
         """Refresh live LLM routing and voice config after Settings are saved."""
         self.llm.reload_config(self.config)
+        self.config.wake_word = (self.config.voice_wake_word or "jarvis").strip().lower() or "jarvis"
         if hasattr(self, "voice_ctrl"):
             self.voice_ctrl.cfg.wake_word = self.config.voice_wake_word
             self.voice_ctrl.cfg.language_mode = self.config.voice_language_mode

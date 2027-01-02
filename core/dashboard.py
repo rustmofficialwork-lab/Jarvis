@@ -465,7 +465,8 @@ async function toggleOrb(el) {{
 
 async function toggleMic(el) {{
   if (el) el.disabled = true;
-  const {{ out }} = await apiPost('/api/voice-toggle', {{}});
+  const want = el ? !!el.checked : undefined;
+  const {{ out }} = await apiPost('/api/voice-toggle', want === undefined ? {{}} : {{ enabled: want }});
   if (el) el.disabled = false;
   if (out.ok) {{
     const on = !!out.enabled;
@@ -664,7 +665,13 @@ setInterval(refreshLiveStatus, 3000);
                         self._send_json(501, {"ok": False, "error": "Voice toggle API not configured"})
                         return
                     try:
-                        res = dash.voice_toggle_fn()
+                        if "enabled" in parsed:
+                            try:
+                                res = dash.voice_toggle_fn(bool(parsed["enabled"]))
+                            except TypeError:
+                                res = dash.voice_toggle_fn()
+                        else:
+                            res = dash.voice_toggle_fn()
                         self._send_json(200 if res.get("ok", True) else 400, res)
                     except Exception as exc:
                         self._send_json(500, {"ok": False, "error": str(exc)})

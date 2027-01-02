@@ -222,13 +222,18 @@ def run_checked(
     say("Command: " + subprocess.list2cmdline(command))
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     tail = deque(maxlen=120)
+    run_env = dict(os.environ if env is None else env)
+    run_env.setdefault("PYTHONUTF8", "1")
+    run_env.setdefault("PIP_NO_INPUT", "1")
     with LOG_PATH.open("a", encoding="utf-8") as log:
         log.write(f"\n--- {label} ---\n")
         process = subprocess.Popen(
             command,
             cwd=str(APP_DIR),
-            env=env,
+            env=run_env,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,

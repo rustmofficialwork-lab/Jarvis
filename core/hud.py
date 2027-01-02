@@ -1027,6 +1027,7 @@ class FloatingHUD:
 
             def animate():
                 if not self._running:
+                    _img_holder["photo"] = None
                     root.destroy()
                     return
                 while True:
@@ -1035,6 +1036,7 @@ class FloatingHUD:
                     except queue.Empty:
                         break
                     if item == "__QUIT__":
+                        _img_holder["photo"] = None
                         root.destroy()
                         return
                     self.state = item
