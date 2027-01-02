@@ -176,6 +176,38 @@ class TestPolishV19Upgrades(unittest.TestCase):
                 os.environ.clear()
                 os.environ.update(env_backup)
 
+    def test_hinglish_routine_word_order_and_mic_hotswitch(self) -> None:
+        from core.routines import parse_routine_creation_command
+        from main import JarvisApp
+
+        # Both Hinglish word orders must parse cleanly
+        parsed1 = parse_routine_creation_command("jab main bolu test mode tab time batao")
+        self.assertIsNotNone(parsed1)
+        self.assertEqual(parsed1[0].lower(), "test mode")
+        self.assertEqual(parsed1[1], ["time batao"])
+
+        parsed2 = parse_routine_creation_command("jab main bolu ki chill mode toh chrome kholo aur volume 30 karo")
+        self.assertIsNotNone(parsed2)
+        self.assertEqual(parsed2[0].lower(), "chill mode")
+        self.assertEqual(len(parsed2[1]), 2)
+
+        # Live mic device switch must restart an active voice stream
+        env_backup = dict(os.environ)
+        with tempfile.TemporaryDirectory() as td:
+            app = JarvisApp(base_dir=Path(td), headless=True)
+            try:
+                with patch.object(app.voice_ctrl, "get_status", return_value={"enabled": True}), \
+                     patch.object(app.voice_ctrl, "disable_listening") as mock_dis, \
+                     patch.object(app.voice_ctrl, "enable_listening") as mock_en:
+                    app.config.voice_input_device = "USB Headset Mic"
+                    app.reload_runtime_config()
+                    mock_dis.assert_called_once()
+                    mock_en.assert_called_once()
+            finally:
+                app.shutdown()
+                os.environ.clear()
+                os.environ.update(env_backup)
+
 
 if __name__ == "__main__":
     unittest.main()

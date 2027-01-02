@@ -31,6 +31,7 @@ def parse_routine_creation_command(text: str) -> Optional[Tuple[str, List[str]]]
         return None
 
     patterns = (
+        r"(?:jab\s+(?:main|mai)\s+(?:bolu|bolun|kahun|kahu|boloon)\s+(?:ki\s+)?)['\"]?([^'\",:]{2,40}?)['\"]?\s+(?:toh|to|tab)\s+(.+)$",
         r"(?:jab\s+(?:main|mai)\s+)['\"]?([^'\",:]{2,40}?)['\"]?\s+(?:bolu|bolun|kahun|kahu|boloon)\s+(?:toh|to|tab)\s+(.+)$",
         r"(?:when\s+i\s+say\s+)['\"]?([^'\",:]{2,40}?)['\"]?(?:\s*,\s*|\s+(?:then\s+)?)(?:please\s+)?(.+)$",
         r"(?:create|save|add|make)\s+(?:a\s+)?(?:custom\s+)?routine\s+['\"]?([^'\":]{2,40}?)['\"]?\s*[:\-]\s*(.+)$",

@@ -537,12 +537,18 @@ def _ensure_playwright_chromium() -> tuple[bool, str]:
             executable = p.chromium.executable_path
         if os.path.isfile(executable):
             return True, ""
+        kwargs: Dict[str, object] = {
+            "stdin": subprocess.DEVNULL,
+            "capture_output": True,
+            "text": True,
+            "timeout": 900,
+            "check": False,
+        }
+        if os.name == "nt":
+            kwargs["creationflags"] = 0x08000000
         result = subprocess.run(
             [sys.executable, "-m", "playwright", "install", "chromium"],
-            capture_output=True,
-            text=True,
-            timeout=900,
-            check=False,
+            **kwargs,
         )
         if result.returncode == 0 and os.path.isfile(executable):
             return True, ""

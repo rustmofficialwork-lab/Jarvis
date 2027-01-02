@@ -5,6 +5,7 @@ import importlib
 import importlib.util
 import inspect
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -365,13 +366,19 @@ class SkillsLoader:
         draft_path.write_text(skill_code, encoding="utf-8")
         draft_test.write_text(test_code, encoding="utf-8")
 
+        sub_kwargs: Dict[str, object] = {
+            "stdin": subprocess.DEVNULL,
+            "capture_output": True,
+            "text": True,
+            "check": False,
+        }
+        if os.name == "nt":
+            sub_kwargs["creationflags"] = 0x08000000
         # Compile check + isolated unit test run
         comp = subprocess.run(
             [sys.executable, "-m", "py_compile", str(draft_path)],
-            capture_output=True,
-            text=True,
             timeout=15,
-            check=False,
+            **sub_kwargs,
         )
         if comp.returncode != 0:
             return False, f"Syntax check failed: {comp.stderr.strip()}"
@@ -384,10 +391,8 @@ class SkillsLoader:
         )
         test_res = subprocess.run(
             [sys.executable, "-c", env_code],
-            capture_output=True,
-            text=True,
             timeout=25,
-            check=False,
+            **sub_kwargs,
         )
         if test_res.returncode != 0:
             return False, f"Draft skill tests failed: {(test_res.stderr or test_res.stdout).strip()[:300]}"

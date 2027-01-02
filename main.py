@@ -528,6 +528,7 @@ class JarvisApp:
         if hasattr(self, "sound_cues"):
             self.sound_cues.enabled = bool(self.config.sound_cues_enabled and not self.headless)
         if hasattr(self, "voice_ctrl"):
+            prev_device = self.voice_ctrl.cfg.input_device
             self.voice_ctrl.cfg.wake_word = self.config.voice_wake_word
             self.voice_ctrl.cfg.language_mode = self.config.voice_language_mode
             self.voice_ctrl.cfg.stt_provider = self.config.voice_stt_provider
@@ -537,6 +538,15 @@ class JarvisApp:
             self.voice_ctrl.cfg.follow_up_window_sec = self.config.voice_follow_up_sec
             self.voice_ctrl.cfg.input_device = self.config.voice_input_device
             self.voice_ctrl._models_loaded = False
+            if (
+                prev_device != self.config.voice_input_device
+                and bool(self.voice_ctrl.get_status().get("enabled"))
+            ):
+                try:
+                    self.voice_ctrl.disable_listening()
+                    self.voice_ctrl.enable_listening()
+                except Exception:
+                    pass
 
     def get_diagnostics_report(self) -> Dict[str, object]:
         """Return cross-platform hardware, audio, provider, and backup diagnostics."""
