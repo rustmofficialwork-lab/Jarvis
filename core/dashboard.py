@@ -173,25 +173,9 @@ class StatusDashboard:
             voice_opts += f"<option value='{html.escape(current_voice)}' selected>{html.escape(current_voice)} (Custom)</option>"
 
         cur_lang = str(settings.get("voice_language_mode", "hinglish"))
-        cur_stt = str(settings.get("voice_stt_provider", "auto"))
-        cur_followup = int(float(settings.get("voice_follow_up_sec", 10) or 10))
-
-        def _toggle_row(field_id: str, label: str, desc: str) -> str:
-            checked = "checked" if bool(settings.get(field_id, False)) else ""
-            return f"""
-            <label class="toggle-item">
-              <div>
-                <div class="toggle-title">{html.escape(label)}</div>
-                <div class="muted small">{html.escape(desc)}</div>
-              </div>
-              <input type="checkbox" id="opt-{field_id}" {checked} />
-            </label>"""
-
-        toggles_html = "".join([
-            _toggle_row("hud_enabled", "Floating Orb", "Show the floating JARVIS HUD orb on desktop"),
-            _toggle_row("voice_auto_start", "Auto-Start Mic", "Start hands-free voice listening automatically on launch"),
-            _toggle_row("voice_barge_in_enabled", "Barge-in (Interrupt)", "Stop JARVIS speaking instantly when you talk"),
-        ])
+        auto_mic_checked = "checked" if bool(settings.get("voice_auto_start", False)) else ""
+        orb_checked = "checked" if hud_on else ""
+        mic_checked = "checked" if v_on else ""
 
         settings_disabled_note = "" if has_settings_api else "<div class='notice'>Settings save API is not attached in this standalone instance.</div>"
 
@@ -200,7 +184,7 @@ class StatusDashboard:
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>JARVIS Control Center & Dashboard</title>
+<title>JARVIS Control Center</title>
 <style>
   :root {{
     --bg: #050b14;
@@ -216,34 +200,32 @@ class StatusDashboard:
     --red: #fb7185;
   }}
   * {{ box-sizing: border-box; }}
-  body {{ margin:0; font-family:'Segoe UI',system-ui,-apple-system,sans-serif; background:radial-gradient(circle at top right, #0a2038 0%, var(--bg) 48%); color:var(--text); min-height:100vh; padding:24px 28px 40px; }}
-  .wrap {{ max-width:1180px; margin:0 auto; }}
-  header {{ display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:14px; margin-bottom:20px; }}
-  .brand {{ display:flex; align-items:center; gap:14px; }}
-  .brand-avatar {{ width:52px; height:52px; border-radius:50%; border:1.5px solid var(--border-strong); box-shadow:0 0 18px rgba(0,217,255,.28); background:#010203; object-fit:cover; }}
-  .brand h1 {{ margin:0; font-size:1.5rem; letter-spacing:.03em; color:var(--cyan); display:flex; align-items:center; gap:8px; }}
+  body {{ margin:0; font-family:'Segoe UI',system-ui,-apple-system,sans-serif; background:radial-gradient(circle at top right, #0a2038 0%, var(--bg) 50%); color:var(--text); min-height:100vh; padding:22px 24px 36px; }}
+  .wrap {{ max-width:780px; margin:0 auto; }}
+  header {{ display:flex; align-items:center; justify-content:space-between; gap:14px; margin-bottom:18px; }}
+  .brand {{ display:flex; align-items:center; gap:12px; }}
+  .brand-avatar {{ width:44px; height:44px; border-radius:50%; border:1.5px solid var(--border-strong); box-shadow:0 0 16px rgba(0,217,255,.28); background:#010203; }}
+  .brand h1 {{ margin:0; font-size:1.3rem; letter-spacing:.02em; color:var(--cyan); display:flex; align-items:center; gap:8px; }}
   .live-dot {{ width:9px; height:9px; border-radius:50%; background:#475569; display:inline-block; }}
   .live-dot.on {{ background:#00ffb8; box-shadow:0 0 10px #00ffb8; }}
-  .card {{ backdrop-filter:blur(10px); }}
-  .sub {{ color:var(--muted); font-size:.86rem; margin-top:4px; }}
-  .tabs {{ display:flex; gap:8px; flex-wrap:wrap; border-bottom:1px solid var(--border); padding-bottom:12px; margin-bottom:22px; }}
-  .tab {{ background:var(--surface); color:var(--muted); border:1px solid var(--border); border-radius:10px; padding:9px 16px; font-size:.88rem; font-weight:600; cursor:pointer; transition:all .15s; }}
+  .sub {{ color:var(--muted); font-size:.82rem; margin-top:2px; }}
+  .tabs {{ display:flex; gap:8px; border-bottom:1px solid var(--border); padding-bottom:12px; margin-bottom:18px; }}
+  .tab {{ background:var(--surface); color:var(--muted); border:1px solid var(--border); border-radius:10px; padding:8px 16px; font-size:.88rem; font-weight:600; cursor:pointer; transition:all .15s; }}
   .tab:hover {{ color:var(--text); border-color:var(--border-strong); }}
   .tab.active {{ background:linear-gradient(135deg, rgba(0,217,255,.18), rgba(14,165,233,.28)); color:#fff; border-color:var(--cyan); }}
   .panel {{ display:none; }}
   .panel.active {{ display:block; }}
-  .grid {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:16px; }}
-  .card {{ background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:18px; }}
-  .card h2 {{ font-size:.98rem; color:#7dd3fc; margin:0 0 12px; }}
-  .card h3 {{ font-size:.96rem; color:var(--text); margin:0 0 2px; }}
+  .grid {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:14px; }}
+  .card {{ background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:18px; margin-bottom:14px; }}
+  .card h2 {{ font-size:.95rem; color:#7dd3fc; margin:0 0 12px; }}
+  .card h3 {{ font-size:.94rem; color:var(--text); margin:0 0 2px; }}
   .row-between {{ display:flex; align-items:center; justify-content:space-between; gap:10px; }}
-  .pill {{ display:inline-block; background:var(--surface-2); border:1px solid var(--border-strong); color:#bae6fd; padding:4px 10px; border-radius:999px; font-size:.8rem; margin:3px 4px 3px 0; }}
   .badge {{ font-size:.73rem; font-weight:600; padding:3px 9px; border-radius:999px; background:#162436; color:var(--muted); border:1px solid #263b54; white-space:nowrap; }}
   .badge.ok {{ background:rgba(52,211,153,.14); color:var(--green); border-color:rgba(52,211,153,.4); }}
   .badge.err {{ background:rgba(251,113,133,.14); color:var(--red); border-color:rgba(251,113,133,.4); }}
   .muted {{ color:var(--muted); }}
-  .small {{ font-size:.82rem; }}
-  .key-row {{ display:flex; gap:8px; margin-top:12px; }}
+  .small {{ font-size:.8rem; }}
+  .key-row {{ display:flex; gap:8px; margin-top:10px; }}
   input[type=password], input[type=text], select {{
     width:100%; background:#060e1a; border:1px solid var(--border); color:var(--text);
     border-radius:8px; padding:9px 11px; font-size:.88rem; outline:none;
@@ -254,24 +236,19 @@ class StatusDashboard:
   .btn-sm {{ padding:6px 12px; font-size:.8rem; }}
   .btn-ghost {{ background:#112238; color:#cfe9ff; border:1px solid var(--border); padding:6px 11px; font-size:.8rem; }}
   .btn-group {{ display:flex; gap:6px; }}
-  .field {{ margin-bottom:14px; }}
-  .field label {{ display:block; font-size:.84rem; color:#9bd8ff; margin-bottom:6px; font-weight:600; }}
-  .toggle-grid {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(270px,1fr)); gap:10px; }}
-  .toggle-item {{ display:flex; align-items:center; justify-content:space-between; gap:12px; background:var(--surface-2); border:1px solid var(--border); border-radius:10px; padding:11px 13px; cursor:pointer; }}
-  .toggle-title {{ font-size:.87rem; font-weight:600; color:var(--text); }}
-  .toggle-item input[type=checkbox] {{ width:18px; height:18px; accent-color:var(--cyan); cursor:pointer; }}
-  table {{ width:100%; border-collapse:collapse; font-size:.85rem; }}
-  td,th {{ text-align:left; padding:8px 6px; border-bottom:1px solid #16263b; }}
-  pre {{ background:#030810; padding:12px; border-radius:10px; border:1px solid var(--border); overflow:auto; max-height:360px; font-size:.78rem; color:#93c5fd; margin:0; }}
-  pre::-webkit-scrollbar {{ height:8px; width:8px; }}
-  pre::-webkit-scrollbar-track {{ background:#040914; }}
-  pre::-webkit-scrollbar-thumb {{ background:#1e3a5f; border-radius:6px; }}
-  pre::-webkit-scrollbar-thumb:hover {{ background:#0ea5e9; }}
+  .field {{ margin-bottom:12px; }}
+  .field label {{ display:block; font-size:.82rem; color:#9bd8ff; margin-bottom:5px; font-weight:600; }}
+  .switch-list {{ display:flex; flex-direction:column; gap:10px; }}
+  .switch-row {{ display:flex; align-items:center; justify-content:space-between; gap:12px; background:var(--surface-2); border:1px solid var(--border); border-radius:10px; padding:12px 14px; }}
+  .switch-title {{ font-size:.92rem; font-weight:600; color:var(--text); }}
+  .switch {{ position:relative; display:inline-block; width:48px; height:26px; flex-shrink:0; }}
+  .switch input {{ opacity:0; width:0; height:0; }}
+  .slider {{ position:absolute; cursor:pointer; inset:0; background:#1e324a; border:1px solid #335070; border-radius:999px; transition:.2s; }}
+  .slider:before {{ position:absolute; content:""; height:18px; width:18px; left:3px; bottom:3px; background:#cbd5e1; border-radius:50%; transition:.2s; }}
+  .switch input:checked + .slider {{ background:rgba(0,217,255,.28); border-color:var(--cyan); box-shadow:0 0 10px rgba(0,217,255,.35); }}
+  .switch input:checked + .slider:before {{ transform:translateX(22px); background:var(--cyan); }}
   .notice {{ background:rgba(251,191,36,.12); border:1px solid rgba(251,191,36,.35); color:#fde68a; padding:10px 14px; border-radius:10px; font-size:.84rem; margin-bottom:14px; }}
-  .toast {{ position:fixed; bottom:20px; right:20px; background:#0d233a; border:1px solid var(--cyan); color:#fff; padding:11px 16px; border-radius:10px; font-size:.86rem; box-shadow:0 8px 30px rgba(0,0,0,.45); display:none; z-index:99; }}
-  ul {{ margin:0; padding-left:18px; font-size:.85rem; line-height:1.6; }}
-  .stat-line {{ display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px solid rgba(255,255,255,.05); font-size:.88rem; }}
-  .stat-line:last-child {{ border-bottom:none; }}
+  .toast {{ position:fixed; bottom:18px; right:18px; background:#0d233a; border:1px solid var(--cyan); color:#fff; padding:10px 15px; border-radius:10px; font-size:.84rem; box-shadow:0 8px 28px rgba(0,0,0,.45); display:none; z-index:99; }}
 </style>
 </head>
 <body>
@@ -286,71 +263,60 @@ class StatusDashboard:
       </svg>
       <div>
         <h1>JARVIS Control Center <span class="live-dot {'on' if v_on else ''}" id="hdr-live-dot"></span></h1>
-        <div class="sub">Windows Desktop Edition · v{cfg_version} · Cloud API Mode</div>
+        <div class="sub">v{cfg_version}</div>
       </div>
     </div>
-    <div class="btn-group"><button type="button" class="btn-ghost" onclick="location.reload()">Refresh Status</button><button type="button" class="btn-ghost" style="border-color:rgba(251,113,133,.4);color:#fecdd3;" onclick="quitJarvis()">Quit</button></div>
+    <button type="button" class="btn-ghost" style="border-color:rgba(251,113,133,.45);color:#fecdd3;" onclick="quitJarvis()">Quit</button>
   </header>
 
   <nav class="tabs">
-    <button type="button" class="tab active" onclick="showTab('overview', this)">Home</button>
+    <button type="button" class="tab active" onclick="showTab('voice', this)">Voice & Controls</button>
     <button type="button" class="tab" onclick="showTab('apis', this)">API Keys</button>
-    <button type="button" class="tab" onclick="showTab('voice', this)">Settings</button>
   </nav>
 
   {settings_disabled_note}
 
-  <section id="panel-overview" class="panel active">
-    <div class="card" style="margin-bottom:16px; border-color:var(--border-strong);">
-      <div class="row-between" style="flex-wrap:wrap; gap:10px; margin-bottom:10px;">
-        <h2 style="margin:0;">JARVIS Command & Chat</h2>
-        <div class="btn-group" style="flex-wrap:wrap;">
-          <button type="button" class="btn-ghost" onclick="sendQuickCmd('morning briefing')">Morning Briefing</button>
-          <button type="button" class="btn-ghost" onclick="sendQuickCmd('work mode')">Work Mode</button>
-          <button type="button" class="btn-ghost" onclick="sendQuickCmd('focus mode')">Focus Mode</button>
-          <button type="button" class="btn-ghost" onclick="sendQuickCmd('full report')">Full Report</button>
-          <button type="button" class="btn-ghost" onclick="sendQuickCmd('/todos')">Todos</button>
+  <section id="panel-voice" class="panel active">
+    <div class="card">
+      <div class="switch-list">
+        <div class="switch-row">
+          <div>
+            <div class="switch-title">Floating Orb</div>
+            <div class="muted small" id="orb-state-txt">{'ON' if hud_on else 'OFF'}</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="opt-hud_enabled" {orb_checked} onchange="toggleOrb(this)" />
+            <span class="slider"></span>
+          </label>
         </div>
-      </div>
-      <div id="chat-log" style="max-height:260px; overflow-y:auto; background:#050b14; border:1px solid rgba(56,189,248,.18); border-radius:10px; padding:12px; margin-bottom:10px; font-size:.92rem; line-height:1.45;">
-        <div class="muted small">JARVIS online. Type a message in English, Hindi, or Hinglish — or use voice via the Floating Orb.</div>
-      </div>
-      <div class="key-row" style="margin-top:0;">
-        <input type="text" id="chat-input" placeholder="Ask JARVIS anything or run a command..." autocomplete="off" onkeydown="if(event.key==='Enter') sendChat()" />
-        <button type="button" class="btn-sm" id="btn-chat-send" onclick="sendChat()">Send</button>
+        <div class="switch-row">
+          <div>
+            <div class="switch-title">Microphone</div>
+            <div class="muted small" id="mic-state-txt">{'ON' if v_on else 'OFF'}</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="opt-mic_live" {mic_checked} onchange="toggleMic(this)" />
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="switch-row">
+          <div>
+            <div class="switch-title">Auto-Start Mic</div>
+            <div class="muted small">Launch par mic apne aap ON ho</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="opt-voice_auto_start" {auto_mic_checked} onchange="saveAutoMic(this)" />
+            <span class="slider"></span>
+          </label>
+        </div>
       </div>
     </div>
-    <div class="card" style="border-color:var(--border-strong);">
-      <div class="row-between" style="flex-wrap:wrap; gap:10px;">
-        <div style="display:flex; align-items:center; gap:10px;">
-          <h2 style="margin:0;">Live Voice & Orb</h2>
-          <span class="{v_badge_cls}" id="live-voice-badge">{v_state}</span>
-        </div>
-        <div class="btn-group" style="align-items:center;">
-          <button type="button" class="btn-ghost" id="btn-orb-toggle" onclick="toggleOrb()">{hud_btn_lbl}</button>
-          <button type="button" class="btn-sm" id="btn-mic-toggle" onclick="toggleMic()">{v_btn_lbl}</button>
-        </div>
-      </div>
-      <div class="grid" style="margin-top:12px;">
-        <div><span class="muted small">Last Heard</span><div id="live-last-heard" style="margin-top:3px; font-size:.9rem;">{v_heard}</div></div>
-        <div><span class="muted small">Last Reply</span><div id="live-last-reply" style="margin-top:3px; font-size:.9rem; color:#bae6fd;">{v_reply}</div></div>
-      </div>
-    </div>
-  </section>
 
-  <section id="panel-apis" class="panel">
-    <div class="grid">{providers_html}</div>
-    <div style="margin-top:16px; display:flex; justify-content:flex-end; gap:10px;">
-      <button type="button" onclick="saveAllKeys()">Save All Entered Keys</button>
-    </div>
-  </section>
-
-  <section id="panel-voice" class="panel">
-    <div class="card" style="margin-bottom:16px;">
+    <div class="card">
       <h2>Voice & Wake Word</h2>
       <div class="grid">
         <div class="field">
-          <label for="opt-tts_voice">Speaking Voice (Male Natural)</label>
+          <label for="opt-tts_voice">Voice (Male)</label>
           <select id="opt-tts_voice">{voice_opts}</select>
         </div>
         <div class="field">
@@ -358,26 +324,26 @@ class StatusDashboard:
           <input type="text" id="opt-voice_wake_word" value="{html.escape(str(settings.get('voice_wake_word', 'hey jarvis')))}" />
         </div>
         <div class="field">
-          <label for="opt-voice_language_mode">Language Mode</label>
+          <label for="opt-voice_language_mode">Language</label>
           <select id="opt-voice_language_mode">
-            <option value="hinglish" {'selected' if cur_lang=='hinglish' else ''}>Hinglish (Auto Hindi + English)</option>
+            <option value="hinglish" {'selected' if cur_lang=='hinglish' else ''}>Hinglish (Hindi + English)</option>
             <option value="en" {'selected' if cur_lang=='en' else ''}>English</option>
             <option value="hi" {'selected' if cur_lang=='hi' else ''}>Hindi</option>
           </select>
         </div>
       </div>
-    </div>
-    <div class="card">
-      <h2>Voice & Controls</h2>
-      <div class="toggle-grid">{toggles_html}</div>
-      <div class="row-between" style="margin-top:16px; flex-wrap:wrap; gap:10px;">
-        <button type="button" class="btn-ghost" onclick="pruneMemory()">Clean Old Memory</button>
+      <div style="display:flex; justify-content:flex-end; margin-top:6px;">
         <button type="button" onclick="savePreferences()">Save Settings</button>
       </div>
     </div>
   </section>
 
-
+  <section id="panel-apis" class="panel">
+    <div class="grid">{providers_html}</div>
+    <div style="margin-top:4px; display:flex; justify-content:flex-end;">
+      <button type="button" onclick="saveAllKeys()">Save All Entered Keys</button>
+    </div>
+  </section>
 </div>
 
 <div id="toast" class="toast"></div>
@@ -392,18 +358,20 @@ function toast(msg, ok=true) {{
   el.style.borderColor = ok ? '#00d9ff' : '#fb7185';
   el.style.display = 'block';
   clearTimeout(window._tTimer);
-  window._tTimer = setTimeout(() => el.style.display = 'none', 3200);
+  window._tTimer = setTimeout(() => el.style.display = 'none', 2800);
 }}
 
 function showTab(name, btn) {{
   document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
   document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-  document.getElementById('panel-' + name).classList.add('active');
-  btn.classList.add('active');
+  const target = document.getElementById('panel-' + name);
+  if (target) target.classList.add('active');
+  if (btn) btn.classList.add('active');
 }}
 
 function toggleKey(pid, btn) {{
   const inp = document.getElementById('key-' + pid);
+  if (!inp) return;
   if (inp.type === 'password') {{ inp.type = 'text'; btn.textContent = 'Hide'; }}
   else {{ inp.type = 'password'; btn.textContent = 'Show'; }}
 }}
@@ -440,8 +408,7 @@ async function saveSingleKey(pid) {{
   const {{ out }} = await apiPost('/api/save-settings', {{ keys: {{ [pid]: val }} }});
   if (out.ok) {{
     applySavedKeyUI(pid, out);
-    toast(pid.toUpperCase() + ' key saved securely.');
-    if (typeof refreshLiveStatus === 'function') refreshLiveStatus();
+    toast(pid.toUpperCase() + ' key saved.');
   }} else {{
     toast('Failed: ' + (out.error || 'unknown'), false);
   }}
@@ -450,15 +417,15 @@ async function saveSingleKey(pid) {{
 async function saveAllKeys() {{
   const keys = {{}};
   PROVIDER_IDS.forEach(pid => {{
-    const v = document.getElementById('key-' + pid).value.trim();
+    const el = document.getElementById('key-' + pid);
+    const v = el ? el.value.trim() : '';
     if (v) keys[pid] = v;
   }});
   if (!Object.keys(keys).length) {{ toast('No new keys entered.', false); return; }}
   const {{ out }} = await apiPost('/api/save-settings', {{ keys }});
   if (out.ok) {{
     Object.keys(keys).forEach(pid => applySavedKeyUI(pid, out));
-    toast('Saved ' + Object.keys(keys).length + ' API key(s) securely.');
-    if (typeof refreshLiveStatus === 'function') refreshLiveStatus();
+    toast('Saved ' + Object.keys(keys).length + ' API key(s).');
   }} else {{
     toast('Save failed: ' + (out.error || 'unknown'), false);
   }}
@@ -467,97 +434,77 @@ async function saveAllKeys() {{
 async function testProvider(pid) {{
   const st = document.getElementById('status-' + pid);
   const b = document.getElementById('badge-' + pid);
-  st.textContent = 'Checking…';
-  const key = document.getElementById('key-' + pid).value.trim();
+  if (st) st.textContent = 'Checking…';
+  const inp = document.getElementById('key-' + pid);
+  const key = inp ? inp.value.trim() : '';
   const {{ out }} = await apiPost('/api/test-provider', {{ provider: pid, api_key: key }});
-  st.textContent = out.detail || (out.ok ? 'API key verified' : 'Failed');
-  b.textContent = out.ok ? 'Active' : 'Inactive';
-  b.className = out.ok ? 'badge ok' : 'badge err';
-  toast(pid.toUpperCase() + ': ' + st.textContent, !!out.ok);
+  if (st) st.textContent = out.detail || (out.ok ? 'API key verified' : 'Failed');
+  if (b) {{
+    b.textContent = out.ok ? 'Active' : 'Inactive';
+    b.className = out.ok ? 'badge ok' : 'badge err';
+  }}
+  toast(pid.toUpperCase() + ': ' + (out.detail || (out.ok ? 'OK' : 'Failed')), !!out.ok);
+}}
+
+async function toggleOrb(el) {{
+  if (el) el.disabled = true;
+  const want = el ? !!el.checked : undefined;
+  const {{ out }} = await apiPost('/api/hud-toggle', want === undefined ? {{}} : {{ enabled: want }});
+  if (el) el.disabled = false;
+  if (out.ok) {{
+    const on = !!out.enabled;
+    if (el) el.checked = on;
+    const lbl = document.getElementById('orb-state-txt');
+    if (lbl) lbl.textContent = on ? 'ON' : 'OFF';
+    toast(on ? 'Floating Orb ON' : 'Floating Orb OFF');
+  }} else {{
+    if (el) el.checked = !el.checked;
+    toast('Orb toggle failed: ' + (out.error || 'unavailable'), false);
+  }}
+}}
+
+async function toggleMic(el) {{
+  if (el) el.disabled = true;
+  const {{ out }} = await apiPost('/api/voice-toggle', {{}});
+  if (el) el.disabled = false;
+  if (out.ok) {{
+    const on = !!out.enabled;
+    if (el) el.checked = on;
+    const lbl = document.getElementById('mic-state-txt');
+    if (lbl) lbl.textContent = on ? 'ON' : 'OFF';
+    const dot = document.getElementById('hdr-live-dot');
+    if (dot) dot.className = on ? 'live-dot on' : 'live-dot';
+    toast(on ? 'Mic ON' : 'Mic OFF');
+  }} else {{
+    if (el) el.checked = !el.checked;
+    toast('Mic failed: ' + (out.error || 'unavailable'), false);
+  }}
+}}
+
+async function saveAutoMic(el) {{
+  const val = el ? !!el.checked : false;
+  const {{ out }} = await apiPost('/api/save-settings', {{ prefs: {{ voice_auto_start: val }} }});
+  toast(out.ok ? (val ? 'Auto-Start Mic ON' : 'Auto-Start Mic OFF') : 'Save failed', !!out.ok);
 }}
 
 async function savePreferences() {{
   const prefs = {{}};
-  ['tts_voice', 'voice_wake_word', 'voice_language_mode', 'voice_follow_up_sec', 'voice_stt_provider'].forEach(id => {{
+  ['tts_voice', 'voice_wake_word', 'voice_language_mode'].forEach(id => {{
     const el = document.getElementById('opt-' + id);
     if (el) prefs[id] = typeof el.value === 'string' ? el.value.trim() : el.value;
   }});
-  ['hud_enabled', 'voice_auto_start', 'voice_barge_in_enabled'].forEach(id => {{
+  ['hud_enabled', 'voice_auto_start'].forEach(id => {{
     const el = document.getElementById('opt-' + id);
-    if (el) prefs[id] = el.checked;
+    if (el) prefs[id] = !!el.checked;
   }});
   const {{ out }} = await apiPost('/api/save-settings', {{ prefs }});
-  toast(out.ok ? 'Settings saved live.' : ('Save failed: ' + (out.error || 'unknown')), !!out.ok);
+  toast(out.ok ? 'Settings saved.' : ('Save failed: ' + (out.error || 'unknown')), !!out.ok);
 }}
 
 async function quitJarvis() {{
   if (!window.confirm('Close JARVIS now?')) return;
   await apiPost('/api/quit', {{}});
-  toast('JARVIS is shutting down…');
-}}
-
-async function sendQuickCmd(cmd) {{
-  const inp = document.getElementById('chat-input');
-  if (inp) inp.value = cmd;
-  return sendChat();
-}}
-
-async function sendChat() {{
-  const inp = document.getElementById('chat-input');
-  const log = document.getElementById('chat-log');
-  const btn = document.getElementById('btn-chat-send');
-  const msg = inp ? inp.value.trim() : '';
-  if (!msg) return;
-  inp.value = '';
-  if (btn) btn.disabled = true;
-  if (log) {{
-    const u = document.createElement('div');
-    u.style.marginBottom = '6px';
-    u.innerHTML = '<strong style="color:#67e8f9;">You:</strong> ' + msg.replace(/</g,'&lt;');
-    log.appendChild(u);
-    log.scrollTop = log.scrollHeight;
-  }}
-  const {{ out }} = await apiPost('/api/chat', {{ message: msg }});
-  if (btn) btn.disabled = false;
-  if (log) {{
-    const a = document.createElement('div');
-    a.style.marginBottom = '10px';
-    a.style.color = out.ok ? '#e2f7ff' : '#fda4af';
-    const text = String(out.reply || out.error || 'No response').replace(/</g,'&lt;').replace(/\\n/g,'<br>');
-    a.innerHTML = '<strong style="color:#38bdf8;">JARVIS:</strong> ' + text;
-    log.appendChild(a);
-    log.scrollTop = log.scrollHeight;
-  }}
-  if (typeof refreshLiveStatus === 'function') refreshLiveStatus();
-}}
-
-async function toggleMic() {{
-  const btn = document.getElementById('btn-mic-toggle');
-  if (btn) btn.disabled = true;
-  const {{ out }} = await apiPost('/api/voice-toggle', {{}});
-  if (btn) btn.disabled = false;
-  if (out.ok) {{
-    toast(out.enabled ? 'Mic ON — sun raha hoon!' : 'Mic OFF.');
-    refreshLiveStatus();
-  }} else {{
-    toast('Mic toggle failed: ' + (out.error || 'unavailable'), false);
-  }}
-}}
-
-async function toggleOrb() {{
-  const btn = document.getElementById('btn-orb-toggle');
-  if (btn) btn.disabled = true;
-  const {{ out }} = await apiPost('/api/hud-toggle', {{}});
-  if (btn) btn.disabled = false;
-  if (out.ok) {{
-    const on = !!out.enabled;
-    if (btn) btn.textContent = on ? 'Close Orb' : 'Launch Orb';
-    const chk = document.getElementById('opt-hud_enabled');
-    if (chk) chk.checked = on;
-    toast(on ? 'Floating Orb launched!' : 'Floating Orb closed.');
-  }} else {{
-    toast('Orb toggle failed: ' + (out.error || 'unavailable'), false);
-  }}
+  toast('Closing JARVIS…');
 }}
 
 async function refreshLiveStatus() {{
@@ -567,52 +514,22 @@ async function refreshLiveStatus() {{
     const data = await res.json();
     const v = data.voice || {{}};
     const h = data.hud || {{}};
-    const badge = document.getElementById('live-voice-badge');
-    const backend = document.getElementById('live-voice-backend');
-    const btn = document.getElementById('btn-mic-toggle');
-    const orbBtn = document.getElementById('btn-orb-toggle');
-    const orbChk = document.getElementById('opt-hud_enabled');
-    const heard = document.getElementById('live-last-heard');
-    const reply = document.getElementById('live-last-reply');
-    if (badge) {{
-      badge.textContent = (v.state || 'disabled').toUpperCase();
-      badge.className = v.enabled ? 'badge ok' : 'badge';
-    }}
-    const hdrDot = document.getElementById('hdr-live-dot');
-    if (hdrDot) hdrDot.className = v.enabled ? 'live-dot on' : 'live-dot';
-    if (backend) backend.textContent = 'STT: ' + (v.stt_backend || 'auto');
-    if (btn) btn.textContent = v.enabled ? 'Turn Mic OFF' : 'Turn Mic ON';
+    const dot = document.getElementById('hdr-live-dot');
+    if (dot) dot.className = v.enabled ? 'live-dot on' : 'live-dot';
+    const micChk = document.getElementById('opt-mic_live');
+    const micLbl = document.getElementById('mic-state-txt');
+    if (micChk && !micChk.disabled) micChk.checked = !!v.enabled;
+    if (micLbl) micLbl.textContent = v.enabled ? 'ON' : 'OFF';
     if (typeof h.enabled === 'boolean') {{
-      const orbOn = typeof h.running === 'boolean' ? (h.running || h.enabled) : h.enabled;
-      if (orbBtn) orbBtn.textContent = orbOn ? 'Close Orb' : 'Launch Orb';
-      if (orbChk) orbChk.checked = h.enabled;
+      const orbChk = document.getElementById('opt-hud_enabled');
+      const orbLbl = document.getElementById('orb-state-txt');
+      if (orbChk && !orbChk.disabled) orbChk.checked = !!h.enabled;
+      if (orbLbl) orbLbl.textContent = h.enabled ? 'ON' : 'OFF';
     }}
-    if (heard) heard.textContent = v.last_heard || '—';
-    if (reply) reply.textContent = v.last_reply || '—';
   }} catch (_e) {{}}
 }}
 
-setInterval(() => {{
-  const panel = document.getElementById('panel-overview');
-  if (panel && panel.classList.contains('active')) refreshLiveStatus();
-}}, 3000);
-
-async function pruneMemory() {{
-  const {{ out }} = await apiPost('/api/prune-memory', {{}});
-  if (out.ok) {{
-    toast('Expired memory pruned.');
-    setTimeout(() => location.reload(), 800);
-  }} else {{
-    toast('Prune failed: ' + (out.error || 'unavailable'), false);
-  }}
-}}
-
-async function rollback(id) {{
-  if (!window.confirm('Restore this snapshot? Existing files may be overwritten or removed.')) return;
-  const {{ out }} = await apiPost('/api/rollback', {{ id }});
-  alert(out.ok ? 'Rolled back: ' + id : 'Failed: ' + (out.error || 'unknown'));
-  location.reload();
-}}
+setInterval(refreshLiveStatus, 3000);
 </script>
 </body>
 </html>"""
@@ -758,7 +675,13 @@ async function rollback(id) {{
                         self._send_json(501, {"ok": False, "error": "Orb toggle API not configured"})
                         return
                     try:
-                        res = dash.hud_toggle_fn()
+                        if "enabled" in parsed:
+                            try:
+                                res = dash.hud_toggle_fn(bool(parsed["enabled"]))
+                            except TypeError:
+                                res = dash.hud_toggle_fn()
+                        else:
+                            res = dash.hud_toggle_fn()
                         self._send_json(200 if res.get("ok", True) else 400, res)
                     except Exception as exc:
                         self._send_json(500, {"ok": False, "error": str(exc)})

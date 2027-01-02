@@ -340,11 +340,11 @@ class JarvisApp:
                 self.hud.stop()
         return {"ok": True, "settings": self._dashboard_get_settings()}
 
-    def _dashboard_toggle_hud(self) -> Dict[str, object]:
-        """Launch or close the Floating Orb live from the Dashboard."""
+    def _dashboard_toggle_hud(self, desired_enabled: Optional[bool] = None) -> Dict[str, object]:
+        """Turn the Floating Orb ON or OFF live from the Dashboard."""
         env_path = self.config.base_dir / ".env"
         currently_on = bool(self.hud._running) if not self.headless else bool(self.config.hud_enabled)
-        want_on = not currently_on
+        want_on = (not currently_on) if desired_enabled is None else bool(desired_enabled)
         self.config.hud_enabled = want_on
         try:
             save_env_key("JARVIS_HUD_ENABLED", "true" if want_on else "false", env_path)
