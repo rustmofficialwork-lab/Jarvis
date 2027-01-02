@@ -197,9 +197,9 @@ class JarvisApp:
         self._running = False
 
 
-    def _voice_handle_command(self, raw_text: str) -> str:
-        """Handle a hands-free voice command cleanly without showing text popups around the orb."""
-        return self.handle_command(raw_text)
+    def _voice_handle_command(self, raw_text: str, on_stream_sentence=None) -> str:
+        """Handle a hands-free voice command with low-latency streaming TTS support."""
+        return self.handle_command(raw_text, on_stream_sentence=on_stream_sentence)
 
     def _skill_context(self) -> Dict[str, object]:
         return {
@@ -453,8 +453,10 @@ class JarvisApp:
             },
         }
 
-    def handle_command(self, raw_text: str) -> str:
+    def handle_command(self, raw_text: str, *, on_stream_sentence=None) -> str:
         """Pass a user command to the central Brain router."""
+        if on_stream_sentence is not None:
+            return self.brain.handle_command(raw_text, on_stream_sentence=on_stream_sentence)
         return self.brain.handle_command(raw_text)
 
     def run_self_test(self) -> Dict[str, object]:
@@ -574,6 +576,11 @@ class JarvisApp:
                 threading.Thread(target=_greet_on_launch, name="jarvis-startup-greeting", daemon=True).start()
         if self.config.proactive_enabled and not self.headless:
             self.proactive.start()
+        try:
+            from skills.timer_skill import restore_pending_reminders
+            restore_pending_reminders(self._skill_context())
+        except Exception:
+            pass
         if self.config.device_bridge_enabled:
             if self.device_bridge.start():
                 hint = f" (token file: {self.device_bridge.token_path})" if self.device_bridge.token_path else ""

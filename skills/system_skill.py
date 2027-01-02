@@ -9,12 +9,28 @@ import subprocess
 import sys
 from typing import Dict
 
-from core.desktop_automation import open_application
+import core.desktop_automation as _desktop_auto
+from core.desktop_automation import (
+    close_application,
+    dictate_text as _dictate_text,
+    media_control as _media_control,
+    open_application,
+    set_brightness as _set_brightness,
+    window_control as _window_control,
+)
 from core.proactive import collect_system_metrics
 from core.vision import capture_screenshot
 
-SKILL_DESCRIPTION = "Time, date, battery/RAM/CPU status, open apps, volume, lock PC, screenshot."
-SKILL_ACTIONS = ["get_time", "get_date", "system_status", "open_app", "set_volume", "lock_pc", "screenshot"]
+SKILL_DESCRIPTION = (
+    "Time, date, battery/RAM/CPU status, open/close apps, volume, media, brightness, "
+    "window control, dictation, clipboard, active window, lock PC, screenshot."
+)
+SKILL_ACTIONS = [
+    "get_time", "get_date", "system_status", "open_app", "close_app",
+    "set_volume", "media_control", "set_brightness", "window_control",
+    "dictate_text", "clipboard_copy", "clipboard_read", "active_window",
+    "lock_pc", "screenshot",
+]
 
 
 def get_time() -> Dict[str, object]:
@@ -44,6 +60,44 @@ def system_status() -> Dict[str, object]:
 
 def open_app(app: str) -> Dict[str, object]:
     return open_application(app)
+
+
+def close_app(app: str) -> Dict[str, object]:
+    return close_application(app)
+
+
+def media_control(action: str, steps: int = 5) -> Dict[str, object]:
+    return _media_control(action, steps=steps)
+
+
+def set_brightness(level: int) -> Dict[str, object]:
+    return _set_brightness(level)
+
+
+def window_control(action: str) -> Dict[str, object]:
+    return _window_control(action)
+
+
+def dictate_text(text: str) -> Dict[str, object]:
+    return _dictate_text(text)
+
+
+def clipboard_copy(text: str) -> Dict[str, object]:
+    return _desktop_auto.set_clipboard_text(text)
+
+
+def clipboard_read() -> Dict[str, object]:
+    txt = _desktop_auto.get_clipboard_text()
+    if not txt:
+        return {"ok": False, "error": "Clipboard khali hai Boss."}
+    return {"ok": True, "text": txt, "output": txt[:800]}
+
+
+def active_window() -> Dict[str, object]:
+    title = _desktop_auto.get_active_window_title()
+    if not title:
+        return {"ok": False, "error": "Active window title detect nahi hua."}
+    return {"ok": True, "title": title, "output": f"Abhi active window hai: {title}"}
 
 
 def set_volume(level: int) -> Dict[str, object]:

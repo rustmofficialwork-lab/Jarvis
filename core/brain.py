@@ -56,6 +56,12 @@ class Brain:
         self.reflex = reflex
         self.runtime: BrainRuntime | None = None
         self.persona = PersonaEngine(user_title=config.user_title, default_language=config.voice_language_mode)
+        self._session_context: Dict[str, str] = {
+            "last_app": "",
+            "last_youtube": "",
+            "last_file": "",
+            "last_reply": "",
+        }
 
     def attach_runtime(self, runtime: BrainRuntime) -> None:
         """Attach runtime services after the application composition root builds them."""
@@ -364,7 +370,12 @@ class Brain:
             lines.append(line)
         return "\n".join(lines)
 
-    def handle_command(self, raw_text: str) -> str:
+    def handle_command(
+        self,
+        raw_text: str,
+        *,
+        on_stream_sentence: Optional[Callable[[str], None]] = None,
+    ) -> str:
         """Execute one request through the selected route and record its outcome."""
         runtime = self.runtime
         if runtime is None:
@@ -540,6 +551,21 @@ class Brain:
         if low in {"voice doctor", "/voice doctor"}:
             return json.dumps(runtime.voice_ctrl.get_diagnostics(), ensure_ascii=False, indent=2)
 
+        # Quick clipboard copy of last reply ("ye copy karo", "copy that", "last answer copy karo")
+        if re.fullmatch(
+            r"(?:ye\s+copy\s+kar(?:o|\s+do)|copy\s+(?:that|it|this|last\s+(?:reply|answer))|last\s+(?:answer|reply)\s+copy\s+karo)",
+            low.rstrip("?!."),
+        ):
+            last_ans = self._session_context.get("last_reply", "").strip()
+            if not last_ans:
+                return "Copy karne ke liye abhi koi recent answer nahi hai Boss."
+            res = runtime.skills.execute("system_skill", "clipboard_copy", {"text": last_ans}, context=runtime.skill_context())
+            return str(res.get("output") or res.get("error") or "Copied.")
+
+        # Resolve natural follow-up pronouns ("usko band karo", "close it", "wahi dobara chalao")
+        text = self._resolve_session_pronouns(text)
+        low = text.lower()
+
         # Quietly learn natural non-sensitive personal facts ("mera naam ...", "main Delhi me rehta hoon")
         learned_note = self._auto_learn_personal_facts(text)
 
@@ -552,19 +578,23 @@ class Brain:
                 if sub and sub.strip():
                     replies.append(sub.strip())
             if replies:
-                return " ".join(replies)
+                combined = " ".join(replies)
+                self._session_context["last_reply"] = combined[:4000]
+                return combined
 
         # Instant warm human response for everyday social turns (greetings, mood, thanks, good night)
         social_reply = self._try_social_turn(text, runtime)
         if social_reply:
             self.memory.add_turn("user", text)
             self.memory.add_turn("assistant", social_reply)
+            self._session_context["last_reply"] = social_reply[:4000]
             return social_reply
 
         # If the user purely introduced their name/city/preference, acknowledge warmly right away
         if learned_note:
             self.memory.add_turn("user", text)
             self.memory.add_turn("assistant", learned_note)
+            self._session_context["last_reply"] = learned_note[:4000]
             return learned_note
 
         runtime.hud.set_state("THINKING")
@@ -616,6 +646,8 @@ class Brain:
                     )
                     ok = bool(result.get("ok"))
                     reply = str(result.get("output") or result.get("error"))
+                    if ok:
+                        self._record_session_context(match.skill, match.action, match.params, result)
 
             elif decision.route == "rag" and decision.reflex_match:
                 result = runtime.skills.execute(
@@ -635,6 +667,7 @@ class Brain:
             else:
                 rag_hits = runtime.rag.search(text, top_k=2)
                 rag_context = "\n".join(f"[{hit['source']}] {hit['text'][:350]}" for hit in rag_hits)
+                desktop_context = self._collect_live_desktop_context(text, runtime)
                 live_web_context = ""
                 live_web_summary = ""
                 if self._needs_live_web_check(text):
@@ -673,6 +706,8 @@ class Brain:
                 llm_sections: List[str] = []
                 if conversation_context:
                     llm_sections.append(f"Recent conversation:\n{conversation_context}")
+                if desktop_context:
+                    llm_sections.append(desktop_context)
                 if live_web_context:
                     llm_sections.append(
                         f"Verified live web search results (summarize naturally in plain language):\n{live_web_context}"
@@ -685,6 +720,7 @@ class Brain:
                     system_prompt=system_prompt,
                     tier=decision.tier,
                     task_type=decision.task_type,
+                    on_stream_sentence=on_stream_sentence,
                 )
                 if not ok and live_web_summary:
                     reply = live_web_summary
@@ -699,6 +735,8 @@ class Brain:
         runtime.benchmark.record(decision.route, elapsed_ms, ok)
         self.memory.add_turn("user", text)
         self.memory.add_turn("assistant", reply)
+        if reply:
+            self._session_context["last_reply"] = str(reply)[:4000]
         self.memory.record_episode(
             command=text,
             route=decision.route,
@@ -708,6 +746,72 @@ class Brain:
         )
         runtime.hud.set_state("IDLE")
         return reply
+
+    def _resolve_session_pronouns(self, text: str) -> str:
+        """Resolve natural Hinglish/English follow-up pronouns using active session context."""
+        raw = (text or "").strip()
+        low = re.sub(r"\s+", " ", raw.lower()).strip(" ?!.,।")
+        if not low:
+            return raw
+        last_app = self._session_context.get("last_app", "").strip()
+        if last_app and re.fullmatch(
+            r"(?:usko\s+band\s+kar(?:o|\s+do)|ise\s+band\s+kar(?:o|\s+do)|close\s+(?:it|that|that\s+app)|band\s+kar\s+do)",
+            low,
+        ):
+            return f"close {last_app}"
+        last_yt = self._session_context.get("last_youtube", "").strip()
+        if last_yt and re.fullmatch(
+            r"(?:wahi\s+dobara\s+chalao|play\s+(?:it|that)\s+again|dobara\s+chalao)",
+            low,
+        ):
+            return f"play {last_yt} on youtube"
+        return raw
+
+    def _record_session_context(
+        self,
+        skill: str,
+        action: str,
+        params: Dict[str, object],
+        result: Dict[str, object],
+    ) -> None:
+        if skill == "system_skill" and action == "open_app":
+            app = str(result.get("app") or params.get("app") or "").strip()
+            if app and not app.startswith("http"):
+                self._session_context["last_app"] = app
+        elif skill == "web_skill" and action == "play_youtube":
+            q = str(result.get("query") or params.get("query") or "").strip()
+            if q:
+                self._session_context["last_youtube"] = q
+        elif skill == "files_skill" and action in {"find_user_file", "open_latest_download"}:
+            p = str(result.get("path") or "").strip()
+            if p:
+                self._session_context["last_file"] = p
+
+    def _collect_live_desktop_context(self, text: str, runtime: BrainRuntime) -> str:
+        """Attach active window title and safe clipboard text when user asks about 'isko'/'this'/clipboard."""
+        low = (text or "").strip().lower()
+        needs_clipboard = bool(
+            re.search(
+                r"\b(?:isko|ise|isme|is\s+error|is\s+code|is\s+text|clipboard|copied|"
+                r"explain\s+this|fix\s+this|translate\s+this|summarize\s+this|rewrite\s+this|"
+                r"email\s+bana|hindi\s+me\s+(?:translate|samjhao)|english\s+me\s+translate)\b",
+                low,
+            )
+        )
+        sections: List[str] = []
+        if not runtime.headless or needs_clipboard:
+            try:
+                from core.desktop_automation import get_active_window_title, get_clipboard_text
+                win_title = get_active_window_title()
+                if win_title:
+                    sections.append(f"Active desktop window: {win_title}")
+                if needs_clipboard:
+                    clip = get_clipboard_text(max_chars=2500)
+                    if clip and not is_sensitive_memory(clip):
+                        sections.append(f"User's copied clipboard text:\n{clip}")
+            except Exception:
+                pass
+        return "\n".join(sections)
 
     def _get_pending_todo_count(self) -> int:
         try:
@@ -933,18 +1037,28 @@ class Brain:
         tier: str,
         task_type: str,
         max_hops: int = 3,
+        on_stream_sentence: Optional[Callable[[str], None]] = None,
     ) -> tuple[str, bool, str]:
-        """Run bounded ReAct tool loop with parallel batching; returns in 1 call if no tool is requested."""
+        """Run bounded ReAct tool loop with parallel batching and optional first-sentence streaming."""
         prompt = user_prompt
         seen_calls: set[str] = set()
         last_err = ""
         for _hop in range(max(1, int(max_hops)) + 1):
-            llm_response = runtime.llm.generate(
-                prompt,
-                system=system_prompt,
-                tier=tier,
-                task_type=task_type,
-            )
+            if on_stream_sentence is not None and hasattr(runtime.llm, "generate_stream"):
+                llm_response = runtime.llm.generate_stream(
+                    prompt,
+                    system=system_prompt,
+                    tier=tier,
+                    task_type=task_type,
+                    on_sentence=on_stream_sentence,
+                )
+            else:
+                llm_response = runtime.llm.generate(
+                    prompt,
+                    system=system_prompt,
+                    tier=tier,
+                    task_type=task_type,
+                )
             text = llm_response.text
             if llm_response.error:
                 last_err = llm_response.error

@@ -536,19 +536,65 @@ class RealtimeVoiceController:
                 cue_timer = threading.Timer(0.38, lambda cmd=command: self._speak_cue_async("thinking", cmd))
                 cue_timer.daemon = True
                 cue_timer.start()
+
+            stream_q: "queue.Queue[Optional[str]]" = queue.Queue(maxsize=32)
+            stream_state = {"started": False}
+            stream_thread: Optional[threading.Thread] = None
+
+            def _stream_speaker() -> None:
+                # Wait briefly for any in-flight thinking cue so sentences never overlap
+                cue_t0 = self._cue_thread
+                if cue_t0 and cue_t0.is_alive() and cue_t0 is not threading.current_thread():
+                    cue_t0.join(timeout=3.0)
+                while True:
+                    chunk = stream_q.get()
+                    if chunk is None:
+                        break
+                    if not self._enabled.is_set() or self._stop.is_set():
+                        continue
+                    self._status("speaking", "JARVIS is speaking.")
+                    try:
+                        if self.tts_speak:
+                            self.tts_speak(chunk)
+                    except Exception:
+                        log.exception("Streaming TTS chunk failed")
+
+            def _on_stream_sentence(sentence: str) -> None:
+                nonlocal stream_thread
+                clean_s = (sentence or "").strip()
+                if not clean_s or not self.tts_speak or not self._enabled.is_set() or self._stop.is_set():
+                    return
+                if cue_timer is not None:
+                    cue_timer.cancel()
+                if not stream_state["started"]:
+                    stream_state["started"] = True
+                    stream_thread = threading.Thread(target=_stream_speaker, name="jarvis-stream-tts", daemon=True)
+                    stream_thread.start()
+                try:
+                    stream_q.put(clean_s, timeout=5.0)
+                except queue.Full:
+                    pass
+
             try:
-                reply = self.command_handler(command)
+                try:
+                    reply = self.command_handler(command, on_stream_sentence=_on_stream_sentence)  # type: ignore[call-arg]
+                except TypeError:
+                    reply = self.command_handler(command)
             except Exception:
                 log.exception("Voice command handler failed")
                 reply = "Command execute karte waqt error aaya."
             finally:
                 if cue_timer is not None:
                     cue_timer.cancel()
+                if stream_state["started"]:
+                    stream_q.put(None)
             cue_t = self._cue_thread
             if cue_t and cue_t.is_alive() and cue_t is not threading.current_thread():
                 cue_t.join(timeout=4.0)
+            if stream_thread is not None and stream_thread.is_alive():
+                stream_thread.join(timeout=45.0)
             self._last_reply = str(reply or "")[:400]
-            if reply and self.tts_speak and self._enabled.is_set():
+            if not stream_state["started"] and reply and self.tts_speak and self._enabled.is_set():
                 self._status("speaking", "JARVIS is speaking.")
                 try:
                     self.tts_speak(str(reply))

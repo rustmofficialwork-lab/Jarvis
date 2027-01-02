@@ -9,8 +9,8 @@ from typing import Dict, List
 
 from core.desktop_automation import browser_extract_text
 
-SKILL_DESCRIPTION = "Open URLs, extract webpage text, check live weather, and run live web searches safely."
-SKILL_ACTIONS = ["open_url", "fetch_page", "search_web", "get_weather"]
+SKILL_DESCRIPTION = "Open URLs, play YouTube videos, extract webpage text, check live weather, and run live web searches safely."
+SKILL_ACTIONS = ["open_url", "play_youtube", "fetch_page", "search_web", "get_weather"]
 
 
 def open_url(url: str) -> Dict[str, object]:
@@ -137,3 +137,28 @@ def get_weather(city: str = "", context: Dict[str, object] | None = None) -> Dic
                 "output": f"Live weather check ({target or 'today'}): {top.get('snippet') or top.get('title')}",
             }
         return {"ok": False, "error": f"Live weather fetch nahi ho paaya: {exc}"}
+
+
+def play_youtube(query: str) -> Dict[str, object]:
+    """Play the top matching YouTube video for a voice query directly in the browser."""
+    clean = (query or "").strip(" ?!.,।")
+    if not clean:
+        return open_url("https://www.youtube.com")
+    search_url = f"https://www.youtube.com/results?search_query={urllib.parse.quote_plus(clean)}"
+    target_url = search_url
+    try:
+        from core.http_client import request_text
+        raw = request_text(search_url, timeout=6.0)
+        m = re.search(r'"videoId"\s*:\s*"([A-Za-z0-9_-]{11})"', raw)
+        if m:
+            target_url = f"https://www.youtube.com/watch?v={m.group(1)}"
+    except Exception:
+        pass
+    if not webbrowser.open(target_url):
+        return {"ok": False, "error": f"Browser could not open YouTube URL: {target_url}"}
+    return {
+        "ok": True,
+        "url": target_url,
+        "query": clean,
+        "output": f"YouTube par '{clean}' chala diya Boss.",
+    }

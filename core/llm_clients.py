@@ -543,6 +543,189 @@ class LLMRouter:
             task_type=resolved_task,
         )
 
+    def _stream_openai_compatible(
+        self,
+        provider: str,
+        prompt: str,
+        system: str,
+        tier: str,
+        temperature: float,
+        max_tokens: int,
+        timeout: int,
+        on_sentence,
+    ) -> tuple[str, str]:
+        """Stream SSE chunks from Cerebras/Groq/OpenRouter/NVIDIA and emit completed sentences immediately."""
+        if provider == "cerebras":
+            api_key = self.config.cerebras_api_key
+            model = self.config.cerebras_model
+            url = "https://api.cerebras.ai/v1/chat/completions"
+            headers = {"Authorization": f"Bearer {api_key}"}
+        elif provider == "groq":
+            api_key = self.config.groq_api_key
+            model = self.config.groq_pro_model if tier == "pro" else self.config.groq_fast_model
+            url = "https://api.groq.com/openai/v1/chat/completions"
+            headers = {"Authorization": f"Bearer {api_key}"}
+        elif provider == "openrouter":
+            api_key = self.config.openrouter_api_key
+            model = self.config.openrouter_model
+            url = "https://openrouter.ai/api/v1/chat/completions"
+            headers = {
+                "Authorization": f"Bearer {api_key}",
+                "HTTP-Referer": "https://github.com/rustmofficialwork-lab/Jarvis",
+                "X-Title": "JARVIS Desktop",
+            }
+        elif provider == "nvidia":
+            api_key = self.config.nvidia_api_key
+            model = self.config.nvidia_model
+            url = "https://integrate.api.nvidia.com/v1/chat/completions"
+            headers = {"Authorization": f"Bearer {api_key}"}
+        else:
+            raise ValueError(f"SSE streaming unsupported for {provider}")
+
+        messages = ([{"role": "system", "content": system}] if system else []) + [
+            {"role": "user", "content": prompt}
+        ]
+        body = json.dumps({
+            "model": model,
+            "messages": messages,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+            "stream": True,
+        }).encode("utf-8")
+        req = urllib.request.Request(
+            url,
+            data=body,
+            headers={"Content-Type": "application/json", "Accept": "text/event-stream", "User-Agent": "JARVIS-Desktop/5.9.1", **headers},
+            method="POST",
+        )
+        full_parts: List[str] = []
+        buf = ""
+        suppress_stream = False
+        checked_start = False
+
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            for raw_line in resp:
+                line = raw_line.decode("utf-8", errors="ignore").strip()
+                if not line or not line.startswith("data:"):
+                    continue
+                payload_str = line[5:].strip()
+                if payload_str == "[DONE]":
+                    break
+                try:
+                    chunk = json.loads(payload_str)
+                except json.JSONDecodeError:
+                    continue
+                choices = chunk.get("choices") or []
+                if not choices:
+                    continue
+                delta = (choices[0].get("delta") or {}).get("content") or ""
+                if not delta:
+                    continue
+                full_parts.append(delta)
+                buf += delta
+                if not checked_start and buf.strip():
+                    checked_start = True
+                    # Never speak raw JSON tool_call payloads aloud while streaming
+                    if buf.lstrip().startswith(("{", "```")):
+                        suppress_stream = True
+                if on_sentence and not suppress_stream:
+                    while True:
+                        m = re.search(r"([.!?।])(?:\s+|$)|\n", buf)
+                        if not m:
+                            break
+                        cut = m.end()
+                        cand = buf[:cut].strip()
+                        if len(cand) < 18 and len(buf) < 90 and not buf[cut:].strip():
+                            break
+                        buf = buf[cut:].lstrip()
+                        if cand:
+                            try:
+                                on_sentence(cand)
+                            except Exception:
+                                pass
+
+        if on_sentence and not suppress_stream and buf.strip():
+            try:
+                on_sentence(buf.strip())
+            except Exception:
+                pass
+        return "".join(full_parts).strip(), model
+
+    def generate_stream(
+        self,
+        prompt: str,
+        system: str = "",
+        tier: str = "fast",
+        use_cache: bool = True,
+        temperature: float = 0.4,
+        max_tokens: int = 1200,
+        task_type: Optional[str] = None,
+        on_sentence=None,
+    ) -> LLMResponse:
+        """Stream LLM response sentence-by-sentence for <1s voice latency, with safe fallback to generate()."""
+        if on_sentence is None:
+            return self.generate(
+                prompt, system=system, tier=tier, use_cache=use_cache,
+                temperature=temperature, max_tokens=max_tokens, task_type=task_type,
+            )
+        resolved_task = task_type if task_type in TASK_TYPES else self.classify_request(prompt, tier=tier)
+        cache_key = ""
+        if self.cache and use_cache:
+            cache_key = self.cache.make_key(prompt, system, tier)
+            hit = self.cache.get(cache_key)
+            if hit is not None:
+                if not hit.lstrip().startswith(("{", "```")):
+                    try:
+                        on_sentence(hit)
+                    except Exception:
+                        pass
+                return LLMResponse(
+                    text=hit, provider="cache", model="sqlite-cache",
+                    cached=True, latency_ms=0.5, task_type=resolved_task,
+                )
+
+        sse_providers = {"cerebras", "groq", "openrouter", "nvidia"}
+        for provider in self.select_provider_order(resolved_task):
+            if provider not in sse_providers:
+                break
+            if self._is_cooling_down(provider) or not self._provider_key(provider):
+                continue
+            start = time.perf_counter()
+            try:
+                req_timeout = self._task_timeout(resolved_task, provider)
+                text, model = self._stream_openai_compatible(
+                    provider, prompt, system, tier, temperature, max_tokens, req_timeout, on_sentence
+                )
+                latency = (time.perf_counter() - start) * 1000.0
+                if self._validate_response(text):
+                    cost = self._estimate_cost(provider, prompt + system, text)
+                    if self.cache and use_cache and cache_key:
+                        self.cache.set(cache_key, text, provider=provider)
+                    self._record_usage(provider, model, prompt + system, text, cost)
+                    self._record_telemetry(provider, ok=True, latency_ms=latency)
+                    self.last_provider = provider
+                    self.last_latency_ms = round(latency, 1)
+                    return LLMResponse(
+                        text=text, provider=provider, model=model,
+                        cached=False, latency_ms=round(latency, 1),
+                        estimated_cost_usd=cost, task_type=resolved_task,
+                    )
+            except Exception as exc:
+                self._record_telemetry(provider, ok=False, error=_format_http_error(exc))
+                continue
+
+        # Fallback cleanly to non-streaming generate() (e.g. Gemini, OpenAI, or offline)
+        res = self.generate(
+            prompt, system=system, tier=tier, use_cache=use_cache,
+            temperature=temperature, max_tokens=max_tokens, task_type=resolved_task,
+        )
+        if res.text and not res.text.lstrip().startswith(("{", "```")):
+            try:
+                on_sentence(res.text)
+            except Exception:
+                pass
+        return res
+
     def _call_with_retry(
         self,
         provider: str,

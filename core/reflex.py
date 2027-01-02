@@ -213,8 +213,77 @@ class ReflexEngine:
         m_vol = re.search(r"\bvolume\s*(?:to|ko|set)?\s*(\d{1,3})\s*%?", low)
         if m_vol:
             return ReflexMatch("system_skill", "set_volume", {"level": max(0, min(100, int(m_vol.group(1))))})
+        if re.search(r"\b(?:volume\s+(?:up|badhao|zyada|increase|high)|awaz\s+badhao)\b", low):
+            return ReflexMatch("system_skill", "media_control", {"action": "volume_up", "steps": 6})
+        if re.search(r"\b(?:volume\s+(?:down|kam|decrease|low)|awaz\s+kam(?:\s+karo)?)\b", low):
+            return ReflexMatch("system_skill", "media_control", {"action": "volume_down", "steps": 6})
         if re.search(r"\b(?:mute|awaz band)\b", low):
             return ReflexMatch("system_skill", "set_volume", {"level": 0})
+
+        # Media controls (works on YouTube, Spotify, VLC, Chrome, etc.)
+        if re.search(r"\b(?:pause\s+(?:karo|music|video|song|media)|play\s+pause|resume\s+(?:music|video|song)|gaana\s+roko|video\s+roko)\b", low) or low_no_q in {"pause", "resume"}:
+            return ReflexMatch("system_skill", "media_control", {"action": "play_pause"})
+        if re.search(r"\b(?:next\s+(?:song|track|video)|agla\s+gaana|next\s+karo)\b", low):
+            return ReflexMatch("system_skill", "media_control", {"action": "next"})
+        if re.search(r"\b(?:previous\s+(?:song|track|video)|pichla\s+gaana|pichhla\s+gaana)\b", low):
+            return ReflexMatch("system_skill", "media_control", {"action": "previous"})
+
+        # Display brightness
+        m_bright = re.search(r"\bbrightness\s*(?:to|ko|set)?\s*(\d{1,3})\s*%?", low)
+        if m_bright:
+            return ReflexMatch("system_skill", "set_brightness", {"level": max(5, min(100, int(m_bright.group(1))))})
+        if re.search(r"\bbrightness\s+(?:full|max|100|zyada|high)\b", low):
+            return ReflexMatch("system_skill", "set_brightness", {"level": 100})
+        if re.search(r"\bbrightness\s+(?:low|kam|dim)\b", low):
+            return ReflexMatch("system_skill", "set_brightness", {"level": 35})
+
+        # Window controls
+        if re.search(r"\b(?:minimize\s+window|window\s+minimize(?:\s+karo)?)\b", low):
+            return ReflexMatch("system_skill", "window_control", {"action": "minimize"})
+        if re.search(r"\b(?:maximize\s+window|window\s+maximize(?:\s+karo)?)\b", low):
+            return ReflexMatch("system_skill", "window_control", {"action": "maximize"})
+        if re.search(r"\b(?:switch\s+window|window\s+switch(?:\s+karo)?|next\s+window)\b", low):
+            return ReflexMatch("system_skill", "window_control", {"action": "switch"})
+        if re.search(r"\b(?:show\s+desktop|desktop\s+dikhao)\b", low):
+            return ReflexMatch("system_skill", "window_control", {"action": "show_desktop"})
+
+        # Hands-free voice dictation ("type karo: ...", "likho ...")
+        m_type = re.match(r"^(?:type\s+karo|type\s+this|type|dictate|likho)\s*[:,-]?\s+(.+)$", text, flags=re.IGNORECASE)
+        if m_type and not re.search(r"\b(?:type of|data type)\b", low):
+            return ReflexMatch("system_skill", "dictate_text", {"text": m_type.group(1).strip()})
+
+        # Direct YouTube play ("YouTube par Arijit Singh chalao", "play lo-fi on youtube")
+        m_yt = re.match(r"^(?:youtube\s+(?:par|pe|me)\s+)(.+?)(?:\s+(?:chalao|play\s+karo|lagao|bajao))?$", text, flags=re.IGNORECASE)
+        if not m_yt:
+            m_yt = re.match(r"^(?:play|chalao|lagao)\s+(.+?)\s+(?:on\s+youtube|youtube\s+(?:par|pe))$", text, flags=re.IGNORECASE)
+        if m_yt:
+            return ReflexMatch("web_skill", "play_youtube", {"query": m_yt.group(1).strip()})
+
+        # Persistent reminders list
+        if re.search(r"\b(?:my reminders|list reminders|show reminders|mere reminders|reminders batao|reminders dikhao)\b", low):
+            return ReflexMatch("timer_skill", "list_reminders", {})
+
+        # Local file finder & latest download opener
+        if re.search(r"\b(?:last download|latest download|recent download)\b", low) and re.search(r"\b(?:open|kholo|dikhao)\b", low):
+            return ReflexMatch("files_skill", "open_latest_download", {})
+        m_find_file = re.match(
+            r"^(?:find|search|locate|dhundo|dhoondo)\s+(?:my\s+|meri\s+)?(?:file|pdf|doc|document)\s+(.+?)(?:\s+(?:open|kholo))?$",
+            text,
+            flags=re.IGNORECASE,
+        )
+        if not m_find_file:
+            m_find_file = re.match(
+                r"^(?:my|meri|mera)\s+(.+?)\s+(?:file\s+)?(?:kahan\s+hai|dhundo|dhoondo|open\s+karo|kholo)$",
+                text,
+                flags=re.IGNORECASE,
+            )
+            if m_find_file and not re.search(r"\b(?:pdf|doc|docx|xls|xlsx|ppt|txt|zip|csv|jpg|png|resume|invoice|report|notes|file)\b", low):
+                m_find_file = None
+        if m_find_file:
+            want_open = bool(re.search(r"\b(?:open|kholo)\b", low))
+            q_file = re.sub(r"\b(?:file|open karo|kholo|open)\b", "", m_find_file.group(1), flags=re.IGNORECASE).strip()
+            if q_file:
+                return ReflexMatch("files_skill", "find_user_file", {"query": q_file, "open_file": want_open})
 
         # Screenshot
         if re.search(r"\b(?:screenshot|screen shot|screen capture)\b", low):
@@ -285,6 +354,15 @@ class ReflexEngine:
         # Autonomous Builder trigger (word boundaries prevent "happy" matching "app")
         if _BUILDER_ACTION_RE.search(low) and _BUILDER_TARGET_RE.search(low):
             return ReflexMatch("_core", "build_project", {"request": text})
+
+        # Close apps (EN + Hinglish)
+        m_close = re.match(r"^(?:close|quit|band karo)\s+([a-zA-Z0-9 ._-]{2,32})$", low)
+        if not m_close:
+            m_close = re.match(r"^([a-zA-Z0-9 ._-]{2,32})\s+(?:band karo|close karo|band kar do)$", low)
+        if m_close and not re.search(r"\b(?:and then|aur phir)\b", low):
+            target = m_close.group(1).strip()
+            if target not in {"jarvis", "pc", "computer", "laptop", "system", "awaz", "mic", "microphone"}:
+                return ReflexMatch("system_skill", "close_app", {"app": target})
 
         # Open apps (EN + Hinglish) — defer multi-step prompts to the 4-Agent Swarm
         m_open = re.match(r"^(?:open|launch|start|kholo)\s+(.+)$", low)
