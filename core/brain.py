@@ -6,6 +6,7 @@ import json
 import re
 import time
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Callable, Dict, List, Optional
 
 from config import JarvisConfig
@@ -855,8 +856,61 @@ class Brain:
             pass
         return ""
 
-    def build_startup_greeting(self, metrics: Optional[Dict[str, object]] = None) -> str:
-        """Build JARVIS's personalized, time-of-day aware startup greeting."""
+    def _has_online_llm(self, runtime: Optional[BrainRuntime]) -> bool:
+        """Return True if a cloud AI provider is configured and ready to compose live responses."""
+        if runtime is None or getattr(runtime, "llm", None) is None:
+            return False
+        try:
+            configured = self.config.configured_cloud_providers()
+            if configured:
+                return True
+            if hasattr(runtime.llm, "configured_providers"):
+                return bool(runtime.llm.configured_providers())
+        except Exception:
+            pass
+        return False
+
+    def compose_live_speech(
+        self,
+        *,
+        event: str,
+        context_facts: Dict[str, object],
+        runtime: Optional[BrainRuntime],
+        fallback: str,
+    ) -> str:
+        """Let JARVIS's own AI brain compose a fresh, natural spoken line for the moment (no fixed script)."""
+        if not self._has_online_llm(runtime):
+            return fallback
+        try:
+            facts_text = ", ".join(f"{k}={v}" for k, v in context_facts.items() if v not in (None, "", []))
+            system_prompt = (
+                "You are JARVIS — an intelligent, self-aware Iron-Man style personal AI assistant. "
+                "Decide naturally what to say right now in 1 or 2 short, crisp spoken sentences in natural Hinglish/English. "
+                "Never use robotic canned phrases like 'System ready. JARVIS is online.' or markdown/emojis. "
+                "Sound genuinely alive, aware of the moment, and helpful."
+            )
+            user_prompt = f"Moment: {event}\nLive context: {facts_text}\nSpeak naturally right now:"
+            resp = runtime.llm.generate(
+                user_prompt,
+                system=system_prompt,
+                tier="fast",
+                task_type="chat",
+            )
+            candidate = re.sub(r"\s+", " ", (resp.text or "").strip().strip('"\''))
+            if resp.provider != "offline" and 6 <= len(candidate) <= 260:
+                return candidate
+        except Exception:
+            pass
+        return fallback
+
+    def build_startup_greeting(
+        self,
+        metrics: Optional[Dict[str, object]] = None,
+        *,
+        runtime: Optional[BrainRuntime] = None,
+        just_provisioned: bool = False,
+    ) -> str:
+        """Build JARVIS's personalized, context-aware startup greeting using its live AI brain when online."""
         live_metrics = metrics
         if live_metrics is None:
             try:
@@ -864,15 +918,52 @@ class Brain:
                 live_metrics = collect_system_metrics()
             except Exception:
                 live_metrics = None
-        return self.persona.build_startup_greeting(
+        pending_todos = self._get_pending_todo_count()
+        user_name = self._saved_user_name()
+        fallback = self.persona.build_startup_greeting(
             metrics=live_metrics,
-            pending_todos=self._get_pending_todo_count(),
-            user_name=self._saved_user_name(),
+            pending_todos=pending_todos,
+            user_name=user_name,
+            just_provisioned=just_provisioned,
+        )
+        if not self._has_online_llm(runtime):
+            return fallback
+
+        now = datetime.now()
+        last_topic = ""
+        try:
+            recent = self.memory.recent_turns(limit=2)
+            for t in reversed(recent):
+                if t.get("role") == "user" and t.get("content"):
+                    last_topic = str(t["content"])[:90]
+                    break
+        except Exception:
+            pass
+        batt = live_metrics.get("battery_pct") if isinstance(live_metrics, dict) else None
+        facts: Dict[str, object] = {
+            "time": now.strftime("%I:%M %p").lstrip("0"),
+            "day": now.strftime("%A"),
+            "user_name": user_name or self.persona.user_title,
+            "first_time_after_setup": just_provisioned,
+            "battery_pct": int(round(float(batt))) if isinstance(batt, (int, float)) else None,
+            "pending_todos": pending_todos if pending_todos > 0 else None,
+            "last_topic": last_topic or None,
+        }
+        event = "first_launch_after_setup" if just_provisioned else "app_startup_greeting"
+        return self.compose_live_speech(
+            event=event,
+            context_facts=facts,
+            runtime=runtime,
+            fallback=fallback,
         )
 
     def _try_social_turn(self, text: str, runtime: BrainRuntime) -> Optional[str]:
         low = (text or "").strip().lower()
         if not low or has_negation(low):
+            return None
+        # When an online AI provider is configured, let JARVIS's own AI brain respond naturally
+        # instead of short-circuiting with fixed offline templates.
+        if self._has_online_llm(runtime):
             return None
         metrics = None
         if any(tok in low for tok in ("morning", "gm", "suprabhat")):

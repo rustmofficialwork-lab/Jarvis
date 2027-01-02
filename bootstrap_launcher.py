@@ -678,16 +678,19 @@ def main() -> int:
             raise RuntimeError("JARVIS application files are missing. Reinstall JARVIS.")
 
         python = _runtime_is_ready()
+        just_provisioned = False
         if python is None:
+            just_provisioned = True
             start_setup_orb()
             python = provision_runtime()
             say("All declared Python dependencies are installed.")
-            update_setup_status("System Ready", state="SPEAKING")
-            announce_ready(python)
+            update_setup_status("Launching...", state="THINKING")
             stop_setup_orb()
 
         child_env = os.environ.copy()
         child_env["JARVIS_HOME"] = str(APP_DIR)
+        if just_provisioned:
+            child_env["JARVIS_JUST_PROVISIONED"] = "1"
         args = [str(python), str(APP_DIR / "main.py"), *sys.argv[1:]]
         if "--self-test" in sys.argv or "--headless" in sys.argv or "--command" in sys.argv:
             return subprocess.run(

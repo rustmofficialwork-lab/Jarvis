@@ -243,25 +243,102 @@ class PersonaEngine:
         metrics: Optional[Dict[str, object]] = None,
         pending_todos: int = 0,
         user_name: str = "",
+        just_provisioned: bool = False,
+        rng: random.Random | None = None,
     ) -> str:
-        """Build a warm, time-of-day aware JARVIS startup greeting with live context."""
+        """Build a warm, time-of-day aware JARVIS startup greeting with live context (offline fallback)."""
         dt = now or _dt.datetime.now()
         hour = dt.hour
         title = (user_name or self.user_title or "Boss").strip()
         time_str = dt.strftime("%I:%M %p").lstrip("0")
 
-        if 5 <= hour < 12:
-            opener = f"Good morning {title}! {time_str} ho rahe hain."
-            closer = "Bataiye aaj kahan se shuru karein?"
+        if just_provisioned:
+            openers = [
+                f"Sab modules ready ho gaye hain {title} — main online hoon.",
+                f"Setup complete ho gaya {title}, ab main poori tarah ready hoon.",
+                f"All set {title}! Voice aur desktop control dono ready hain.",
+            ]
+            closers = [
+                "Bataiye sabse pehle kya karna hai?",
+                "Koi bhi command dijiye, main sun raha hoon.",
+                "Boliye, kahan se shuru karein?",
+            ]
+            opener = self._pick_from_list("startup:provisioned:open", openers, rng=rng)
+            closer = self._pick_from_list("startup:provisioned:close", closers, rng=rng)
+        elif 5 <= hour < 12:
+            opener = self._pick_from_list(
+                "startup:morning:open",
+                [
+                    f"Good morning {title}! {time_str} ho rahe hain.",
+                    f"Good morning {title}! Abhi {time_str} baje hain.",
+                    f"Good morning {title}, {time_str} ho rahe hain — naya din shuru!",
+                ],
+                rng=rng,
+            )
+            closer = self._pick_from_list(
+                "startup:morning:close",
+                [
+                    "Bataiye aaj kahan se shuru karein?",
+                    "Aaj ka kya plan hai?",
+                    "Main ready hoon — boliye kya karna hai?",
+                ],
+                rng=rng,
+            )
         elif 12 <= hour < 17:
-            opener = f"Good afternoon {title}! {time_str} baj rahe hain."
-            closer = "Sab systems online hain — boliye kya karna hai?"
+            opener = self._pick_from_list(
+                "startup:afternoon:open",
+                [
+                    f"Good afternoon {title}! {time_str} baj rahe hain.",
+                    f"Afternoon {title}, {time_str} ho rahe hain.",
+                    f"Hey {title}, {time_str} baj gaye hain.",
+                ],
+                rng=rng,
+            )
+            closer = self._pick_from_list(
+                "startup:afternoon:close",
+                [
+                    "Boliye abhi kis cheez me help karu?",
+                    "Sab ready hai — bataiye kya karna hai?",
+                    "Kaam kaisa chal raha hai? Boliye kya karu?",
+                ],
+                rng=rng,
+            )
         elif 17 <= hour < 22:
-            opener = f"Good evening {title}! {time_str} ho rahe hain."
-            closer = "Kaam wrap up karna hai ya kuch naya start karein?"
+            opener = self._pick_from_list(
+                "startup:evening:open",
+                [
+                    f"Good evening {title}! {time_str} ho rahe hain.",
+                    f"Evening {title}, {time_str} baj rahe hain.",
+                    f"Hey {title}, shaam ke {time_str} ho rahe hain.",
+                ],
+                rng=rng,
+            )
+            closer = self._pick_from_list(
+                "startup:evening:close",
+                [
+                    "Kaam wrap up karna hai ya kuch naya start karein?",
+                    "Bataiye aaj shaam kya karna hai?",
+                    "Main ready hoon — boliye kya help chahiye?",
+                ],
+                rng=rng,
+            )
         else:
-            opener = f"Late night mode on hai {title}, {time_str} ho rahe hain."
-            closer = "Main ready hoon — bas aaram ka bhi dhyan rakhna."
+            opener = self._pick_from_list(
+                "startup:night:open",
+                [
+                    f"Late night mode on hai {title}, {time_str} ho rahe hain.",
+                    f"Late night session chal raha hai {title}, {time_str} baj rahe hain.",
+                ],
+                rng=rng,
+            )
+            closer = self._pick_from_list(
+                "startup:night:close",
+                [
+                    "Main ready hoon — bas aaram ka bhi dhyan rakhna.",
+                    "Boliye kya karna hai, jaldi nipta dete hain.",
+                ],
+                rng=rng,
+            )
 
         extras: List[str] = []
         if isinstance(metrics, dict):

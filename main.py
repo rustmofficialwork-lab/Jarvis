@@ -564,9 +564,13 @@ class JarvisApp:
                     if not self._running:
                         return
                     try:
-                        greeting = self.brain.build_startup_greeting()
+                        just_provisioned = os.environ.get("JARVIS_JUST_PROVISIONED") == "1"
+                        greeting = self.brain.build_startup_greeting(
+                            runtime=self.runtime,
+                            just_provisioned=just_provisioned,
+                        )
                         if greeting:
-                            self.hud.set_state("SPEAKING")
+                            self.hud.set_state("SPEAKING", label="Speaking...")
                             self.voice.speak(greeting, blocking=True)
                     except Exception:
                         pass

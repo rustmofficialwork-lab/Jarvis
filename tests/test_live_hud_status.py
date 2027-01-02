@@ -63,6 +63,47 @@ class TestLiveHudStatus(unittest.TestCase):
         self.assertEqual(Brain._skill_hud_label("files_skill", "find_file"), "Searching Files...")
         self.assertEqual(Brain._skill_hud_label("system_skill", "open_app"), "Opening App...")
 
+    def test_brain_uses_live_llm_for_greeting_and_social_when_online(self) -> None:
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        from config import JarvisConfig
+        from core.memory import MemoryEngine
+        from core.persona import PersonaEngine
+        from core.reflex import ReflexEngine
+
+        with tempfile.TemporaryDirectory() as td:
+            cfg = JarvisConfig(base_dir=Path(td))
+            cfg.groq_api_key = "gsk-test-live-key"
+            mem = MemoryEngine(Path(td) / "jarvis.db")
+            brain = Brain(cfg, mem, ReflexEngine())
+
+            fake_resp = SimpleNamespace(
+                text="Hey Boss, sab naya setup ready hai — batao aaj kis project par kaam karein?",
+                provider="groq",
+                error="",
+            )
+            fake_llm = MagicMock()
+            fake_llm.generate.return_value = fake_resp
+            fake_runtime = SimpleNamespace(llm=fake_llm)
+
+            greeting = brain.build_startup_greeting(
+                metrics={"battery_pct": 85},
+                runtime=fake_runtime,
+                just_provisioned=True,
+            )
+            self.assertIn("naya setup ready hai", greeting)
+            fake_llm.generate.assert_called_once()
+
+            # Online social turn must defer to live AI brain (not return a fixed template)
+            self.assertIsNone(brain._try_social_turn("good morning", fake_runtime))
+
+        # Offline fallback varies across repeated calls (anti-repetition)
+        persona = PersonaEngine()
+        g1 = persona.build_startup_greeting(just_provisioned=True)
+        g2 = persona.build_startup_greeting(just_provisioned=True)
+        self.assertNotEqual(g1, g2)
+
 
 if __name__ == "__main__":
     unittest.main()
