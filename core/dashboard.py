@@ -523,7 +523,7 @@ async function sendChat() {{
     const a = document.createElement('div');
     a.style.marginBottom = '10px';
     a.style.color = out.ok ? '#e2f7ff' : '#fda4af';
-    const text = String(out.reply || out.error || 'No response').replace(/</g,'&lt;').replace(/\n/g,'<br>');
+    const text = String(out.reply || out.error || 'No response').replace(/</g,'&lt;').replace(/\\n/g,'<br>');
     a.innerHTML = '<strong style="color:#38bdf8;">JARVIS:</strong> ' + text;
     log.appendChild(a);
     log.scrollTop = log.scrollHeight;

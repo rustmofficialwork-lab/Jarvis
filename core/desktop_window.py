@@ -72,7 +72,11 @@ def open_native_app_window(
             except OSError:
                 pass
         try:
-            kwargs: dict = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+            kwargs: dict = {
+                "stdin": subprocess.DEVNULL,
+                "stdout": subprocess.DEVNULL,
+                "stderr": subprocess.DEVNULL,
+            }
             if os.name == "nt":
                 kwargs["creationflags"] = 0x08000000  # CREATE_NO_WINDOW for helper spawn
             subprocess.Popen(cmd, shell=False, **kwargs)

@@ -219,6 +219,7 @@ class VoiceEngine:
 
     def _run_player_interruptible(self, cmd: List[str], timeout: float = 60.0) -> bool:
         kwargs: dict = {
+            "stdin": subprocess.DEVNULL,
             "stdout": subprocess.DEVNULL,
             "stderr": subprocess.DEVNULL,
         }

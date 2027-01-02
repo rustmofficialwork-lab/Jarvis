@@ -34,9 +34,18 @@ DOWNLOAD_CACHE_DIR = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "JARVIS
 MARKER = RUNTIME_DIR / ".jarvis-dependencies.json"
 
 
+def _safe_print(text: str = "", end: str = "\n") -> None:
+    if sys.stdout is None:
+        return
+    try:
+        print(text, end=end, flush=True)
+    except (OSError, AttributeError, ValueError):
+        pass
+
+
 def say(message: str) -> None:
     line = f"[JARVIS SETUP] {message}"
-    print(line, flush=True)
+    _safe_print(line)
     try:
         LOG_DIR.mkdir(parents=True, exist_ok=True)
         with LOG_PATH.open("a", encoding="utf-8") as log:
@@ -90,13 +99,14 @@ def announce_ready(python_exe: Path | None = None) -> None:
             "$t=0; while($m.Position -lt $m.NaturalDuration.TimeSpan -and $t -lt 300){Start-Sleep -Milliseconds 100; $t++}; "
             "$m.Close()\"; "
             "rc = subprocess.run(['powershell', '-STA', '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', ps], "
-            "stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x08000000).returncode; "
+            "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x08000000).returncode; "
             "os.unlink(p) if os.path.exists(p) else None; "
             "raise SystemExit(rc)"
         )
         try:
             res = subprocess.run(
                 [str(python_exe), "-c", tts_code],
+                stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 timeout=20,
@@ -122,6 +132,7 @@ def announce_ready(python_exe: Path | None = None) -> None:
     try:
         subprocess.run(
             ["powershell", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script],
+            stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             timeout=15,
@@ -159,7 +170,7 @@ def download(url: str, destination: Path, max_retries: int = 5) -> None:
     for attempt in range(1, max_retries + 1):
         try:
             existing = part.stat().st_size if part.exists() else 0
-            headers = {"User-Agent": "JARVIS-FirstRun-Setup/5.5"}
+            headers = {"User-Agent": "JARVIS-FirstRun-Setup/5.9"}
             if existing > 0:
                 headers["Range"] = f"bytes={existing}-"
                 say(f"Resuming download from {existing // (1024 * 1024)} MB (attempt {attempt}/{max_retries})...")
@@ -184,9 +195,9 @@ def download(url: str, destination: Path, max_retries: int = 5) -> None:
                         done += len(chunk)
                         if total:
                             percent = min(100, int(done * 100 / total))
-                            print(f"\r[JARVIS SETUP] Downloading Python: {percent}%", end="", flush=True)
+                            _safe_print(f"\r[JARVIS SETUP] Downloading Python: {percent}%", end="")
             if total:
-                print(flush=True)
+                _safe_print()
             part.replace(destination)
             return
         except Exception as exc:
@@ -196,7 +207,7 @@ def download(url: str, destination: Path, max_retries: int = 5) -> None:
                 say(f"Download hiccup ({exc}); retrying automatically in {wait_sec}s (attempt {attempt}/{max_retries})...")
                 time.sleep(wait_sec)
             else:
-                print(flush=True)
+                _safe_print()
     if last_exc is not None:
         raise last_exc
 
@@ -218,6 +229,7 @@ def run_checked(
             cwd=str(APP_DIR),
             env=env,
             text=True,
+            stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             bufsize=1,
@@ -225,7 +237,7 @@ def run_checked(
         )
         assert process.stdout is not None
         for line in process.stdout:
-            print(line, end="", flush=True)
+            _safe_print(line, end="")
             log.write(line)
             log.flush()
             tail.append(line)
@@ -251,14 +263,26 @@ def requirements_fingerprint() -> str:
     return digest.hexdigest()
 
 
+def _resolve_runtime_python() -> Path:
+    venv_py = RUNTIME_DIR / "Scripts" / "python.exe"
+    return venv_py if venv_py.is_file() else (RUNTIME_DIR / "python.exe")
+
+
+def _resolve_runtime_pythonw(fallback_python: Path) -> Path:
+    for cand in (RUNTIME_DIR / "Scripts" / "pythonw.exe", RUNTIME_DIR / "pythonw.exe"):
+        if cand.is_file():
+            return cand
+    return fallback_python
+
 
 def _python_supports_jarvis(python_exe: Path) -> bool:
-    """Return True if python_exe runs cleanly and is Python 3.10+ with pip."""
+    """Return True if python_exe runs cleanly and is Python 3.10+."""
     if not python_exe.is_file():
         return False
     try:
         r = subprocess.run(
             [str(python_exe), "-c", "import sys; assert sys.version_info >= (3, 10)"],
+            stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             timeout=15,
@@ -268,6 +292,43 @@ def _python_supports_jarvis(python_exe: Path) -> bool:
         return r.returncode == 0
     except Exception:
         return False
+
+
+def _core_deps_installed(python_exe: Path) -> bool:
+    """Verify required runtime dependencies actually import in python_exe."""
+    if not python_exe.is_file():
+        return False
+    try:
+        r = subprocess.run(
+            [str(python_exe), "-c", "import PIL, edge_tts, pystray, numpy, sounddevice, speech_recognition"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=20,
+            check=False,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        return r.returncode == 0
+    except Exception:
+        return False
+
+
+def _runtime_is_ready() -> Path | None:
+    """Return ready runtime python.exe if marker matches and core deps import cleanly."""
+    python = _resolve_runtime_python()
+    if not python.is_file() or not MARKER.exists():
+        return None
+    try:
+        marker = json.loads(MARKER.read_text(encoding="utf-8"))
+        if (
+            marker.get("python") == PYTHON_VERSION
+            and marker.get("requirements") == requirements_fingerprint()
+            and _core_deps_installed(python)
+        ):
+            return python
+    except Exception:
+        pass
+    return None
 
 
 def find_existing_python() -> Path | None:
@@ -288,63 +349,72 @@ def find_existing_python() -> Path | None:
         if key in seen:
             continue
         seen.add(key)
-        # Skip the Microsoft Store stub (0-byte alias).
-        if "windowsapps" in key:
+        # Skip the Microsoft Store stub (0-byte alias) and our own private runtime.
+        if "windowsapps" in key or str(RUNTIME_DIR).lower() in key:
             continue
         if _python_supports_jarvis(cand):
             return cand
     return None
 
 
+def _ensure_pip(python_exe: Path) -> None:
+    try:
+        r = subprocess.run(
+            [str(python_exe), "-m", "pip", "--version"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=20,
+            check=False,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        if r.returncode == 0:
+            return
+    except Exception:
+        pass
+    run_checked([str(python_exe), "-m", "ensurepip", "--upgrade"], "Bootstrapping pip inside JARVIS runtime", 180)
+
+
 def provision_runtime() -> Path:
-    python = (RUNTIME_DIR / "Scripts" / "python.exe") if (RUNTIME_DIR / "Scripts" / "python.exe").is_file() else (RUNTIME_DIR / "python.exe")
     fingerprint = requirements_fingerprint()
-    if python.exists() and MARKER.exists():
-        try:
-            marker = json.loads(MARKER.read_text(encoding="utf-8"))
-            if (
-                marker.get("python") == PYTHON_VERSION
-                and marker.get("requirements") == fingerprint
-            ):
-                run_checked([str(python), "-m", "pip", "--version"], "Checking installed packages", 60)
-                say("Dependencies are already up to date.")
-                return python
-        except Exception:
-            say("Existing runtime needs repair; checking it again.")
+    ready = _runtime_is_ready()
+    if ready is not None:
+        say("Dependencies are already up to date.")
+        return ready
 
     RUNTIME_DIR.parent.mkdir(parents=True, exist_ok=True)
-    staging = RUNTIME_DIR.with_name("runtime-setup")
-    if staging.exists():
-        shutil.rmtree(staging, ignore_errors=True)
-    staging.mkdir(parents=True, exist_ok=True)
     DOWNLOAD_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    try:
+
+    # 1. Reuse existing working private runtime in-place (avoids venv path breakage & WinError 5 replace failures)
+    target_python = _resolve_runtime_python()
+    if not _python_supports_jarvis(target_python):
+        if RUNTIME_DIR.exists():
+            shutil.rmtree(RUNTIME_DIR, ignore_errors=True)
         existing_py = find_existing_python()
         if existing_py is not None:
-            say(f"Found existing Python at {existing_py} — skipping download!")
+            say(f"Found existing Python at {existing_py} — creating isolated JARVIS environment...")
             run_checked(
-                [str(existing_py), "-m", "venv", str(staging)],
+                [str(existing_py), "-m", "venv", str(RUNTIME_DIR)],
                 "Creating isolated JARVIS Python environment",
                 300,
             )
-            staging_python = staging / "Scripts" / "python.exe"
-            if not staging_python.is_file():
-                staging_python = staging / "python.exe"
+            target_python = _resolve_runtime_python()
         else:
+            RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
             installer = DOWNLOAD_CACHE_DIR / f"python-{PYTHON_VERSION}-amd64.exe"
             say(f"Downloading private Python {PYTHON_VERSION} (includes pip and Tk support)...")
             download(PYTHON_INSTALLER_URL, installer)
             install = subprocess.run(
                 [
                     str(installer), "/quiet", "InstallAllUsers=0",
-                    f"TargetDir={staging}", "Include_pip=1", "Include_tcltk=1",
+                    f"TargetDir={RUNTIME_DIR}", "Include_pip=1", "Include_tcltk=1",
                     "Include_launcher=0", "Include_test=0", "PrependPath=0",
                     "Shortcuts=0", "AssociateFiles=0",
                 ],
                 cwd=str(APP_DIR),
-                stdout=None,
-                stderr=None,
-                text=True,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
                 timeout=900,
                 check=False,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
@@ -354,49 +424,62 @@ def provision_runtime() -> Path:
                     "Python runtime installation failed "
                     f"(exit {install.returncode}). Full setup log: {LOG_PATH}"
                 )
-            staging_python = staging / "python.exe"
-            if not staging_python.is_file():
-                # Python installer exits 0 when that version is already registered elsewhere.
+            target_python = _resolve_runtime_python()
+            if not target_python.is_file():
                 fallback_py = find_existing_python()
                 if fallback_py is not None:
                     say(f"Using installed Python runtime at: {fallback_py}")
                     run_checked(
-                        [str(fallback_py), "-m", "venv", str(staging)],
+                        [str(fallback_py), "-m", "venv", str(RUNTIME_DIR)],
                         "Creating isolated JARVIS Python environment",
                         300,
                     )
-                    staging_python = staging / "Scripts" / "python.exe"
+                    target_python = _resolve_runtime_python()
                 else:
                     raise RuntimeError(
                         "Python installer completed but python.exe is missing. "
-                        "Please check 360 Total Security / antivirus quarantine and try again."
+                        "Please check antivirus quarantine and try again."
                     )
 
+    # 2. Ensure pip exists, then install required core packages first
+    _ensure_pip(target_python)
+    req_core = APP_DIR / "requirements.txt"
+    if req_core.is_file():
         run_checked(
             [
-                str(staging_python), "-m", "pip", "install",
-                "--disable-pip-version-check", "--retries", "3", "--timeout", "30",
-                "-r", str(APP_DIR / "requirements.txt"),
-                "-r", str(APP_DIR / "requirements-optional.txt"),
+                str(target_python), "-m", "pip", "install",
+                "--disable-pip-version-check", "--retries", "3", "--timeout", "45",
+                "-r", str(req_core),
             ],
-            "Downloading and installing JARVIS AI, voice, vision and automation dependencies",
-            2400,
+            "Downloading and installing core JARVIS voice, orb, and tray dependencies",
+            1800,
         )
-        (staging / ".jarvis-dependencies.json").write_text(
-            json.dumps(
-                {"python": PYTHON_VERSION, "requirements": fingerprint},
-                indent=2,
-            ),
-            encoding="utf-8",
-        )
-        if RUNTIME_DIR.exists():
-            shutil.rmtree(RUNTIME_DIR, ignore_errors=True)
-        staging.replace(RUNTIME_DIR)
-        say("Automatic setup completed successfully.")
-        return (RUNTIME_DIR / "Scripts" / "python.exe") if (RUNTIME_DIR / "Scripts" / "python.exe").is_file() else (RUNTIME_DIR / "python.exe")
-    finally:
-        if staging.exists():
-            shutil.rmtree(staging, ignore_errors=True)
+
+    # 3. Install optional AI/automation packages best-effort so one optional package never blocks launch
+    req_opt = APP_DIR / "requirements-optional.txt"
+    if req_opt.is_file():
+        try:
+            run_checked(
+                [
+                    str(target_python), "-m", "pip", "install",
+                    "--disable-pip-version-check", "--retries", "2", "--timeout", "45",
+                    "-r", str(req_opt),
+                ],
+                "Downloading and installing optional AI & automation dependencies",
+                1800,
+            )
+        except Exception as opt_exc:
+            say(f"Optional dependency warning (JARVIS will still launch cleanly): {opt_exc}")
+
+    MARKER.write_text(
+        json.dumps(
+            {"python": PYTHON_VERSION, "requirements": fingerprint},
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    say("Automatic setup completed successfully.")
+    return target_python
 
 
 def main() -> int:
@@ -405,11 +488,15 @@ def main() -> int:
             raise RuntimeError("This installer currently supports 64-bit Windows only.")
         if not (APP_DIR / "main.py").is_file():
             raise RuntimeError("JARVIS application files are missing. Reinstall JARVIS.")
-        start_setup_orb()
-        python = provision_runtime()
-        say("All declared Python dependencies are installed.")
-        announce_ready(python)
-        stop_setup_orb()
+
+        python = _runtime_is_ready()
+        if python is None:
+            start_setup_orb()
+            python = provision_runtime()
+            say("All declared Python dependencies are installed.")
+            announce_ready(python)
+            stop_setup_orb()
+
         child_env = os.environ.copy()
         child_env["JARVIS_HOME"] = str(APP_DIR)
         args = [str(python), str(APP_DIR / "main.py"), *sys.argv[1:]]
@@ -417,15 +504,16 @@ def main() -> int:
             return subprocess.run(
                 args, cwd=str(APP_DIR), env=child_env, check=False
             ).returncode
-        pythonw = RUNTIME_DIR / "pythonw.exe"
-        if not pythonw.exists():
-            pythonw = python
+        pythonw = _resolve_runtime_pythonw(python)
         subprocess.Popen(
             [str(pythonw), str(APP_DIR / "main.py"), *sys.argv[1:]],
             cwd=str(APP_DIR),
             env=child_env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
             close_fds=True,
-            creationflags=getattr(subprocess, "DETACHED_PROCESS", 0)
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
             | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
         )
         say("JARVIS is starting.")

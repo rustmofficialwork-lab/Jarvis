@@ -325,6 +325,33 @@ class TestVoiceAutomationAndParallelTools(unittest.TestCase):
             if saved_env is not None:
                 os.environ["JARVIS_VOICE_ENABLED"] = saved_env
 
+    def test_dashboard_js_valid_and_launcher_noconsole_safe(self) -> None:
+        import inspect
+        import re
+        import shutil as _shutil
+        import subprocess
+        import bootstrap_launcher
+
+        # 1. Dashboard rendered <script> must have zero JS syntax errors
+        app = JarvisApp(base_dir=self.root, headless=True)
+        try:
+            html_out = app.dashboard._render_html()
+        finally:
+            app.shutdown()
+        scripts = re.findall(r"<script>(.*?)</script>", html_out, flags=re.S)
+        self.assertTrue(scripts)
+        js_src = "\n".join(scripts)
+        self.assertNotIn(".replace(/\n/", js_src)
+        if _shutil.which("node"):
+            js_file = self.root / "dashboard_check.js"
+            js_file.write_text(js_src, encoding="utf-8")
+            res = subprocess.run(["node", "--check", str(js_file)], capture_output=True, text=True, check=False)
+            self.assertEqual(res.returncode, 0, msg=f"Dashboard JS syntax error:\n{res.stderr}")
+
+        # 2. Windowless --noconsole launcher must pass stdin=subprocess.DEVNULL to subprocesses
+        run_src = inspect.getsource(bootstrap_launcher.run_checked)
+        self.assertIn("stdin=subprocess.DEVNULL", run_src)
+
 
 if __name__ == "__main__":
     unittest.main()
