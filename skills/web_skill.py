@@ -65,30 +65,56 @@ def _parse_ddg_html(raw_html: str, max_results: int = 5) -> List[Dict[str, str]]
 
 
 def search_web(query: str, max_results: int = 5) -> Dict[str, object]:
-    """Perform a live web search via DuckDuckGo HTML endpoint (no API key required)."""
+    """Perform a live web search via DuckDuckGo HTML with automatic Instant Answer JSON fallback."""
     clean = (query or "").strip()
     if not clean:
         return {"ok": False, "error": "Empty search query."}
     lim = max(1, min(int(max_results), 8))
     url = f"https://html.duckduckgo.com/html/?q={urllib.parse.quote_plus(clean)}"
+    items: List[Dict[str, str]] = []
+    last_err = ""
     try:
         from core.http_client import request_text
         raw_html = request_text(url, timeout=10.0)
         items = _parse_ddg_html(raw_html, max_results=lim)
-        if not items:
-            return {"ok": True, "query": clean, "results": [], "output": f"No live results parsed for '{clean}'."}
-        lines = [
-            f"{i}. {item['title']} — {item['snippet']} ({item['url']})"
-            for i, item in enumerate(items, start=1)
-        ]
-        return {
-            "ok": True,
-            "query": clean,
-            "results": items,
-            "output": "\n".join(lines)[:2000],
-        }
     except Exception as exc:
-        return {"ok": False, "query": clean, "error": f"Web search failed: {exc}"}
+        last_err = str(exc)
+
+    if not items:
+        try:
+            from core.http_client import request_json
+            api_url = f"https://api.duckduckgo.com/?q={urllib.parse.quote_plus(clean)}&format=json&no_html=1&skip_disambig=1"
+            data = request_json(api_url, timeout=8.0)
+            abstract = str(data.get("AbstractText") or "").strip()
+            heading = str(data.get("Heading") or clean).strip()
+            abstract_url = str(data.get("AbstractURL") or "").strip()
+            if abstract:
+                items.append({"title": heading[:160], "url": abstract_url[:300], "snippet": abstract[:320]})
+            for rel in (data.get("RelatedTopics") or []):
+                if len(items) >= lim:
+                    break
+                if isinstance(rel, dict) and rel.get("Text"):
+                    txt = str(rel.get("Text")).strip()
+                    first_url = str(rel.get("FirstURL") or "").strip()
+                    items.append({"title": txt[:100], "url": first_url[:300], "snippet": txt[:260]})
+        except Exception as exc2:
+            if not last_err:
+                last_err = str(exc2)
+
+    if not items:
+        if last_err:
+            return {"ok": False, "query": clean, "error": f"Web search failed: {last_err}"}
+        return {"ok": True, "query": clean, "results": [], "output": f"No live results parsed for '{clean}'."}
+    lines = [
+        f"{i}. {item['title']} — {item['snippet']}" + (f" ({item['url']})" if item.get("url") else "")
+        for i, item in enumerate(items, start=1)
+    ]
+    return {
+        "ok": True,
+        "query": clean,
+        "results": items,
+        "output": "\n".join(lines)[:2000],
+    }
 
 
 def get_weather(city: str = "", context: Dict[str, object] | None = None) -> Dict[str, object]:

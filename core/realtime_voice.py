@@ -404,6 +404,7 @@ class RealtimeVoiceController:
         frames, silence, active = [], 0, False
         pre_roll = collections.deque(maxlen=6)  # ~480ms pre-roll so first words are never clipped
         last_wake = 0.0
+        noise_floor = float(self.cfg.energy_threshold) * 0.5
         frame_limit = max(1, int(self.cfg.max_utterance_sec * 1000 / self.cfg.frame_ms))
         while self._enabled.is_set() and not self._stop.is_set():
             if self._stream is None:
@@ -422,6 +423,8 @@ class RealtimeVoiceController:
             try:
                 raw = self._frames.get(timeout=0.25)
             except queue.Empty:
+                if not active and self._state == "listening_command" and not self._in_follow_up_window() and (time.monotonic() - last_wake > 15):
+                    self._status("idle_wake_wait", "Waiting for wake word.")
                 continue
             pcm = np.frombuffer(raw, dtype=np.int16)
             if pcm.size == 0:
@@ -444,11 +447,15 @@ class RealtimeVoiceController:
                     last_wake = time.monotonic()
                     self._follow_up_until = time.monotonic() + max(0.0, float(self.cfg.follow_up_window_sec))
                     self._status("listening_command", "Wake word detected.")
+                elif self._state == "listening_command" and not self._in_follow_up_window() and (time.monotonic() - last_wake > 15):
+                    # Follow-up window expired silently -> smoothly collapse orb back to wake-wait IDLE
+                    self._status("idle_wake_wait", "Waiting for wake word.")
                 # Without the wake engine, transcript fallback still requires the wake word (unless in follow-up window).
                 if self._wake is not None and not self._in_follow_up_window() and time.monotonic() - last_wake > 15:
                     continue
             rms = float(np.sqrt(np.mean((pcm.astype(np.float32) / 32768.0) ** 2)))
-            if rms >= self.cfg.energy_threshold:
+            effective_thresh = min(0.055, max(float(self.cfg.energy_threshold), noise_floor * 2.3))
+            if rms >= effective_thresh:
                 if not active and pre_roll:
                     frames.extend(pre_roll)
                     pre_roll.clear()
@@ -457,6 +464,9 @@ class RealtimeVoiceController:
                 active = True
                 self._status("listening_command", "Capturing speech.")
             elif not active:
+                # Slowly calibrate background fan/room noise floor without drifting into loud speech
+                if rms < 0.045:
+                    noise_floor = (noise_floor * 0.94) + (rms * 0.06)
                 pre_roll.append(pcm)
             elif active:
                 frames.append(pcm)

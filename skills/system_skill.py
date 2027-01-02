@@ -161,6 +161,7 @@ def lock_pc() -> Dict[str, object]:
         try:
             result = subprocess.run(
                 ["rundll32.exe", "user32.dll,LockWorkStation"],
+                stdin=subprocess.DEVNULL,
                 check=False,
                 timeout=5,
                 creationflags=0x08000000,

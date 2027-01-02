@@ -45,7 +45,7 @@ def capture_screenshot(output_path: Optional[Path] = None) -> Dict[str, object]:
             cli_cmds.append(("scrot", ["scrot", str(dest)]))
     for name, cmd in cli_cmds:
         try:
-            res = subprocess.run(cmd, capture_output=True, timeout=10, check=False)
+            res = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, timeout=10, check=False)
             if res.returncode == 0 and dest.exists() and dest.stat().st_size > 0:
                 return {"ok": True, "path": str(dest), "engine": name}
         except Exception:
@@ -64,6 +64,23 @@ def analyze_screen(llm: LLMRouter, prompt: str, keep_file: bool = False) -> Dict
         resp = llm.analyze_image(img_path, prompt or "Describe what is on this screen and highlight any errors.")
         analysis = (resp.text or "").strip()
         succeeded = bool(analysis) and resp.provider != "offline"
+        if not succeeded:
+            # Graceful live fallback: inspect active Windows UI tree (works even without a Gemini/OpenAI vision key)
+            try:
+                from core.ui_automation import format_ui_summary, inspect_active_window_ui
+                ui = inspect_active_window_ui(max_elements=20)
+                if ui.get("ok"):
+                    summary = format_ui_summary(ui)
+                    if summary:
+                        return {
+                            "ok": True,
+                            "analysis": f"Screen captured. {summary}",
+                            "provider": "windows-uia",
+                            "model": "uia-tree",
+                            "error": "",
+                        }
+            except Exception:
+                pass
         return {
             "ok": succeeded,
             "analysis": analysis if succeeded else "",

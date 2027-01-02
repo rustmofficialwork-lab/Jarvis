@@ -257,6 +257,23 @@ class JarvisConfig:
         ensure_directories(root)
         if load_env:
             load_dotenv_file(root / ".env")
+            try:
+                from core.secure_store import SecureCredentialStore
+                store = SecureCredentialStore(root)
+                for env_name in (
+                    "CEREBRAS_API_KEY",
+                    "GROQ_API_KEY",
+                    "GEMINI_API_KEY",
+                    "OPENROUTER_API_KEY",
+                    "NVIDIA_API_KEY",
+                    "OPENAI_API_KEY",
+                ):
+                    if not os.environ.get(env_name, "").strip():
+                        stored = store.get_secret(env_name, "")
+                        if stored:
+                            os.environ[env_name] = stored
+            except Exception:
+                pass
         ver = load_version_info(root)
         raw_order = os.environ.get("PROVIDER_ORDER", "cerebras,groq,gemini,openrouter,nvidia,offline")
         order = [p.strip().lower() for p in raw_order.split(",") if p.strip() and p.strip().lower() != "ollama"]

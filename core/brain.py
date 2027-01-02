@@ -656,7 +656,7 @@ class Brain:
                         context=runtime.skill_context(),
                     )
                     ok = bool(result.get("ok"))
-                    if ok and match.skill == "web_skill" and match.action in {"search_web", "get_news", "fetch_url"}:
+                    if ok and match.skill == "web_skill" and match.action in {"search_web", "get_news", "fetch_page"}:
                         reply = self._synthesize_web_result(text, result, runtime)
                     else:
                         reply = str(result.get("output") or result.get("error"))
@@ -755,6 +755,11 @@ class Brain:
                 if not ok and live_web_summary:
                     reply = live_web_summary
                     ok = True
+                if not ok:
+                    offline_social = self._try_social_turn(text, runtime, allow_online_defer=False)
+                    if offline_social:
+                        reply = offline_social
+                        ok = True
 
         except Exception as exc:
             ok = False
@@ -1028,13 +1033,13 @@ class Brain:
             fallback=fallback,
         )
 
-    def _try_social_turn(self, text: str, runtime: BrainRuntime) -> Optional[str]:
+    def _try_social_turn(self, text: str, runtime: BrainRuntime, *, allow_online_defer: bool = True) -> Optional[str]:
         low = (text or "").strip().lower()
         if not low or has_negation(low):
             return None
         # When an online AI provider is configured, let JARVIS's own AI brain respond naturally
         # instead of short-circuiting with fixed offline templates.
-        if self._has_online_llm(runtime):
+        if allow_online_defer and self._has_online_llm(runtime):
             return None
         metrics = None
         if any(tok in low for tok in ("morning", "gm", "suprabhat")):

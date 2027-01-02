@@ -121,10 +121,16 @@ def _format_http_error(exc: BaseException) -> str:
 def _http_json(url: str, payload: dict, headers: dict, timeout: int = 30) -> dict:
     """POST a JSON payload and decode the JSON response within the supplied timeout."""
     body = json.dumps(payload).encode("utf-8")
+    req_headers = {
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "User-Agent": "JARVIS-Desktop/5.9.1",
+        **headers,
+    }
     req = urllib.request.Request(
         url,
         data=body,
-        headers={"Content-Type": "application/json", **headers},
+        headers=req_headers,
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -685,16 +691,25 @@ class LLMRouter:
                 )
 
         sse_providers = {"cerebras", "groq", "openrouter", "nvidia"}
+        emitted_any = False
+
+        def _tracking_on_sentence(s: str) -> None:
+            nonlocal emitted_any
+            emitted_any = True
+            on_sentence(s)
+
         for provider in self.select_provider_order(resolved_task):
-            if provider not in sse_providers:
+            if provider == "offline":
                 break
             if self._is_cooling_down(provider) or not self._provider_key(provider):
                 continue
+            if provider not in sse_providers:
+                break
             start = time.perf_counter()
             try:
                 req_timeout = self._task_timeout(resolved_task, provider)
                 text, model = self._stream_openai_compatible(
-                    provider, prompt, system, tier, temperature, max_tokens, req_timeout, on_sentence
+                    provider, prompt, system, tier, temperature, max_tokens, req_timeout, _tracking_on_sentence
                 )
                 latency = (time.perf_counter() - start) * 1000.0
                 if self._validate_response(text):
@@ -711,7 +726,14 @@ class LLMRouter:
                         estimated_cost_usd=cost, task_type=resolved_task,
                     )
             except Exception as exc:
-                self._record_telemetry(provider, ok=False, error=_format_http_error(exc))
+                friendly = _format_http_error(exc)
+                self._record_telemetry(provider, ok=False, error=friendly)
+                if "429" in str(exc) or "rate" in str(exc).lower() or "quota" in str(exc).lower():
+                    self._set_cooldown(provider, 60.0)
+                else:
+                    self._set_cooldown(provider, 20.0)
+                if emitted_any:
+                    break
                 continue
 
         # Fallback cleanly to non-streaming generate() (e.g. Gemini, OpenAI, or offline)
@@ -719,7 +741,7 @@ class LLMRouter:
             prompt, system=system, tier=tier, use_cache=use_cache,
             temperature=temperature, max_tokens=max_tokens, task_type=resolved_task,
         )
-        if res.text and not res.text.lstrip().startswith(("{", "```")):
+        if not emitted_any and res.text and not res.text.lstrip().startswith(("{", "```")):
             try:
                 on_sentence(res.text)
             except Exception:

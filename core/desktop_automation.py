@@ -456,6 +456,51 @@ def dictate_text(text: str) -> Dict[str, object]:
     return gui_type(clean)
 
 
+def type_text(text: str) -> Dict[str, object]:
+    """Alias for cross-platform Unicode text typing used by UI Automation and AgentLoop."""
+    return dictate_text(text)
+
+
+_WIN_VK_MAP: Dict[str, int] = {
+    "ctrl": 0x11, "control": 0x11, "alt": 0x12, "shift": 0x10,
+    "win": 0x5B, "super": 0x5B, "meta": 0x5B,
+    "enter": 0x0D, "return": 0x0D, "tab": 0x09, "esc": 0x1B, "escape": 0x1B,
+    "space": 0x20, "backspace": 0x08, "delete": 0x2E, "del": 0x2E,
+    "up": 0x26, "down": 0x28, "left": 0x25, "right": 0x27,
+    "home": 0x24, "end": 0x23, "pageup": 0x21, "pagedown": 0x22,
+    "f1": 0x70, "f2": 0x71, "f3": 0x72, "f4": 0x73, "f5": 0x74, "f6": 0x75,
+    "f7": 0x76, "f8": 0x77, "f9": 0x78, "f10": 0x79, "f11": 0x7A, "f12": 0x7B,
+}
+
+
+def press_hotkey(keys: str) -> Dict[str, object]:
+    """Press a keyboard shortcut (e.g. 'ctrl+s', 'enter', 'alt+f4') natively on Windows without pyautogui."""
+    parts = [p.strip().lower() for p in re.split(r"[+\s]+", str(keys or "")) if p.strip()]
+    if not parts:
+        return {"ok": False, "error": "No hotkey provided."}
+    if os.name == "nt":
+        vks: List[int] = []
+        for p in parts:
+            if p in _WIN_VK_MAP:
+                vks.append(_WIN_VK_MAP[p])
+            elif len(p) == 1 and ("a" <= p <= "z" or "0" <= p <= "9"):
+                vks.append(ord(p.upper()))
+            else:
+                return {"ok": False, "error": f"Unsupported key in hotkey: {p}"}
+        try:
+            import ctypes
+            user32 = ctypes.windll.user32
+            KEYEVENTF_KEYUP = 0x0002
+            for vk in vks:
+                user32.keybd_event(vk, 0, 0, 0)
+            for vk in reversed(vks):
+                user32.keybd_event(vk, 0, KEYEVENTF_KEYUP, 0)
+            return {"ok": True, "output": f"Shortcut {'+'.join(parts)} press kar diya Boss."}
+        except Exception as exc:
+            return {"ok": False, "error": f"Windows hotkey failed: {exc}"}
+    return gui_hotkey(*parts)
+
+
 def run_safe_cli(args: List[str], timeout: int = 20) -> Dict[str, object]:
     joined = " ".join(args)
     verdict = classify_command(joined)
@@ -464,7 +509,16 @@ def run_safe_cli(args: List[str], timeout: int = 20) -> Dict[str, object]:
     if verdict.risk == "confirm":
         return {"ok": False, "needs_confirmation": True, "error": "; ".join(verdict.reasons)}
     try:
-        res = subprocess.run(args, capture_output=True, text=True, timeout=timeout, check=False)
+        kwargs: Dict[str, object] = {
+            "stdin": subprocess.DEVNULL,
+            "capture_output": True,
+            "text": True,
+            "timeout": timeout,
+            "check": False,
+        }
+        if os.name == "nt":
+            kwargs["creationflags"] = 0x08000000
+        res = subprocess.run(args, **kwargs)
         return {
             "ok": res.returncode == 0,
             "returncode": res.returncode,

@@ -399,7 +399,9 @@ function showTab(name, btn) {{
 
 function onKeyFocus(el) {{
   if (el && el.dataset.masked === '1') {{
-    el.select();
+    el.value = '';
+    el.type = 'password';
+    el.dataset.masked = '0';
   }}
 }}
 

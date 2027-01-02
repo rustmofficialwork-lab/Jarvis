@@ -301,7 +301,7 @@ class JarvisApp:
                 if not entry:
                     continue
                 key = str(raw_val or "").strip()
-                if not key:
+                if not key or "•" in key:
                     continue
                 _name, meta = entry
                 try:
@@ -391,7 +391,10 @@ class JarvisApp:
         if not entry:
             return {"ok": False, "detail": f"Unknown provider: {pid}"}
         prov_name, meta = entry
-        key = (api_key or "").strip() or str(getattr(self.config, meta["key_attr"], "") or "").strip()
+        typed = (api_key or "").strip()
+        if "•" in typed:
+            typed = ""
+        key = typed or str(getattr(self.config, meta["key_attr"], "") or "").strip()
         if not key:
             return {"ok": False, "detail": "Not configured"}
         ok, detail = check_provider_connection(
