@@ -321,8 +321,8 @@ class JarvisApp:
                 "voice_barge_in_enabled": "VOICE_BARGE_IN_ENABLED",
                 "voice_allow_online_stt": "VOICE_ALLOW_ONLINE_STT",
                 "hud_enabled": "JARVIS_HUD_ENABLED",
-                                "proactive_enabled": "JARVIS_PROACTIVE_ENABLED",
-                        "browser_auto_install": "JARVIS_BROWSER_AUTO_INSTALL",
+                "proactive_enabled": "JARVIS_PROACTIVE_ENABLED",
+                "browser_auto_install": "JARVIS_BROWSER_AUTO_INSTALL",
                 "auto_backup": "JARVIS_AUTO_BACKUP",
             }
             for attr, env_key in bool_map.items():
@@ -571,8 +571,11 @@ class JarvisApp:
                     except Exception:
                         pass
                     finally:
-                        if self._running and not self.voice_ctrl.get_status().get("enabled"):
-                            self.hud.set_state("IDLE")
+                        if self._running:
+                            if self.voice_ctrl.get_status().get("enabled"):
+                                self.hud.set_state("LISTENING")
+                            else:
+                                self.hud.set_state("IDLE")
                 threading.Thread(target=_greet_on_launch, name="jarvis-startup-greeting", daemon=True).start()
         if self.config.proactive_enabled and not self.headless:
             self.proactive.start()

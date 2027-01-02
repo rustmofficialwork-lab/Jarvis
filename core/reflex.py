@@ -157,7 +157,10 @@ class ReflexEngine:
             if 0 <= hr <= 23 and 0 <= mn <= 59:
                 now_dt = _dt.datetime.now()
                 target_dt = now_dt.replace(hour=hr, minute=mn, second=0, microsecond=0)
-                if target_dt <= now_dt:
+                if not meridiem and 1 <= hr <= 11 and target_dt <= now_dt:
+                    pm_dt = now_dt.replace(hour=hr + 12, minute=mn, second=0, microsecond=0)
+                    target_dt = pm_dt if pm_dt > now_dt else (target_dt + _dt.timedelta(days=1))
+                elif target_dt <= now_dt:
                     target_dt += _dt.timedelta(days=1)
                 secs = max(1, int((target_dt - now_dt).total_seconds()))
                 return ReflexMatch("timer_skill", "set_reminder", {"seconds": secs, "message": raw_msg.strip(" ?!.,।") or "Reminder"})

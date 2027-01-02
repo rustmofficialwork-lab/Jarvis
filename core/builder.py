@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import html
 import json
+import os
 import re
 import subprocess
 import sys
@@ -171,10 +172,12 @@ class AutonomousBuilder:
             if dest.suffix == ".py":
                 comp = subprocess.run(
                     [sys.executable, "-m", "py_compile", str(dest)],
+                    stdin=subprocess.DEVNULL,
                     capture_output=True,
                     text=True,
                     timeout=15,
                     check=False,
+                    creationflags=0x08000000 if os.name == "nt" else 0,
                 )
                 if comp.returncode != 0:
                     for _sr, d_written, _ct in staged:

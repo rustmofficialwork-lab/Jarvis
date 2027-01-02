@@ -1,17 +1,10 @@
-# Optional AI SDKs & Pooled HTTP (stdlib urllib fallback works without these!)
+# Optional Pooled HTTP & Secure Credential Storage (stdlib fallbacks work without these)
 httpx>=0.27.0
-google-genai>=1.0.0
-groq>=0.9.0
-python-dotenv>=1.0.1
-
-# Optional Secure Credential Storage (recommended)
 keyring>=24.0.0
 cryptography>=41.0.0
 
-# Optional Vision, System Telemetry & Automation
-# (Core voice/UI deps — Pillow, numpy, sounddevice, SpeechRecognition, edge-tts — are in requirements.txt)
+# Optional System Telemetry, Fast Screenshots & PDF Knowledge Reading
+# (Core UI/voice deps — Pillow, numpy, sounddevice, pytinyasr, edge-tts, pystray — are in requirements.txt)
 psutil>=5.9.8
 mss>=9.0.1
-pyautogui>=0.9.54
 pypdf>=4.2.0
-playwright>=1.45.0

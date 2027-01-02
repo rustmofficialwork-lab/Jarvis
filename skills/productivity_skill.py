@@ -176,49 +176,23 @@ def complete_todo(todo_id: int, context: Optional[Dict[str, object]] = None) -> 
 
 
 def clipboard_read() -> Dict[str, object]:
-    """Read plain text from the OS clipboard if available."""
-    try:
-        if os.name == "nt":
-            res = subprocess.run(["powershell", "-NoProfile", "-Command", "Get-Clipboard"], capture_output=True, text=True, timeout=5, check=False)
-            if res.returncode == 0:
-                return {"ok": True, "output": res.stdout.strip()[:4000]}
-        elif sys.platform == "darwin" and shutil.which("pbpaste"):
-            res = subprocess.run(["pbpaste"], capture_output=True, text=True, timeout=5, check=False)
-            if res.returncode == 0:
-                return {"ok": True, "output": res.stdout.strip()[:4000]}
-        else:
-            for cmd in (["xclip", "-selection", "clipboard", "-o"], ["xsel", "--clipboard", "--output"]):
-                if shutil.which(cmd[0]):
-                    res = subprocess.run(cmd, capture_output=True, text=True, timeout=5, check=False)
-                    if res.returncode == 0:
-                        return {"ok": True, "output": res.stdout.strip()[:4000]}
-        return {"ok": False, "error": "Clipboard tool is unavailable on this display/OS."}
-    except Exception as exc:
-        return {"ok": False, "error": f"Clipboard read failed: {exc}"}
+    """Read plain text from the OS clipboard safely (no Windows console flash)."""
+    from core.desktop_automation import get_clipboard_text
+    txt = get_clipboard_text(max_chars=4000)
+    if txt:
+        return {"ok": True, "output": txt}
+    return {"ok": False, "error": "Clipboard is empty or unavailable on this display/OS."}
 
 
 def clipboard_write(text: str) -> Dict[str, object]:
-    """Copy plain text to the OS clipboard if available."""
+    """Copy plain text to the OS clipboard safely (refuses credential-like secrets)."""
     clean = str(text or "")
     if not clean:
         return {"ok": False, "error": "Nothing to copy."}
     if is_sensitive_memory(clean):
         return {"ok": False, "error": "Refused to copy credential-like secret via assistant clipboard action."}
-    try:
-        if os.name == "nt":
-            res = subprocess.run(["clip"], input=clean, text=True, timeout=5, check=False)
-            if res.returncode == 0:
-                return {"ok": True, "output": f"Copied {len(clean)} chars to clipboard."}
-        elif sys.platform == "darwin" and shutil.which("pbcopy"):
-            res = subprocess.run(["pbcopy"], input=clean, text=True, timeout=5, check=False)
-            if res.returncode == 0:
-                return {"ok": True, "output": f"Copied {len(clean)} chars to clipboard."}
-        else:
-            for cmd in (["xclip", "-selection", "clipboard"], ["xsel", "--clipboard", "--input"]):
-                if shutil.which(cmd[0]):
-                    res = subprocess.run(cmd, input=clean, text=True, timeout=5, check=False)
-                    if res.returncode == 0:
-                        return {"ok": True, "output": f"Copied {len(clean)} chars to clipboard."}
-        return {"ok": False, "error": "Clipboard tool is unavailable on this display/OS."}
-    except Exception as exc:
-        return {"ok": False, "error": f"Clipboard write failed: {exc}"}
+    from core.desktop_automation import set_clipboard_text
+    res = set_clipboard_text(clean)
+    if res.get("ok"):
+        return {"ok": True, "output": f"Copied {len(clean)} chars to clipboard."}
+    return {"ok": False, "error": str(res.get("error") or "Clipboard write failed.")}

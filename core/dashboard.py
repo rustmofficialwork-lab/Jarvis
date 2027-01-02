@@ -93,8 +93,8 @@ class StatusDashboard:
             "voice_allow_online_stt": False,
             "voice_auto_start": False,
             "hud_enabled": True,
-                    "proactive_enabled": True,
-                "browser_auto_install": False,
+            "proactive_enabled": True,
+            "browser_auto_install": False,
             "auto_backup": True,
         }
 
@@ -104,14 +104,8 @@ class StatusDashboard:
         providers_status = data.get("providers", {}) if isinstance(data.get("providers"), dict) else {}
         voice_info = data.get("voice", {}) if isinstance(data.get("voice"), dict) else {}
         v_on = bool(voice_info.get("enabled", False))
-        v_state = html.escape(str(voice_info.get("state", "disabled")).upper())
-        v_heard = html.escape(str(voice_info.get("last_heard", "") or "—"))
-        v_reply = html.escape(str(voice_info.get("last_reply", "") or "—"))
-        v_badge_cls = "badge ok" if v_on else "badge"
-        v_btn_lbl = "Turn Mic OFF" if v_on else "Turn Mic ON"
         hud_info = data.get("hud", {}) if isinstance(data.get("hud"), dict) else {}
         hud_on = bool(hud_info.get("running", hud_info.get("enabled", settings.get("hud_enabled", True))))
-        hud_btn_lbl = "Close Orb" if hud_on else "Launch Orb"
         cfg_version = html.escape(str(settings.get("version") or (data.get("config", {}) or {}).get("version", "")))
         has_settings_api = self.settings_save_fn is not None
 
@@ -494,10 +488,6 @@ async function savePreferences() {{
     const el = document.getElementById('opt-' + id);
     if (el) prefs[id] = typeof el.value === 'string' ? el.value.trim() : el.value;
   }});
-  ['hud_enabled', 'voice_auto_start'].forEach(id => {{
-    const el = document.getElementById('opt-' + id);
-    if (el) prefs[id] = !!el.checked;
-  }});
   const {{ out }} = await apiPost('/api/save-settings', {{ prefs }});
   toast(out.ok ? 'Settings saved.' : ('Save failed: ' + (out.error || 'unknown')), !!out.ok);
 }}
@@ -521,11 +511,12 @@ async function refreshLiveStatus() {{
     const micLbl = document.getElementById('mic-state-txt');
     if (micChk && !micChk.disabled) micChk.checked = !!v.enabled;
     if (micLbl) micLbl.textContent = v.enabled ? 'ON' : 'OFF';
-    if (typeof h.enabled === 'boolean') {{
+    const orbOn = (typeof h.running === 'boolean') ? h.running : (typeof h.enabled === 'boolean' ? h.enabled : null);
+    if (orbOn !== null) {{
       const orbChk = document.getElementById('opt-hud_enabled');
       const orbLbl = document.getElementById('orb-state-txt');
-      if (orbChk && !orbChk.disabled) orbChk.checked = !!h.enabled;
-      if (orbLbl) orbLbl.textContent = h.enabled ? 'ON' : 'OFF';
+      if (orbChk && !orbChk.disabled) orbChk.checked = orbOn;
+      if (orbLbl) orbLbl.textContent = orbOn ? 'ON' : 'OFF';
     }}
   }} catch (_e) {{}}
 }}

@@ -56,6 +56,9 @@ class Brain:
         self.reflex = reflex
         self.runtime: BrainRuntime | None = None
         self.persona = PersonaEngine(user_title=config.user_title, default_language=config.voice_language_mode)
+        saved_name = self._saved_user_name()
+        if saved_name:
+            self.persona.user_title = saved_name
         self._session_context: Dict[str, str] = {
             "last_app": "",
             "last_youtube": "",
@@ -815,12 +818,18 @@ class Brain:
 
     def _get_pending_todo_count(self) -> int:
         try:
-            todo_file = self.config.data_dir / "todos.json"
-            if not todo_file.exists():
+            import sqlite3
+            db_path = self.config.data_dir / "jarvis.db"
+            if not db_path.exists():
                 return 0
-            data = json.loads(todo_file.read_text(encoding="utf-8"))
-            if isinstance(data, list):
-                return sum(1 for item in data if isinstance(item, dict) and not item.get("done"))
+            with sqlite3.connect(str(db_path), timeout=3.0) as conn:
+                tbl = conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name='todos'"
+                ).fetchone()
+                if not tbl:
+                    return 0
+                row = conn.execute("SELECT COUNT(*) FROM todos WHERE done = 0").fetchone()
+                return int(row[0]) if row and row[0] is not None else 0
         except Exception:
             pass
         return 0
