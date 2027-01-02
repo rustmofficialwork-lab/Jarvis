@@ -1375,9 +1375,11 @@ class Brain:
         ui_multi_patterns = (
             r"\b(?:chrome|browser|edge|vs\s*code|vscode|notepad|whatsapp|excel|word|spotify|terminal)\s+(?:me|mein|par)\s+jaakar\b",
             r"\b(?:screen|window|app)\s+(?:par|pe|me|mein)\s+.{2,50}\b(?:click|type|dabao|likho|press|select)\b",
-            r"\b(?:kholo|open|launch)\s+.{2,40}\b(?:aur|and|phir|then)\s+.{1,50}\b(?:click|type|likho|bhejo|send|submit|press|search)\b",
-            r"\b(?:button|tab|field|box|input|menu)\s+(?:par|pe|me|mein)\s+(?:click|type|likho|dabao)\b",
-            r"\b(?:click|press)\s+(?:the\s+|on\s+)?[a-z0-9\s]{1,30}\b(?:button|tab|icon|link|menu)\b",
+            r"\b(?:kholo|open|launch)\s+.{1,40}\b(?:aur|and|phir|then)\s+.{1,60}\b(?:click|type|likho|bhejo|send|submit|press|search|fix|save)\b",
+            r"\b[a-z0-9\s]{2,30}\b(?:kholo|khol\s+kar|open\s+kar(?:o|ke))\s+(?:aur|phir|and|then)\s+.{1,60}\b(?:click|type|likho|bhejo|send|submit|press|search|fix|save)\b",
+            r"\b(?:vs\s*code|vscode|terminal|screen|window|browser|app|code)\s+(?:me|mein|par|pe)\s+.{0,40}\b(?:error|bug|issue)\s+(?:dekho|check\s+karo|dhundo)\s+(?:aur|and|phir)\s+(?:fix|solve|thik)\b",
+            r"\b(?:button|tab|field|box|input|menu|bar)\s+(?:par|pe|me|mein)\s+(?:click|type|likho|dabao)\b",
+            r"\b(?:click|press)\s+(?:the\s+|on\s+)?[a-z0-9\s]{1,30}\b(?:button|tab|icon|link|menu|bar)\b",
         )
         return any(re.search(pat, low) for pat in ui_multi_patterns)
 

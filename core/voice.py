@@ -162,7 +162,6 @@ class _PersistentWinAudioPlayer:
             "    $w = 0; while (-not $m.NaturalDuration.HasTimeSpan -and $w -lt 45) { Start-Sleep -Milliseconds 50; $w++ }; "
             "    if (-not $m.NaturalDuration.HasTimeSpan) { $m.Close(); [Console]::Out.WriteLine('ERR'); [Console]::Out.Flush(); continue }; "
             "    $t = 0; while ($m.Position -lt $m.NaturalDuration.TimeSpan -and $t -lt 600) { "
-            "      if ([Console]::KeyAvailable) { break }; "
             "      Start-Sleep -Milliseconds 40; $t++ "
             "    }; "
             "    $m.Stop(); $m.Close(); [Console]::Out.WriteLine('DONE'); [Console]::Out.Flush() "

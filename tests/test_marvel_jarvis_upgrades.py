@@ -39,6 +39,9 @@ class TestMarvelJarvisUpgrades(unittest.TestCase):
             ve = VoiceEngine(cfg)
             self.assertIsInstance(ve._win_player, _PersistentWinAudioPlayer)
             ve.shutdown()
+        # Piped hidden PowerShell on Windows must never call [Console]::KeyAvailable (throws IOException)
+        voice_src = Path("core/voice.py").read_text(encoding="utf-8")
+        self.assertNotIn("KeyAvailable", voice_src)
 
     def test_realtime_voice_hinglish_hindi_wake_words_and_chime(self):
         cues = []
@@ -132,8 +135,13 @@ class TestMarvelJarvisUpgrades(unittest.TestCase):
                     patch("core.agent_loop.inspect_active_window_ui", return_value={"ok": True, "window": "WhatsApp", "elements": [{"name": "Send"}]}),
                     patch("core.agent_loop.click_ui_element", return_value={"ok": True, "clicked": "Send"}) as mock_click,
                 ):
-                    # Auto-escalates natural UI goal without requiring "khud se"
+                    # Auto-escalates natural Hinglish/English UI goals without requiring "khud se"
                     self.assertTrue(Brain._is_autopilot_goal("WhatsApp me jaakar Send button par click karo"))
+                    self.assertTrue(Brain._is_autopilot_goal("Notepad kholo aur hello type karo"))
+                    self.assertTrue(Brain._is_autopilot_goal("Chrome kholo aur search bar par click karo"))
+                    self.assertTrue(Brain._is_autopilot_goal("VS Code me error dekho aur fix karo"))
+                    self.assertFalse(Brain._is_autopilot_goal("time batao"))
+                    self.assertFalse(Brain._is_autopilot_goal("Chrome mat kholo"))
                     reply = app.handle_command("WhatsApp me jaakar Send button par click karo")
                     self.assertIn("Haan", reply)
                     self.assertIsNotNone(app.brain._pending_confirmation)
