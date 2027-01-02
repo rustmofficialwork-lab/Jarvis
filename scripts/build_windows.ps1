@@ -11,8 +11,9 @@ if (Test-Path "dist\JARVIS-Launcher.exe") { Remove-Item "dist\JARVIS-Launcher.ex
 if (Test-Path "dist\JARVIS-App") { Remove-Item "dist\JARVIS-App" -Recurse -Force }
 
 $iconArgs = @()
-if (Test-Path "assets\jarvis.ico") {
-  $iconArgs = @("--icon", "assets\jarvis.ico")
+$iconPath = Join-Path $repoRoot "assets\jarvis.ico"
+if (Test-Path $iconPath) {
+  $iconArgs = @("--icon", $iconPath)
 }
 python -m PyInstaller --noconfirm --clean --onefile --noconsole @iconArgs --hidden-import=tkinter --hidden-import=_tkinter --hidden-import=PIL --hidden-import=PIL.Image --hidden-import=PIL.ImageDraw --hidden-import=PIL.ImageFilter --hidden-import=PIL.ImageTk --name JARVIS-Launcher --distpath dist --workpath build\pyinstaller-launcher --specpath build bootstrap_launcher.py
 if ($LASTEXITCODE -ne 0) { throw "JARVIS launcher build failed with exit code $LASTEXITCODE" }
