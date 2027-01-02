@@ -485,7 +485,12 @@ class JarvisApp:
     def run_interactive(self) -> int:
         """Start the interactive voice/HUD and command-loop lifecycle."""
         if not self.headless and not self._acquire_instance_lock():
-            _safe_print("JARVIS Floating Orb is already running.")
+            _safe_print("JARVIS is already running — opening Dashboard.")
+            open_native_app_window(
+                self.dashboard.url,
+                title="JARVIS AI Assistant",
+                data_dir=self.config.data_dir,
+            )
             self.shutdown()
             return 0
         self._running = True
@@ -493,7 +498,7 @@ class JarvisApp:
         if not self.headless:
             hud_started = self.hud.start()
             self.tray.start()
-            self.dashboard.start(open_browser=False)
+            self._open_settings()
         if self.config.proactive_enabled and not self.headless:
             self.proactive.start()
         if self.config.device_bridge_enabled:

@@ -1161,21 +1161,6 @@ class FloatingHUD:
                 root.geometry(f"{new_sz}x{new_sz}+{nx}+{ny}")
                 self._save_position(nx, ny)
 
-            # Right-click context menu
-            menu = tk.Menu(root, tearoff=0, bg="#0b1526", fg="#e2f7ff", activebackground="#0284c7", activeforeground="#ffffff")
-            menu.add_command(label="Quick Ask (Command Bar)", command=_toggle_command_bar)
-            menu.add_command(label="Toggle Voice Listening", command=lambda: _run_callback(self.on_toggle_listen))
-            menu.add_command(label="Open Dashboard & Settings", command=lambda: _run_callback(self.on_open_dashboard or self.on_open_settings))
-            menu.add_command(label="Compact / Full Orb", command=_toggle_compact)
-            menu.add_separator()
-            menu.add_command(label="Quit JARVIS", command=lambda: _run_callback(self.on_quit))
-
-            def on_right_click(event):
-                try:
-                    menu.tk_popup(event.x_root, event.y_root)
-                finally:
-                    menu.grab_release()
-
             def on_press(event):
                 drag["x"], drag["y"] = event.x, event.y
                 drag["origin_x"], drag["origin_y"] = root.winfo_x(), root.winfo_y()
@@ -1226,7 +1211,6 @@ class FloatingHUD:
             canvas.bind("<B1-Motion>", on_motion)
             canvas.bind("<ButtonRelease-1>", on_release)
             canvas.bind("<Double-Button-1>", on_double_click)
-            canvas.bind("<Button-3>", on_right_click)
             canvas.bind("<Button-2>", lambda _e: _toggle_command_bar())
 
             self.available = True

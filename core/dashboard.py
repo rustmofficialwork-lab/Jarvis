@@ -201,11 +201,9 @@ class StatusDashboard:
             </label>"""
 
         toggles_html = "".join([
-            _toggle_row("voice_barge_in_enabled", "Barge-in (Interrupt)", "Stop speaking instantly when you talk"),
-            _toggle_row("voice_auto_start", "Auto-Start Mic", "Start listening automatically on launch"),
-            _toggle_row("voice_allow_online_stt", "Online STT Fallback", "Use online speech recognition when offline model is absent"),
-            _toggle_row("hud_enabled", "Floating Bot HUD", "Show the Obsidian Glass Bot on desktop"),
-            _toggle_row("proactive_enabled", "Proactive Alerts", "Timed reminders & system alerts"),
+            _toggle_row("hud_enabled", "Floating Orb", "Show the floating JARVIS HUD orb on desktop"),
+            _toggle_row("voice_auto_start", "Auto-Start Mic", "Start hands-free voice listening automatically on launch"),
+            _toggle_row("voice_barge_in_enabled", "Barge-in (Interrupt)", "Stop JARVIS speaking instantly when you talk"),
         ])
 
         settings_disabled_note = "" if has_settings_api else "<div class='notice'>Settings save API is not attached in this standalone instance.</div>"
@@ -310,7 +308,7 @@ class StatusDashboard:
   <nav class="tabs">
     <button type="button" class="tab active" onclick="showTab('overview', this)">Home</button>
     <button type="button" class="tab" onclick="showTab('apis', this)">API Keys</button>
-    <button type="button" class="tab" onclick="showTab('voice', this)">Voice & Controls</button>
+    <button type="button" class="tab" onclick="showTab('voice', this)">Settings</button>
   </nav>
 
   {settings_disabled_note}
@@ -327,7 +325,7 @@ class StatusDashboard:
           <button type="button" class="btn-ghost" onclick="sendQuickCmd('/todos')">Todos</button>
         </div>
       </div>
-      <div id="chat-log" style="max-height:220px; overflow-y:auto; background:#050b14; border:1px solid rgba(56,189,248,.18); border-radius:10px; padding:12px; margin-bottom:10px; font-size:.92rem; line-height:1.45;">
+      <div id="chat-log" style="max-height:260px; overflow-y:auto; background:#050b14; border:1px solid rgba(56,189,248,.18); border-radius:10px; padding:12px; margin-bottom:10px; font-size:.92rem; line-height:1.45;">
         <div class="muted small">JARVIS online. Type a message in English, Hindi, or Hinglish — or use voice via the Floating Orb.</div>
       </div>
       <div class="key-row" style="margin-top:0;">
@@ -335,42 +333,19 @@ class StatusDashboard:
         <button type="button" class="btn-sm" id="btn-chat-send" onclick="sendChat()">Send</button>
       </div>
     </div>
-    <div class="card" style="margin-bottom:16px; border-color:var(--border-strong);">
+    <div class="card" style="border-color:var(--border-strong);">
       <div class="row-between" style="flex-wrap:wrap; gap:10px;">
         <div style="display:flex; align-items:center; gap:10px;">
-          <h2 style="margin:0;">Live Voice & Activity</h2>
+          <h2 style="margin:0;">Live Voice</h2>
           <span class="{v_badge_cls}" id="live-voice-badge">{v_state}</span>
-          <span class="muted small" id="live-voice-backend">STT: {v_backend}</span>
         </div>
         <div class="btn-group" style="align-items:center;">
-          <label class="small muted" style="display:flex; align-items:center; gap:5px; cursor:pointer;">
-            <input type="checkbox" id="auto-refresh-chk" checked style="accent-color:var(--cyan);" /> Auto-refresh (3s)
-          </label>
           <button type="button" class="btn-sm" id="btn-mic-toggle" onclick="toggleMic()">{v_btn_lbl}</button>
         </div>
       </div>
       <div class="grid" style="margin-top:12px;">
         <div><span class="muted small">Last Heard</span><div id="live-last-heard" style="margin-top:3px; font-size:.9rem;">{v_heard}</div></div>
         <div><span class="muted small">Last Reply</span><div id="live-last-reply" style="margin-top:3px; font-size:.9rem; color:#bae6fd;">{v_reply}</div></div>
-      </div>
-    </div>
-    <div class="grid">
-      <div class="card">
-        <h2>Quick Summary</h2>
-        <div class="stat-line"><span class="muted">Active voice</span><b>{html.escape(current_voice)}</b></div>
-        <div class="stat-line"><span class="muted">API calls</span><b>{usage.get('total_calls',0)}</b></div>
-        <div class="stat-line"><span class="muted">Est. cost</span><b>${usage.get('estimated_cost_usd',0.0)}</b></div>
-      </div>
-      <div class="card">
-        <div class="row-between">
-          <h2 style="margin:0;">Memory</h2>
-          <button type="button" class="btn-ghost" onclick="pruneMemory()">Clean Old</button>
-        </div>
-        <div style="margin-top:10px;">
-          <div class="stat-line"><span class="muted">Saved prefs</span><b>{mem.get('long_term_items',0)}</b></div>
-          <div class="stat-line"><span class="muted">Recent turns</span><b>{mem.get('short_term_turns',0)}</b></div>
-          <div class="stat-line"><span class="muted">Episodes</span><b>{mem.get('episodic_items',0)}</b></div>
-        </div>
       </div>
     </div>
   </section>
@@ -384,7 +359,7 @@ class StatusDashboard:
 
   <section id="panel-voice" class="panel">
     <div class="card" style="margin-bottom:16px;">
-      <h2>Voice & Language</h2>
+      <h2>Voice & Wake Word</h2>
       <div class="grid">
         <div class="field">
           <label for="opt-tts_voice">Speaking Voice (Male Natural)</label>
@@ -395,17 +370,6 @@ class StatusDashboard:
           <input type="text" id="opt-voice_wake_word" value="{html.escape(str(settings.get('voice_wake_word', 'hey jarvis')))}" />
         </div>
         <div class="field">
-          <label for="opt-voice_follow_up_sec">Follow-up Listening Window</label>
-          <select id="opt-voice_follow_up_sec">
-            <option value="0" {'selected' if cur_followup==0 else ''}>0s (Wake word every time)</option>
-            <option value="5" {'selected' if cur_followup==5 else ''}>5s</option>
-            <option value="8" {'selected' if cur_followup==8 else ''}>8s</option>
-            <option value="10" {'selected' if cur_followup==10 else ''}>10s (Recommended)</option>
-            <option value="15" {'selected' if cur_followup==15 else ''}>15s</option>
-            <option value="20" {'selected' if cur_followup==20 else ''}>20s</option>
-          </select>
-        </div>
-        <div class="field">
           <label for="opt-voice_language_mode">Language Mode</label>
           <select id="opt-voice_language_mode">
             <option value="hinglish" {'selected' if cur_lang=='hinglish' else ''}>Hinglish (Auto Hindi + English)</option>
@@ -413,21 +377,14 @@ class StatusDashboard:
             <option value="hi" {'selected' if cur_lang=='hi' else ''}>Hindi</option>
           </select>
         </div>
-        <div class="field">
-          <label for="opt-voice_stt_provider">Speech-to-Text Engine</label>
-          <select id="opt-voice_stt_provider">
-            <option value="auto" {'selected' if cur_stt=='auto' else ''}>Auto (Best Available)</option>
-            <option value="groq_whisper" {'selected' if cur_stt=='groq_whisper' else ''}>Groq Whisper API (Recommended)</option>
-            <option value="google" {'selected' if cur_stt=='google' else ''}>Online Speech Recognition</option>
-          </select>
-        </div>
       </div>
     </div>
     <div class="card">
-      <h2>Automation & System Controls</h2>
+      <h2>Voice & Controls</h2>
       <div class="toggle-grid">{toggles_html}</div>
-      <div style="margin-top:16px; display:flex; justify-content:flex-end;">
-        <button type="button" onclick="savePreferences()">Save Voice & Controls</button>
+      <div class="row-between" style="margin-top:16px; flex-wrap:wrap; gap:10px;">
+        <button type="button" class="btn-ghost" onclick="pruneMemory()">Clean Old Memory</button>
+        <button type="button" onclick="savePreferences()">Save Settings</button>
       </div>
     </div>
   </section>
@@ -532,24 +489,17 @@ async function testProvider(pid) {{
 }}
 
 async function savePreferences() {{
-  const prefs = {{
-    tts_voice: document.getElementById('opt-tts_voice').value,
-    voice_wake_word: document.getElementById('opt-voice_wake_word').value.trim(),
-    voice_follow_up_sec: document.getElementById('opt-voice_follow_up_sec').value,
-    voice_language_mode: document.getElementById('opt-voice_language_mode').value,
-    voice_stt_provider: document.getElementById('opt-voice_stt_provider').value,
-  }};
-  const boolIds = [
-    'voice_barge_in_enabled','voice_auto_start','voice_allow_online_stt',
-    'hud_enabled','proactive_enabled',
-    'auto_backup','browser_auto_install'
-  ];
-  boolIds.forEach(id => {{
+  const prefs = {{}};
+  ['tts_voice', 'voice_wake_word', 'voice_language_mode', 'voice_follow_up_sec', 'voice_stt_provider'].forEach(id => {{
+    const el = document.getElementById('opt-' + id);
+    if (el) prefs[id] = typeof el.value === 'string' ? el.value.trim() : el.value;
+  }});
+  ['hud_enabled', 'voice_auto_start', 'voice_barge_in_enabled'].forEach(id => {{
     const el = document.getElementById('opt-' + id);
     if (el) prefs[id] = el.checked;
   }});
   const {{ out }} = await apiPost('/api/save-settings', {{ prefs }});
-  toast(out.ok ? 'Voice & Controls saved live.' : ('Save failed: ' + (out.error || 'unknown')), !!out.ok);
+  toast(out.ok ? 'Settings saved live.' : ('Save failed: ' + (out.error || 'unknown')), !!out.ok);
 }}
 
 async function quitJarvis() {{
@@ -631,9 +581,8 @@ async function refreshLiveStatus() {{
 }}
 
 setInterval(() => {{
-  const chk = document.getElementById('auto-refresh-chk');
   const panel = document.getElementById('panel-overview');
-  if (chk && chk.checked && panel && panel.classList.contains('active')) refreshLiveStatus();
+  if (panel && panel.classList.contains('active')) refreshLiveStatus();
 }}, 3000);
 
 async function pruneMemory() {{
