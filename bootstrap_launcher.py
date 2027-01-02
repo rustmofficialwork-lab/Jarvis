@@ -305,7 +305,7 @@ def _core_deps_installed(python_exe: Path) -> bool:
         return False
     try:
         r = subprocess.run(
-            [str(python_exe), "-c", "import PIL, edge_tts, pystray, numpy, sounddevice, speech_recognition"],
+            [str(python_exe), "-c", "import PIL, edge_tts, pystray, numpy, sounddevice, pytinyasr"],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -460,7 +460,26 @@ def provision_runtime() -> Path:
             1800,
         )
 
-    # 3. Install optional AI/automation packages best-effort so one optional package never blocks launch
+    # 3. Pre-warm offline TinyASR English + Hindi + LID models (~76 MB one-time) so first orb click is instant
+    try:
+        cache_dir = APP_DIR / "data" / "models" / "tinyasr"
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        warm_code = (
+            "from pathlib import Path; import pytinyasr; "
+            f"c = Path({str(cache_dir)!r}); "
+            "m_en = pytinyasr.Model.from_pretrained('en', threads=2, cache_dir=c); m_en.close(); "
+            "m_hi = pytinyasr.Model.from_pretrained('hi', threads=2, cache_dir=c); m_hi.close(); "
+            "lid = pytinyasr.LanguageDetector.from_pretrained(threads=2, cache_dir=c); lid.close()"
+        )
+        run_checked(
+            [str(target_python), "-c", warm_code],
+            "Downloading offline TinyASR voice models (English + Hindi)",
+            600,
+        )
+    except Exception as asr_exc:
+        say(f"TinyASR model pre-download skipped (will download on first mic use): {asr_exc}")
+
+    # 4. Install optional AI/automation packages best-effort so one optional package never blocks launch
     req_opt = APP_DIR / "requirements-optional.txt"
     if req_opt.is_file():
         try:

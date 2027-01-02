@@ -131,64 +131,33 @@ class TestV4Regressions(unittest.TestCase):
             self.assertTrue(time_machine.restore(result["snapshot_id"])["ok"])
             self.assertTrue(source.exists())
 
-    def test_file_transcription_is_local_only_unless_online_stt_is_opted_in(self) -> None:
+    def test_file_transcription_uses_offline_tinyasr(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             cfg = JarvisConfig.from_env(root, load_env=False)
-            cfg.voice_stt_provider = "auto"
-            cfg.voice_stt_provider = "auto"
-            cfg.voice_allow_online_stt = False
+            cfg.voice_language_mode = "en"
             audio = root / "sample.wav"
-            audio.write_bytes(b"audio")
-            captured = {}
+            audio.write_bytes(b"RIFFdemo")
 
-            def unavailable_whisper(model_name, **kwargs):
-                captured.update(model_name=model_name, **kwargs)
-                raise FileNotFoundError("model is not installed")
-
-            class FakeRecognizer:
-                recognize_google = mock.Mock(return_value="recognized online")
-
-                def record(self, _source):
-                    return object()
-
-            class FakeAudioFile:
-                def __init__(self, _path):
-                    pass
-
+            class FakeModel:
                 def __enter__(self):
                     return self
 
                 def __exit__(self, *_args):
                     return False
 
-            whisper_module = types.ModuleType("faster_whisper")
-            whisper_module.WhisperModel = unavailable_whisper
-            recognition_module = types.ModuleType("speech_recognition")
-            recognition_module.Recognizer = FakeRecognizer
-            recognition_module.AudioFile = FakeAudioFile
-            with mock.patch.dict(sys.modules, {
-                "faster_whisper": whisper_module,
-                "speech_recognition": recognition_module,
-            }):
+                def transcribe(self, path, lang, **kwargs):
+                    self.last = (path, lang, kwargs)
+                    return types.SimpleNamespace(text="namaste boss")
+
+            fake_tinyasr = types.ModuleType("pytinyasr")
+            fake_tinyasr.Model = types.SimpleNamespace(from_pretrained=mock.Mock(return_value=FakeModel()))
+            fake_tinyasr.LanguageDetector = types.SimpleNamespace(from_pretrained=mock.Mock())
+            with mock.patch.dict(sys.modules, {"pytinyasr": fake_tinyasr}):
                 engine = VoiceEngine(cfg)
                 try:
-                    # Online STT disabled: returns empty and never calls cloud STT.
-                    self.assertEqual(engine.transcribe_file(audio), "")
-                    FakeRecognizer.recognize_google.assert_not_called()
-
-                    # Online STT enabled with Groq key: calls Groq Whisper API first.
-                    cfg.voice_allow_online_stt = True
-                    cfg.groq_api_key = "gsk_test_key"
-                    with mock.patch("core.http_client.upload_multipart_json", return_value={"text": "namaste boss"}) as mock_groq:
-                        self.assertEqual(engine.transcribe_file(audio), "namaste boss")
-                        mock_groq.assert_called_once()
-                        self.assertEqual(mock_groq.call_args.kwargs["fields"]["model"], "whisper-large-v3-turbo")
-
-                    # Without Groq key: falls back cleanly to SpeechRecognition online STT.
-                    cfg.groq_api_key = ""
-                    self.assertEqual(engine.transcribe_file(audio), "recognized online")
-                    FakeRecognizer.recognize_google.assert_called_once()
+                    self.assertEqual(engine.transcribe_file(audio), "namaste boss")
+                    fake_tinyasr.Model.from_pretrained.assert_called_once()
                 finally:
                     engine.stop_speaking()
 
@@ -258,14 +227,26 @@ class TestV4Regressions(unittest.TestCase):
             finally:
                 app.shutdown()
 
-    def test_voice_model_loading_is_cloud_first(self) -> None:
+    def test_voice_model_loading_uses_offline_tinyasr(self) -> None:
+        import core.realtime_voice as rv_mod
+
+        fake_model = mock.MagicMock()
+        fake_lid = mock.MagicMock()
+        fake_pkg = types.SimpleNamespace(
+            Model=types.SimpleNamespace(from_pretrained=mock.Mock(return_value=fake_model)),
+            LanguageDetector=types.SimpleNamespace(from_pretrained=mock.Mock(return_value=fake_lid)),
+        )
         controller = RealtimeVoiceController(
             command_handler=lambda _text: "ok",
-            config=VoiceConfig(enabled=False, stt_provider="groq_whisper", allow_online_stt=True, groq_api_key="gsk_test"),
+            config=VoiceConfig(enabled=False, stt_provider="tinyasr", language_mode="hinglish", groq_api_key=""),
         )
         try:
-            controller._load_models()
-            self.assertEqual(controller.get_diagnostics()["stt_backend"], "groq-whisper-api")
+            with mock.patch.object(rv_mod, "pytinyasr", fake_pkg):
+                controller._load_models()
+            diag = controller.get_diagnostics()
+            self.assertEqual(diag["stt_backend"], "tinyasr")
+            self.assertEqual(diag["loaded_languages"], ["en", "hi"])
+            self.assertTrue(diag["models_loaded"])
         finally:
             controller.shutdown()
 

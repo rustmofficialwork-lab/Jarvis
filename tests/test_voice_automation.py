@@ -382,18 +382,25 @@ class TestVoiceAutomationAndParallelTools(unittest.TestCase):
         self.assertEqual(transparent_inside, 0)
 
         # 4. RealtimeVoiceController recovers cleanly on immediate re-enable after _open_stream failure
+        import types
         alerts: list[str] = []
         statuses: list[tuple[str, str]] = []
         ctrl = RealtimeVoiceController(
             command_handler=lambda text: f"ok:{text}",
             tts_speak=lambda text: alerts.append(text),
             status_callback=lambda st, detail: statuses.append((st, detail)),
-            config=VoiceConfig(allow_online_stt=True, groq_api_key="gsk_test_key"),
+            config=VoiceConfig(language_mode="en"),
         )
         fake_sd = mock.MagicMock()
         fake_np = mock.MagicMock()
+        fake_tinyasr = types.SimpleNamespace(
+            Model=types.SimpleNamespace(from_pretrained=mock.Mock(return_value=mock.MagicMock())),
+            LanguageDetector=types.SimpleNamespace(from_pretrained=mock.Mock(return_value=mock.MagicMock())),
+        )
         try:
-            with mock.patch.object(rv_mod, "sd", fake_sd), mock.patch.object(rv_mod, "np", fake_np):
+            with mock.patch.object(rv_mod, "sd", fake_sd), mock.patch.object(rv_mod, "np", fake_np), mock.patch.object(
+                rv_mod, "pytinyasr", fake_tinyasr
+            ):
                 with mock.patch.object(ctrl, "_open_stream", side_effect=RuntimeError("no mic")):
                     self.assertTrue(ctrl.enable_listening())
                     # Give _audio_loop a moment to hit _open_stream failure and cleanly set _stop
@@ -413,7 +420,57 @@ class TestVoiceAutomationAndParallelTools(unittest.TestCase):
         self.assertFalse(any("still shutting down" in detail for _, detail in statuses))
         self.assertTrue(any("Microphone" in msg for msg in alerts))
 
+    def test_tinyasr_replaces_whisper_and_transcribes_hinglish_offline(self) -> None:
+        import types
+        from unittest import mock
+        import core.realtime_voice as rv_mod
+
+        repo = Path(__file__).resolve().parent.parent
+        reqs = (repo / "requirements.txt").read_text(encoding="utf-8")
+        self.assertIn("pytinyasr", reqs)
+        self.assertNotIn("SpeechRecognition", reqs)
+
+        launcher_src = (repo / "bootstrap_launcher.py").read_text(encoding="utf-8")
+        self.assertIn("pytinyasr", launcher_src)
+        self.assertNotIn("speech_recognition", launcher_src)
+
+        en_model = mock.MagicMock()
+        en_model.transcribe.return_value = types.SimpleNamespace(text="open youtube")
+        hi_model = mock.MagicMock()
+        hi_model.transcribe.return_value = types.SimpleNamespace(text="time kya hua")
+        lid = mock.MagicMock()
+        lid.detect.return_value = types.SimpleNamespace(language="hi", probability=0.91)
+
+        def _fake_load(lang, **_kwargs):
+            return hi_model if lang == "hi" else en_model
+
+        fake_tinyasr = types.SimpleNamespace(
+            Model=types.SimpleNamespace(from_pretrained=mock.Mock(side_effect=_fake_load)),
+            LanguageDetector=types.SimpleNamespace(from_pretrained=mock.Mock(return_value=lid)),
+        )
+        ctrl = RealtimeVoiceController(
+            command_handler=lambda text: f"ok:{text}",
+            config=VoiceConfig(language_mode="hinglish"),
+        )
+        try:
+            with mock.patch.object(rv_mod, "pytinyasr", fake_tinyasr):
+                ctrl._load_models()
+                self.assertEqual(ctrl.get_diagnostics()["stt_backend"], "tinyasr")
+                # LID picks Hindi -> routes to hi_model
+                self.assertEqual(ctrl._transcribe(b"\x00\x00" * 160), "time kya hua")
+                hi_model.transcribe.assert_called_once()
+                # LID picks English -> routes to en_model
+                lid.detect.return_value = types.SimpleNamespace(language="en", probability=0.94)
+                self.assertEqual(ctrl._transcribe(b"\x00\x00" * 160), "open youtube")
+                en_model.transcribe.assert_called_once()
+        finally:
+            ctrl.shutdown()
+        en_model.close.assert_called_once()
+        hi_model.close.assert_called_once()
+        lid.close.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()
+
 

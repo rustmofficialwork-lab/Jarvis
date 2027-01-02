@@ -1,13 +1,15 @@
-"""Opt-in real-time multilingual microphone controller for JARVIS.
+"""Opt-in real-time multilingual microphone controller for JARVIS powered by TinyASR.
 
 The existing VoiceEngine remains the single TTS implementation. This module only
-captures speech and forwards recognized text to the existing JarvisApp handler.
+captures speech locally and transcribes it offline with TinyASR (pytinyasr) before
+forwarding recognized text to the existing JarvisApp handler.
 """
 from __future__ import annotations
 
 import collections
 import json
 import logging
+import os
 import queue
 import threading
 import time
@@ -26,9 +28,9 @@ try:
 except (ImportError, OSError):
     sd = None
 try:
-    import speech_recognition as sr
-except ImportError:
-    sr = None
+    import pytinyasr
+except (ImportError, OSError):
+    pytinyasr = None
 
 
 @dataclass
@@ -38,7 +40,7 @@ class VoiceConfig:
     frame_ms: int = 80
     wake_word: str = "hey jarvis"
     language_mode: str = "hinglish"
-    stt_provider: str = "auto"
+    stt_provider: str = "tinyasr"
     allow_online_stt: bool = False
     online_locale: str = "en-IN"
     groq_api_key: str = ""
@@ -49,10 +51,16 @@ class VoiceConfig:
     max_utterance_sec: float = 12.0
     wake_threshold: float = 0.55
     follow_up_window_sec: float = 10.0
+    tinyasr_threads: int = 4
+    tinyasr_cache_dir: str = ""
+    tinyasr_context: str = (
+        "JARVIS, Hey JARVIS, Boss, YouTube, Chrome, WhatsApp, Notepad, "
+        "Dashboard, screenshot, volume, battery, weather, time"
+    )
 
 
 class RealtimeVoiceController:
-    """Bounded, opt-in audio capture; no second command router or TTS engine."""
+    """Bounded, opt-in offline TinyASR audio capture; no second command router or TTS engine."""
 
     def __init__(
         self,
@@ -90,7 +98,8 @@ class RealtimeVoiceController:
         self._backend = "none"
         self._models_loaded = False
         self._initialization_errors: list[str] = []
-        self._online_recognizer = sr.Recognizer() if sr is not None else None
+        self._tinyasr_models: dict[str, object] = {}
+        self._tinyasr_lid = None
         if self.cfg.enabled:
             self.enable_listening()
 
@@ -110,31 +119,88 @@ class RealtimeVoiceController:
                 "last_heard": self._last_heard, "last_reply": self._last_reply}
 
     def get_diagnostics(self) -> dict:
-        """Report cloud-first voice prerequisites without opening the microphone."""
+        """Report offline TinyASR voice prerequisites without opening the microphone."""
         return {
             **self.get_status(),
             "dependencies": {
                 "numpy": np is not None,
                 "sounddevice": sd is not None,
-                "speech_recognition": sr is not None,
-                "groq_whisper_api": bool(self.cfg.groq_api_key),
+                "tinyasr": pytinyasr is not None,
             },
             "models_loaded": self._models_loaded,
+            "loaded_languages": sorted(self._tinyasr_models.keys()),
             "microphone_open": self._stream is not None,
             "initialization_errors": list(self._initialization_errors),
-            "note": "Cloud-first voice mode (Groq Whisper API + SpeechRecognition fallback); no local STT models required.",
+            "note": "Offline TinyASR voice engine (local INT4 CPU speech recognition; zero API key required).",
         }
 
+    def _required_tinyasr_languages(self) -> tuple[str, ...]:
+        mode = (self.cfg.language_mode or "hinglish").strip().lower()
+        if mode in {"en", "english"}:
+            return ("en",)
+        if mode in {"hi", "hindi"}:
+            return ("hi",)
+        return ("en", "hi")
+
+    def _tinyasr_cache_path(self) -> Optional[Path]:
+        raw = (self.cfg.tinyasr_cache_dir or "").strip()
+        return Path(raw) if raw else None
+
     def _load_models(self) -> None:
-        if self._models_loaded:
+        needed = self._required_tinyasr_languages()
+        if self._models_loaded and all(lang in self._tinyasr_models for lang in needed):
             return
         self._initialization_errors.clear()
-        pref = self.cfg.stt_provider.lower()
-        if self.cfg.allow_online_stt and self.cfg.groq_api_key and pref in {"auto", "groq_whisper", "groq", "whisper"}:
-            self._backend = "groq-whisper-api"
-        elif self.cfg.allow_online_stt and pref in {"auto", "online", "google", "groq_whisper", "groq", "whisper"} and self._online_recognizer is not None:
-            self._backend = "online-google"
-        self._models_loaded = self._backend != "none"
+        if pytinyasr is None:
+            self._backend = "none"
+            self._models_loaded = False
+            self._initialization_errors.append("pytinyasr package is not installed.")
+            return
+
+        threads = max(1, min(int(self.cfg.tinyasr_threads or 4), os.cpu_count() or 4))
+        cache_dir = self._tinyasr_cache_path()
+        for lang in needed:
+            if lang in self._tinyasr_models:
+                continue
+            try:
+                self._tinyasr_models[lang] = pytinyasr.Model.from_pretrained(
+                    lang,
+                    threads=threads,
+                    cache_dir=cache_dir,
+                )
+            except Exception as exc:
+                msg = f"TinyASR model '{lang}' failed to load: {exc}"
+                log.warning(msg)
+                self._initialization_errors.append(msg)
+
+        if len(self._tinyasr_models) > 1 and self._tinyasr_lid is None:
+            try:
+                self._tinyasr_lid = pytinyasr.LanguageDetector.from_pretrained(
+                    threads=max(1, min(2, threads)),
+                    cache_dir=cache_dir,
+                )
+            except Exception as exc:
+                log.debug("TinyASR LanguageDetector unavailable (defaulting to en/hi fallback): %s", exc)
+
+        if self._tinyasr_models:
+            self._backend = "tinyasr"
+            self._models_loaded = True
+        else:
+            self._backend = "none"
+            self._models_loaded = False
+
+    def _close_tinyasr(self) -> None:
+        with self._lock:
+            models = list(self._tinyasr_models.values())
+            self._tinyasr_models.clear()
+            lid, self._tinyasr_lid = self._tinyasr_lid, None
+            self._models_loaded = False
+        for obj in (*models, lid):
+            if obj is not None:
+                try:
+                    obj.close()
+                except Exception:
+                    pass
 
     def _in_follow_up_window(self) -> bool:
         return self.cfg.follow_up_window_sec > 0 and time.monotonic() < self._follow_up_until
@@ -287,45 +353,39 @@ class RealtimeVoiceController:
                 log.debug("Audio stream close failed: %s", exc)
 
     def _transcribe(self, pcm):
-        if self.cfg.allow_online_stt and self.cfg.groq_api_key and self._backend == "groq-whisper-api":
-            import tempfile, wave
-            try:
-                from core.http_client import upload_multipart_json
-                with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
-                    tmp_path = Path(tmp.name)
+        if not self._tinyasr_models:
+            return ""
+        mode = (self.cfg.language_mode or "hinglish").strip().lower()
+        context = (self.cfg.tinyasr_context or "").strip() or None
+
+        if mode in {"hi", "hindi"} and "hi" in self._tinyasr_models:
+            order = ["hi"]
+        elif mode in {"en", "english"} and "en" in self._tinyasr_models:
+            order = ["en"]
+        else:
+            primary = "en" if "en" in self._tinyasr_models else next(iter(self._tinyasr_models))
+            if self._tinyasr_lid is not None and "en" in self._tinyasr_models and "hi" in self._tinyasr_models:
                 try:
-                    with wave.open(str(tmp_path), "wb") as wf:
-                        wf.setnchannels(1)
-                        wf.setsampwidth(2)
-                        wf.setframerate(self.cfg.sample_rate)
-                        wf.writeframes(pcm.tobytes())
-                    fields = {"model": "whisper-large-v3-turbo"}
-                    if self.cfg.language_mode == "hi":
-                        fields["language"] = "hi"
-                    elif self.cfg.language_mode == "en":
-                        fields["language"] = "en"
-                    data = upload_multipart_json(
-                        "https://api.groq.com/openai/v1/audio/transcriptions",
-                        fields=fields,
-                        file_field="file",
-                        file_path=tmp_path,
-                        headers={"Authorization": f"Bearer {self.cfg.groq_api_key}"},
-                        timeout=15.0,
-                    )
-                    text = str(data.get("text", "")).strip()
-                    if text:
-                        return text
-                finally:
-                    tmp_path.unlink(missing_ok=True)
-            except Exception as exc:
-                log.warning("Groq Whisper API failed, falling back: %s", exc)
-        if self.cfg.allow_online_stt and self._online_recognizer is not None and sr is not None:
-            audio = sr.AudioData(pcm.tobytes(), self.cfg.sample_rate, 2)
-            locale = "hi-IN" if self.cfg.language_mode == "hi" else self.cfg.online_locale
+                    det = self._tinyasr_lid.detect(pcm, ["en", "hi"])
+                    if det and getattr(det, "language", "") == "hi" and float(getattr(det, "probability", 0.0)) >= 0.55:
+                        primary = "hi"
+                    elif det and getattr(det, "language", "") == "en":
+                        primary = "en"
+                except Exception as exc:
+                    log.debug("TinyASR language detection failed: %s", exc)
+            order = [primary] + [lang for lang in self._tinyasr_models if lang != primary]
+
+        for lang in order:
+            model = self._tinyasr_models.get(lang)
+            if model is None:
+                continue
             try:
-                return str(self._online_recognizer.recognize_google(audio, language=locale)).strip()
-            except sr.UnknownValueError:
-                return ""
+                res = model.transcribe(pcm, lang, context=context)
+                text = str(getattr(res, "text", "") or "").strip()
+                if text:
+                    return text
+            except Exception as exc:
+                log.warning("TinyASR transcription failed (%s): %s", lang, exc)
         return ""
 
     def _wake_detected(self, pcm) -> bool:
@@ -500,3 +560,4 @@ class RealtimeVoiceController:
 
     def shutdown(self) -> None:
         self.disable_listening()
+        self._close_tinyasr()

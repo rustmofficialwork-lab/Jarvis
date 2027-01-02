@@ -152,7 +152,6 @@ class VoiceEngine:
             pin=config.sensitive_pin,
         )
         self._pyttsx_engine = None
-        self._whisper_model = None
 
     def stop_speaking(self) -> None:
         """Barge-in interrupt: stops ongoing TTS/audio playback immediately."""
@@ -353,57 +352,45 @@ class VoiceEngine:
         return stripped if stripped != text else text
 
     def transcribe_file(self, audio_path: Path) -> str:
-        """Transcribe audio via Groq Whisper API (primary) with optional SpeechRecognition fallback."""
+        """Transcribe a 16 kHz mono WAV audio file locally using offline TinyASR (pytinyasr)."""
         path = Path(audio_path)
         if not path.exists():
             return ""
-        provider = getattr(self.config, "voice_stt_provider", self.config.stt_engine).lower()
-        if not getattr(self.config, "voice_allow_online_stt", False):
-            return ""
-
-        # Primary cloud STT: Groq Whisper API (whisper-large-v3-turbo)
-        groq_key = getattr(self.config, "groq_api_key", "") or ""
-        if groq_key and provider in {"auto", "groq_whisper", "groq", "whisper"}:
-            try:
-                from core.http_client import upload_multipart_json
-                fields = {"model": "whisper-large-v3-turbo"}
-                lang_mode = getattr(self.config, "voice_language_mode", "").lower()
-                if lang_mode == "hindi":
-                    fields["language"] = "hi"
-                elif lang_mode == "english":
-                    fields["language"] = "en"
-                data = upload_multipart_json(
-                    "https://api.groq.com/openai/v1/audio/transcriptions",
-                    fields=fields,
-                    file_field="file",
-                    file_path=path,
-                    headers={"Authorization": f"Bearer {groq_key}"},
-                    timeout=20.0,
-                )
-                text = str(data.get("text", "")).strip()
-                if text:
-                    self.last_error = ""
-                    return text
-            except Exception as exc:
-                self.last_error = f"Groq Whisper STT failed: {exc}"
-                log.warning(self.last_error)
-
-        if provider not in {"auto", "online", "google", "groq_whisper", "groq", "whisper"}:
-            return ""
         try:
-            import speech_recognition as sr  # type: ignore
-            rec = sr.Recognizer()
-            with sr.AudioFile(str(path)) as src:
-                audio = rec.record(src)
-            locale = getattr(self.config, "voice_online_locale", "en-IN") or "en-IN"
-            if getattr(self.config, "voice_language_mode", "").lower() == "hindi":
-                locale = "hi-IN"
-            text = rec.recognize_google(audio, language=locale)
+            import pytinyasr  # type: ignore
+        except (ImportError, OSError) as exc:
+            self.last_error = f"TinyASR (pytinyasr) not installed: {exc}"
+            log.warning(self.last_error)
+            return ""
+
+        lang_mode = str(getattr(self.config, "voice_language_mode", "hinglish") or "hinglish").strip().lower()
+        cache_dir = Path(getattr(self.config, "data_dir", Path("."))) / "models" / "tinyasr"
+        context = "JARVIS, Hey JARVIS, Boss, YouTube, Chrome, WhatsApp, Notepad, Dashboard"
+        threads = max(1, min(4, os.cpu_count() or 2))
+
+        if lang_mode in {"hi", "hindi"}:
+            target_lang = "hi"
+        elif lang_mode in {"en", "english"}:
+            target_lang = "en"
+        else:
+            target_lang = "en"
+            try:
+                with pytinyasr.LanguageDetector.from_pretrained(threads=min(2, threads), cache_dir=cache_dir) as lid:
+                    det = lid.detect(str(path), ["en", "hi"])
+                    if det and getattr(det, "language", "") == "hi" and float(getattr(det, "probability", 0.0)) >= 0.55:
+                        target_lang = "hi"
+            except Exception as exc:
+                log.debug("TinyASR LID detection skipped: %s", exc)
+
+        try:
+            with pytinyasr.Model.from_pretrained(target_lang, threads=threads, cache_dir=cache_dir) as model:
+                res = model.transcribe(str(path), target_lang, context=context)
+                text = str(getattr(res, "text", "") or "").strip()
             if text:
                 self.last_error = ""
             return text
         except Exception as exc:
-            self.last_error = f"Google STT failed: {exc}"
+            self.last_error = f"TinyASR transcription failed: {exc}"
             log.warning(self.last_error)
             return ""
 

@@ -170,6 +170,7 @@ class JarvisApp:
                 barge_in_enabled=self.config.voice_barge_in_enabled,
                 dedup_window_sec=self.config.voice_dedup_window_sec,
                 follow_up_window_sec=self.config.voice_follow_up_sec,
+                tinyasr_cache_dir=str(self.config.data_dir / "models" / "tinyasr"),
             ),
             cue_fn=lambda kind: self.brain.persona.pick_cue(kind, self.config.voice_language_mode),
         )

@@ -20,12 +20,13 @@ class TestV555Fixes(unittest.TestCase):
         self.assertIn("hi-IN-MadhurNeural", voice_src)
         self.assertNotIn("hi-IN-SwaraNeural", voice_src)
 
-    def test_cloud_first_voice_no_local_models(self) -> None:
+    def test_tinyasr_offline_voice_no_whisper_or_heavy_models(self) -> None:
         rv_src = (Path(__file__).resolve().parent.parent / "core" / "realtime_voice.py").read_text(encoding="utf-8")
         self.assertNotIn("openwakeword", rv_src)
         self.assertNotIn("vosk", rv_src)
         self.assertNotIn("faster_whisper", rv_src)
-        self.assertIn("whisper-large-v3-turbo", rv_src)
+        self.assertNotIn("whisper-large-v3-turbo", rv_src)
+        self.assertIn("pytinyasr", rv_src)
 
     def test_unified_dashboard_settings_endpoints(self) -> None:
         saved: dict = {}

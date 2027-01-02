@@ -215,7 +215,7 @@ class TestV3Regressions(unittest.TestCase):
                 self.assertFalse(report["microphone_open"])
                 self.assertFalse(report["models_loaded"])
                 self.assertNotIn("model_directories", report)
-                self.assertIn("groq_whisper_api", report["dependencies"])
+                self.assertIn("tinyasr", report["dependencies"])
                 self.assertIn("sounddevice", report["dependencies"])
             finally:
                 controller.shutdown()

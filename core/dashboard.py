@@ -88,7 +88,7 @@ class StatusDashboard:
             "voice_wake_word": "hey jarvis",
             "voice_follow_up_sec": 10,
             "voice_language_mode": "hinglish",
-            "voice_stt_provider": "auto",
+            "voice_stt_provider": "tinyasr",
             "voice_barge_in_enabled": True,
             "voice_allow_online_stt": False,
             "voice_auto_start": False,
