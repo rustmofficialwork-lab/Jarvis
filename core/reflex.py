@@ -143,6 +143,44 @@ class ReflexEngine:
         if re.search(r"\b(?:my\s+alarms|list\s+alarms|show\s+alarms|alarms\s+dikhao|alarms\s+batao|my\s+missions|list\s+missions|scheduled\s+missions|missions\s+dikhao)\b", low):
             return ReflexMatch("timer_skill", "list_missions", {})
 
+        # Morning Protocol / Daily Briefing (preserves 'morning briefing' for workflow_skill)
+        if re.search(r"\b(?:morning\s+protocol|subah\s+ka\s+protocol|daily\s+brief(?:ing)?|aaj\s+ka\s+brief(?:ing)?)\b", low):
+            return ReflexMatch("workspace_skill", "morning_protocol", {})
+
+        # Background worker missions status
+        if re.search(r"\b(?:background\s+(?:tasks?|missions?|jobs?|status)|worker\s+status|mere\s+background\s+(?:tasks?|missions?))\b", low):
+            return ReflexMatch("workspace_skill", "list_background_missions", {})
+
+        # Background research-to-file ("background me AI trends par research karke report banao", "research quantum computing and save report")
+        m_bg_res = re.search(
+            r"\bbackground\s+(?:me|mein|in)\s+(.+?)\s+(?:par\s+)?(?:research|report|study)\b",
+            low,
+        )
+        if not m_bg_res:
+            m_bg_res = re.search(
+                r"^(.+?)\s+(?:par|pe|ke\s+baare\s+me)\s+research\s+(?:kar(?:ke)?|karke)\s+(?:file|report|notes?)\b",
+                low,
+            )
+        if not m_bg_res:
+            m_bg_res = re.search(
+                r"\bresearch\s+(.+?)\s+(?:and|aur)\s+(?:save|write|create|banao)\s+(?:a\s+)?(?:report|file|notes?|summary)\b",
+                low,
+            )
+        if m_bg_res:
+            topic = m_bg_res.group(1).strip(" ?!.,।")
+            if topic:
+                return ReflexMatch("workspace_skill", "research_to_file", {"topic": topic, "background": True})
+
+        # Recall / open most recent project or file ("kal wali file kholo", "recent file kholo", "open last project")
+        if re.search(r"\b(?:kal\s+wali\s+file|pichh?li\s+file|last\s+(?:file|project)|recent\s+(?:file|project))\b", low) and re.search(
+            r"\b(?:kholo|khol\s+do|open|dikhao|launch)\b", low
+        ):
+            return ReflexMatch("workspace_skill", "open_recent_project", {})
+
+        # Git workspace summary ("git summary", "repo status", "git status")
+        if re.search(r"\b(?:git\s+summary|git\s+status|repo\s+status|repository\s+status)\b", low):
+            return ReflexMatch("workspace_skill", "git_workspace_summary", {})
+
         # Smart Alarm & Conditional Fallback ("subah 5 baje utha dena, agar na uthu toh [task] kar dena", "set alarm for 5 am")
         if re.search(r"\b(?:alarm|utha\s+dena|jago|wake\s+me\s+up)\b", low) and re.search(r"\b\d{1,2}(?::\d{2})?\s*(?:am|pm|baje)\b", low):
             m_clk = re.search(r"\b(\d{1,2})(?::(\d{2}))?\s*(am|pm|baje)\b", low)

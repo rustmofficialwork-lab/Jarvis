@@ -66,6 +66,7 @@ class Brain:
             "last_file": "",
             "last_reply": "",
         }
+        self._pending_confirmation: Optional[Dict[str, object]] = None
 
     def attach_runtime(self, runtime: BrainRuntime) -> None:
         """Attach runtime services after the application composition root builds them."""
@@ -395,6 +396,34 @@ class Brain:
                 text = stripped
 
         low = text.lower()
+        if self._pending_confirmation is not None:
+            clean_confirm = low.rstrip("?!.,। ")
+            if re.fullmatch(
+                r"(?:haan|ha|han|yes|yep|yeah|ok|okay|kar\s*do|confirm|proceed|go\s+ahead|chalo|aage\s+badho|execute|bilkul|जी|हां|हाँ|कर\s*दो)",
+                clean_confirm,
+            ):
+                pending = self._pending_confirmation
+                self._pending_confirmation = None
+                from core.agent_loop import AutonomousAgentLoop
+                res = AutonomousAgentLoop().execute_confirmed_step(
+                    pending,
+                    runtime=runtime,
+                    on_status=lambda lbl: self._set_hud(runtime, "THINKING", lbl),
+                )
+                reply_msg = str(res.get("output") or res.get("error") or "Step completed.")
+                self._show_holo_toast(runtime, reply_msg)
+                self._set_hud(runtime, "IDLE")
+                return reply_msg
+            if re.fullmatch(
+                r"(?:nahi|nahin|na|no|nope|cancel|stop|mat\s+karo|ruko|rehne\s+do|नहीं|मत\s+करो|रुक)",
+                clean_confirm,
+            ):
+                self._pending_confirmation = None
+                reply_msg = "Theek hai Boss, step cancel kar diya."
+                self._show_holo_toast(runtime, reply_msg)
+                return reply_msg
+            self._pending_confirmation = None
+
         if low == "dashboard":
             text = "open dashboard"
             low = text.lower()
@@ -661,7 +690,7 @@ class Brain:
                     else:
                         reply = str(result.get("output") or result.get("error"))
                     if ok:
-                        self._record_session_context(match.skill, match.action, match.params, result)
+                        self._record_session_context(match.skill, match.action, match.params, result, runtime=runtime)
 
             elif decision.route == "rag" and decision.reflex_match:
                 self._set_hud(runtime, "THINKING", "Reading Docs...")
@@ -674,13 +703,7 @@ class Brain:
                 ok = bool(result.get("ok"))
                 reply = str(result.get("output") or result.get("error"))
 
-            elif decision.route == "swarm":
-                self._set_hud(runtime, "THINKING", "Planning...")
-                result = runtime.swarm.run(text, context=runtime.skill_context())
-                ok = bool(result.get("ok"))
-                reply = str(result.get("output", ""))
-
-            elif re.search(r"\b(?:autonomously|khud\s+se|auto\s+control|apne\s+aap\s+karo)\b", low) and self._has_online_llm(runtime):
+            elif self._is_autopilot_goal(text) and self._has_online_llm(runtime):
                 from core.agent_loop import AutonomousAgentLoop
                 loop = AutonomousAgentLoop(max_steps=6)
                 res = loop.run(
@@ -689,13 +712,28 @@ class Brain:
                     on_status=lambda lbl: self._set_hud(runtime, "THINKING", lbl),
                 )
                 ok = bool(res.get("ok"))
+                if res.get("needs_confirmation") and isinstance(res.get("pending_step"), dict):
+                    self._pending_confirmation = res["pending_step"]
                 reply = str(res.get("output") or res.get("error") or "Autonomous task complete.")
+
+            elif decision.route == "swarm":
+                self._set_hud(runtime, "THINKING", "Planning...")
+                result = runtime.swarm.run(text, context=runtime.skill_context())
+                ok = bool(result.get("ok"))
+                reply = str(result.get("output", ""))
 
             else:
                 self._set_hud(runtime, "THINKING", "Thinking...")
                 rag_hits = runtime.rag.search(text, top_k=2)
                 rag_context = "\n".join(f"[{hit['source']}] {hit['text'][:350]}" for hit in rag_hits)
                 desktop_context = self._collect_live_desktop_context(text, runtime)
+                memory_graph_context = ""
+                try:
+                    mg = runtime.skill_context().get("memory_graph")
+                    if mg is not None and hasattr(mg, "format_context_summary"):
+                        memory_graph_context = str(mg.format_context_summary(limit=6) or "")
+                except Exception:
+                    memory_graph_context = ""
                 live_web_context = ""
                 live_web_summary = ""
                 if self._needs_live_web_check(text):
@@ -736,6 +774,8 @@ class Brain:
                 llm_sections: List[str] = []
                 if conversation_context:
                     llm_sections.append(f"Recent conversation:\n{conversation_context}")
+                if memory_graph_context:
+                    llm_sections.append(memory_graph_context)
                 if desktop_context:
                     llm_sections.append(desktop_context)
                 if live_web_context:
@@ -772,6 +812,8 @@ class Brain:
         self.memory.add_turn("assistant", reply)
         if reply:
             self._session_context["last_reply"] = str(reply)[:4000]
+            if len(str(reply).strip()) >= 16:
+                self._show_holo_toast(runtime, str(reply))
         self.memory.record_episode(
             command=text,
             route=decision.route,
@@ -808,19 +850,38 @@ class Brain:
         action: str,
         params: Dict[str, object],
         result: Dict[str, object],
+        runtime: Optional[BrainRuntime] = None,
     ) -> None:
+        mg = None
+        if runtime is not None:
+            try:
+                mg = runtime.skill_context().get("memory_graph")
+            except Exception:
+                mg = None
         if skill == "system_skill" and action == "open_app":
             app = str(result.get("app") or params.get("app") or "").strip()
             if app and not app.startswith("http"):
                 self._session_context["last_app"] = app
+                if mg is not None and hasattr(mg, "record_entity"):
+                    mg.record_entity("app", app)
         elif skill == "web_skill" and action == "play_youtube":
             q = str(result.get("query") or params.get("query") or "").strip()
             if q:
                 self._session_context["last_youtube"] = q
+                if mg is not None and hasattr(mg, "record_entity"):
+                    mg.record_entity("topic", q, metadata={"source": "youtube"})
         elif skill == "files_skill" and action in {"find_user_file", "open_latest_download"}:
             p = str(result.get("path") or "").strip()
             if p:
                 self._session_context["last_file"] = p
+                if mg is not None and hasattr(mg, "record_entity"):
+                    mg.record_entity("file", p)
+        elif skill == "workspace_skill" and action in {"research_to_file", "open_recent_project"}:
+            p = str(result.get("path") or "").strip()
+            if p:
+                self._session_context["last_file"] = p
+                if mg is not None and hasattr(mg, "record_entity"):
+                    mg.record_entity("file", p, metadata={"action": action})
 
     def _collect_live_desktop_context(self, text: str, runtime: BrainRuntime) -> str:
         """Attach active window title and safe clipboard text when user asks about 'isko'/'this'/clipboard."""
@@ -1303,6 +1364,40 @@ class Brain:
         return ("", False, last_err)
 
     @staticmethod
+    def _is_autopilot_goal(text: str) -> bool:
+        """Detect multi-step UI / desktop computer-control instructions for AutonomousAgentLoop."""
+        low = (text or "").strip().lower()
+        if not low or has_negation(low):
+            return False
+        if re.search(r"\b(?:autonomously|khud\s+se|auto\s+control|apne\s+aap\s+karo)\b", low):
+            return True
+        # Natural Hinglish/English multi-step UI control (no magic trigger phrase needed)
+        ui_multi_patterns = (
+            r"\b(?:chrome|browser|edge|vs\s*code|vscode|notepad|whatsapp|excel|word|spotify|terminal)\s+(?:me|mein|par)\s+jaakar\b",
+            r"\b(?:screen|window|app)\s+(?:par|pe|me|mein)\s+.{2,50}\b(?:click|type|dabao|likho|press|select)\b",
+            r"\b(?:kholo|open|launch)\s+.{2,40}\b(?:aur|and|phir|then)\s+.{1,50}\b(?:click|type|likho|bhejo|send|submit|press|search)\b",
+            r"\b(?:button|tab|field|box|input|menu)\s+(?:par|pe|me|mein)\s+(?:click|type|likho|dabao)\b",
+            r"\b(?:click|press)\s+(?:the\s+|on\s+)?[a-z0-9\s]{1,30}\b(?:button|tab|icon|link|menu)\b",
+        )
+        return any(re.search(pat, low) for pat in ui_multi_patterns)
+
+    @staticmethod
+    def _show_holo_toast(runtime: BrainRuntime, text: str) -> None:
+        """Display a brief auto-fading Iron-Man holographic mini-card next to the orb when GUI is active."""
+        if getattr(runtime, "headless", False):
+            return
+        hud = getattr(runtime, "hud", None)
+        if hud is None or not hasattr(hud, "show_toast"):
+            return
+        clean = re.sub(r"\s+", " ", (text or "").strip())
+        if not clean:
+            return
+        try:
+            hud.show_toast(clean[:260])
+        except Exception:
+            pass
+
+    @staticmethod
     def _set_hud(runtime: BrainRuntime, state: str, label: str = "") -> None:
         """Safely update the floating HUD state and live status label."""
         hud = getattr(runtime, "hud", None)
@@ -1341,4 +1436,12 @@ class Brain:
             return "Checking Code..."
         if sk == "workflow_skill":
             return "Running Flow..."
+        if sk == "workspace_skill":
+            if "morning" in act:
+                return "Morning Brief..."
+            if "research" in act:
+                return "Researching..."
+            if "git" in act:
+                return "Checking Git..."
+            return "Workspace..."
         return "Working..."

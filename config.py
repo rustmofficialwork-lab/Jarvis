@@ -211,6 +211,7 @@ class JarvisConfig:
     # Voice & HUD
     voice_enabled: bool = False
     hud_enabled: bool = True
+    sound_cues_enabled: bool = True
     wake_word: str = "jarvis"
     tts_voice: str = "en-IN-PrabhatNeural"
     stt_engine: str = "tinyasr"
@@ -335,6 +336,7 @@ class JarvisConfig:
             openai_pro_model=openai_pro,
             voice_enabled=_parse_bool(os.environ.get("JARVIS_VOICE_ENABLED"), False),
             hud_enabled=_parse_bool(os.environ.get("JARVIS_HUD_ENABLED"), True),
+            sound_cues_enabled=_parse_bool(os.environ.get("JARVIS_SOUND_CUES_ENABLED"), True),
             wake_word=os.environ.get("JARVIS_WAKE_WORD", "jarvis").strip().lower(),
             tts_voice=ensure_male_tts_voice(os.environ.get("JARVIS_TTS_VOICE", "en-IN-PrabhatNeural")),
             stt_engine=os.environ.get("JARVIS_STT_ENGINE", "tinyasr").strip().lower(),

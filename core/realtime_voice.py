@@ -71,6 +71,7 @@ class RealtimeVoiceController:
         status_callback: Optional[Callable[[str, str], None]] = None,
         config: Optional[VoiceConfig] = None,
         cue_fn: Optional[Callable[[str], str]] = None,
+        sound_cue_fn: Optional[Callable[[str], None]] = None,
     ) -> None:
         self.cfg = config or VoiceConfig()
         self.command_handler = command_handler
@@ -79,6 +80,7 @@ class RealtimeVoiceController:
         self.tts_is_speaking = tts_is_speaking or (lambda: False)
         self.status_callback = status_callback
         self.cue_fn = cue_fn
+        self.sound_cue_fn = sound_cue_fn
         self._follow_up_until: float = 0.0
         self._cue_thread: Optional[threading.Thread] = None
         self._enabled = threading.Event()
@@ -487,6 +489,13 @@ class RealtimeVoiceController:
 
         self._close_stream()
 
+    def _play_sound_cue(self, kind: str) -> None:
+        if self.sound_cue_fn:
+            try:
+                self.sound_cue_fn(kind)
+            except Exception:
+                pass
+
     def _accept_transcript(self, transcript: str, last_wake: float) -> None:
         text = " ".join((transcript or "").lower().split())
         if not text:
@@ -498,7 +507,12 @@ class RealtimeVoiceController:
         in_follow_up = self._in_follow_up_window()
         wake = self.cfg.wake_word.lower().strip()
         wake_prefixes = tuple(dict.fromkeys(
-            p for p in (wake, "hey jarvis", "ok jarvis", "hi jarvis", "hello jarvis", "jarvis", "हे जार्विस", "जार्विस") if p
+            p for p in (
+                wake,
+                "hey jarvis", "ok jarvis", "hi jarvis", "hello jarvis",
+                "suno jarvis", "yo jarvis", "bhai jarvis", "jarvis",
+                "हे जार्विस", "सुनो जार्विस", "ओके जार्विस", "जार्विस",
+            ) if p
         ))
         if self._wake is None:
             matched_prefix = next((p for p in wake_prefixes if text.startswith(p)), None)
@@ -506,11 +520,13 @@ class RealtimeVoiceController:
                 self._status("idle_wake_wait", "Waiting for wake word.")
                 return
             if matched_prefix is not None:
+                self._play_sound_cue("wake")
                 text = text[len(matched_prefix):].strip(" ,.:!?।")
         elif not in_follow_up and time.monotonic() - last_wake > 15:
             return
         if not text:
-            self._status("listening_command", "Wake word accepted; waiting for command.")
+            self._follow_up_until = time.monotonic() + max(6.0, float(self.cfg.follow_up_window_sec))
+            self._status("listening_command", "Listening...")
             return
         if text in {"stop", "quiet", "silence", "chup", "bas", "ruko", "cancel"}:
             if self.tts_stop:
@@ -525,6 +541,7 @@ class RealtimeVoiceController:
         if any(old == text and now - ts < self.cfg.dedup_window_sec for old, ts in self._last_commands):
             return
         self._last_commands.append((text, now))
+        self._play_sound_cue("ack")
         try:
             self._commands.put_nowait(text)
         except queue.Full:

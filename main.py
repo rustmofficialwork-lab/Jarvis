@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import re
 import sys
@@ -27,6 +28,7 @@ if str(BASE_DIR) not in sys.path:
 from bootstrap import ensure_default_files  # noqa: E402
 from config import JarvisConfig, save_env_key  # noqa: E402
 from core.agents import MultiAgentSwarm  # noqa: E402
+from core.background_workers import BackgroundWorkerPool  # noqa: E402
 from core.benchmark import SelfBenchmark  # noqa: E402
 from core.brain import Brain, BrainRuntime  # noqa: E402
 from core.builder import AutonomousBuilder  # noqa: E402
@@ -40,8 +42,10 @@ from core.logging_system import configure_structured_logging, write_crash_report
 from core.platform_info import collect_platform_report  # noqa: E402
 from core.llm_clients import LLMRouter  # noqa: E402
 from core.memory import MemoryEngine  # noqa: E402
+from core.memory_graph import PersonalMemoryGraph  # noqa: E402
 from core.proactive import ProactiveMonitor, collect_system_metrics  # noqa: E402
 from core.scheduler import MissionScheduler  # noqa: E402
+from core.sound_cues import SoundCuePlayer  # noqa: E402
 from core.rag import LocalRAG  # noqa: E402
 from core.reflex import ReflexEngine  # noqa: E402
 from core.safety import classify_command  # noqa: E402
@@ -88,6 +92,7 @@ class JarvisApp:
             db_path=self.config.data_dir / "jarvis.db",
             learned_reflexes_path=self.config.data_dir / "learned_reflexes.json",
         )
+        self.memory_graph = PersonalMemoryGraph(self.config.data_dir / "jarvis.db")
         self.experiences = ExperienceManager(
             db_path=self.config.data_dir / "jarvis.db",
             experiences_dir=self.config.data_dir / "experiences",
@@ -114,6 +119,9 @@ class JarvisApp:
         )
         self.builder = AutonomousBuilder(self.config.workspace_dir, self.llm)
         self.voice = VoiceEngine(self.config)
+        self.sound_cues = SoundCuePlayer(enabled=(self.config.sound_cues_enabled and not self.headless))
+        self.workers = BackgroundWorkerPool(max_workers=2, on_complete=self._on_background_job_complete)
+
         def _on_proactive_alert(msg: str) -> None:
             # Never interrupt the user with unsolicited RAM/CPU/Disk/normal-battery chatter.
             # Only speak out loud if battery is critically low (<= 12%).
@@ -122,7 +130,7 @@ class JarvisApp:
                 m_pct = re.search(r"(\d+(?:\.\d+)?)\s*%", low)
                 if m_pct and float(m_pct.group(1)) <= 12.0:
                     self.voice.speak(msg, blocking=False)
-            self.logger.info("Proactive telemetry note (silent): %s", msg)
+            logging.getLogger("jarvis").info("Proactive telemetry note (silent): %s", msg)
 
         self.proactive = ProactiveMonitor(
             interval_sec=self.config.proactive_interval_sec,
@@ -185,10 +193,17 @@ class JarvisApp:
                 tinyasr_cache_dir=str(self.config.data_dir / "models" / "tinyasr"),
             ),
             cue_fn=lambda kind, cmd="": self.brain.persona.pick_cue(kind, self.config.voice_language_mode, command=cmd),
+            sound_cue_fn=self.sound_cues.play,
         )
+        def _on_scheduler_notify(msg: str) -> None:
+            if not self.headless:
+                self.sound_cues.play("done")
+                self.hud.show_toast(msg[:240])
+            self.voice.speak(msg, blocking=False)
+
         self.scheduler = MissionScheduler(
             self.config.data_dir / "jarvis.db",
-            on_notify=lambda msg: self.voice.speak(msg, blocking=False),
+            on_notify=_on_scheduler_notify,
             on_execute_command=self.handle_command,
         )
         self.brain = Brain(self.config, self.memory, self.reflex)
@@ -214,6 +229,21 @@ class JarvisApp:
         self._running = False
 
 
+    def _on_background_job_complete(self, job: Dict[str, object]) -> None:
+        """Announce completed/failed background autonomous missions via chime, holo card, and voice."""
+        is_ok = str(job.get("status") or "").lower() == "completed"
+        title = str(job.get("title") or "Mission")
+        output = str(job.get("output") or "").strip()
+        err = str(job.get("error") or "").strip()
+        msg = (output if is_ok else f"Background mission '{title}' fail hua: {err}").strip()
+        if not msg:
+            msg = f"Background mission '{title}' complete ho gaya, Boss."
+        if not self.headless:
+            self.sound_cues.play("done" if is_ok else "error")
+            self.hud.show_toast(msg[:240])
+            if self.config.voice_enabled:
+                self.voice.speak(msg, blocking=False)
+
     def _voice_handle_command(self, raw_text: str, on_stream_sentence=None) -> str:
         """Handle a hands-free voice command with low-latency streaming TTS support."""
         return self.handle_command(raw_text, on_stream_sentence=on_stream_sentence)
@@ -227,9 +257,12 @@ class JarvisApp:
             "voice": self.voice,
             "builder": self.builder,
             "memory": self.memory,
+            "memory_graph": self.memory_graph,
             "skills": self.skills,
             "workflows": self.workflows,
             "scheduler": self.scheduler,
+            "workers": self.workers,
+            "sound_cues": self.sound_cues,
         }
 
     def _open_settings(self) -> None:
@@ -279,6 +312,7 @@ class JarvisApp:
             "voice_allow_online_stt": self.config.voice_allow_online_stt,
             "voice_auto_start": self.config.voice_auto_start,
             "hud_enabled": self.config.hud_enabled,
+            "sound_cues_enabled": self.config.sound_cues_enabled,
             "proactive_enabled": self.config.proactive_enabled,
             "browser_auto_install": self.config.browser_auto_install,
             "auto_backup": self.config.auto_backup,
@@ -339,6 +373,7 @@ class JarvisApp:
                 "voice_barge_in_enabled": "VOICE_BARGE_IN_ENABLED",
                 "voice_allow_online_stt": "VOICE_ALLOW_ONLINE_STT",
                 "hud_enabled": "JARVIS_HUD_ENABLED",
+                "sound_cues_enabled": "JARVIS_SOUND_CUES_ENABLED",
                 "proactive_enabled": "JARVIS_PROACTIVE_ENABLED",
                 "browser_auto_install": "JARVIS_BROWSER_AUTO_INSTALL",
                 "auto_backup": "JARVIS_AUTO_BACKUP",
@@ -434,6 +469,8 @@ class JarvisApp:
         """Refresh live LLM routing and voice config after Settings are saved."""
         self.llm.reload_config(self.config)
         self.config.wake_word = (self.config.voice_wake_word or "jarvis").strip().lower() or "jarvis"
+        if hasattr(self, "sound_cues"):
+            self.sound_cues.enabled = bool(self.config.sound_cues_enabled and not self.headless)
         if hasattr(self, "voice_ctrl"):
             self.voice_ctrl.cfg.wake_word = self.config.voice_wake_word
             self.voice_ctrl.cfg.language_mode = self.config.voice_language_mode
@@ -455,6 +492,18 @@ class JarvisApp:
         }
 
     def get_status_snapshot(self) -> Dict[str, object]:
+        missions = []
+        if hasattr(self, "scheduler"):
+            try:
+                missions = self.scheduler.list_missions(active_only=True)[:10]
+            except Exception:
+                missions = []
+        bg_jobs = []
+        if hasattr(self, "workers"):
+            try:
+                bg_jobs = self.workers.list_jobs(limit=10)
+            except Exception:
+                bg_jobs = []
         return {
             "config": self.config.safe_summary(),
             "system": collect_system_metrics(),
@@ -467,6 +516,8 @@ class JarvisApp:
             "providers": self.llm.get_provider_status(),
             "benchmark": self.benchmark.report(),
             "snapshots": self.time_machine.list_snapshots(10),
+            "missions": missions,
+            "background_jobs": bg_jobs,
             "voice": self.voice_ctrl.get_status() if hasattr(self, "voice_ctrl") else {"enabled": False},
             "hud": {
                 "enabled": bool(self.config.hud_enabled),
@@ -587,11 +638,12 @@ class JarvisApp:
                     try:
                         just_provisioned = os.environ.get("JARVIS_JUST_PROVISIONED") == "1"
                         greeting = self.brain.build_startup_greeting(
-                            runtime=self.runtime,
+                            runtime=self.brain.runtime,
                             just_provisioned=just_provisioned,
                         )
                         if greeting:
                             self.hud.set_state("SPEAKING", label="Speaking...")
+                            self.hud.show_toast(greeting[:240])
                             self.voice.speak(greeting, blocking=True)
                     except Exception:
                         pass
@@ -663,6 +715,10 @@ class JarvisApp:
         self._running = False
         if hasattr(self, "voice_ctrl"):
             self.voice_ctrl.shutdown()
+        if hasattr(self, "workers"):
+            self.workers.shutdown()
+        if hasattr(self, "voice") and hasattr(self.voice, "shutdown"):
+            self.voice.shutdown()
         self.proactive.stop()
         if hasattr(self, "scheduler"):
             self.scheduler.stop()

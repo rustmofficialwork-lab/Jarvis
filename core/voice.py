@@ -137,6 +137,105 @@ def _find_audio_player_cmd(mp3_path: Path) -> Optional[List[str]]:
     return None
 
 
+class _PersistentWinAudioPlayer:
+    """Keep one hidden Windows STA MediaPlayer host warm so every sentence starts in ~60ms."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._proc: Optional[subprocess.Popen] = None
+
+    def _ensure_started(self) -> bool:
+        if os.name != "nt" or not shutil.which("powershell"):
+            return False
+        if self._proc is not None and self._proc.poll() is None:
+            return True
+        ps = (
+            "Add-Type -AssemblyName presentationCore; "
+            "$m = New-Object System.Windows.Media.MediaPlayer; "
+            "[Console]::Out.WriteLine('READY'); [Console]::Out.Flush(); "
+            "while (($line = [Console]::In.ReadLine()) -ne $null) { "
+            "  if ($line -eq 'EXIT') { break }; "
+            "  if ($line -eq 'STOP') { $m.Stop(); $m.Close(); continue }; "
+            "  if (-not (Test-Path -LiteralPath $line)) { [Console]::Out.WriteLine('ERR'); [Console]::Out.Flush(); continue }; "
+            "  try { "
+            "    $m.Open((New-Object System.Uri($line))); $m.Volume = 1.0; $m.Play(); "
+            "    $w = 0; while (-not $m.NaturalDuration.HasTimeSpan -and $w -lt 45) { Start-Sleep -Milliseconds 50; $w++ }; "
+            "    if (-not $m.NaturalDuration.HasTimeSpan) { $m.Close(); [Console]::Out.WriteLine('ERR'); [Console]::Out.Flush(); continue }; "
+            "    $t = 0; while ($m.Position -lt $m.NaturalDuration.TimeSpan -and $t -lt 600) { "
+            "      if ([Console]::KeyAvailable) { break }; "
+            "      Start-Sleep -Milliseconds 40; $t++ "
+            "    }; "
+            "    $m.Stop(); $m.Close(); [Console]::Out.WriteLine('DONE'); [Console]::Out.Flush() "
+            "  } catch { $m.Close(); [Console]::Out.WriteLine('ERR'); [Console]::Out.Flush() } "
+            "}"
+        )
+        try:
+            self._proc = subprocess.Popen(
+                ["powershell", "-STA", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", ps],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                bufsize=1,
+                creationflags=0x08000000,
+            )
+            assert self._proc.stdout is not None
+            ready = self._proc.stdout.readline().strip()
+            if ready == "READY":
+                return True
+        except Exception:
+            pass
+        self.close()
+        return False
+
+    def play(self, mp3_path: Path, stop_event: threading.Event, timeout: float = 45.0) -> bool:
+        with self._lock:
+            if not self._ensure_started():
+                return False
+            proc = self._proc
+            if proc is None or proc.stdin is None or proc.stdout is None:
+                return False
+            try:
+                proc.stdin.write(str(mp3_path.resolve()) + "\n")
+                proc.stdin.flush()
+            except OSError:
+                self.close()
+                return False
+
+            result_holder: List[str] = []
+
+            def _reader() -> None:
+                try:
+                    line = proc.stdout.readline() if proc.stdout else ""
+                    result_holder.append(line.strip())
+                except Exception:
+                    result_holder.append("ERR")
+
+            rt = threading.Thread(target=_reader, daemon=True)
+            rt.start()
+            deadline = time.monotonic() + timeout
+            while rt.is_alive():
+                if stop_event.is_set() or time.monotonic() >= deadline:
+                    self.close()
+                    return True
+                rt.join(timeout=0.04)
+            return bool(result_holder and result_holder[0] == "DONE")
+
+    def close(self) -> None:
+        proc, self._proc = self._proc, None
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.terminate()
+                proc.wait(timeout=1.0)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+
+
 class VoiceEngine:
     def __init__(self, config: JarvisConfig):
         self.config = config
@@ -146,6 +245,7 @@ class VoiceEngine:
         self._speak_lock = threading.Lock()
         self._proc_lock = threading.Lock()
         self._active_proc: Optional[subprocess.Popen] = None
+        self._win_player = _PersistentWinAudioPlayer()
         self.biometrics = VoiceBiometrics(
             data_dir=config.data_dir,
             enabled=config.biometrics_enabled,
@@ -157,6 +257,7 @@ class VoiceEngine:
         """Barge-in interrupt: stops ongoing TTS/audio playback immediately."""
         self._stop_event.set()
         self.speaking = False
+        self._win_player.close()
         with self._proc_lock:
             proc = self._active_proc
             self._active_proc = None
@@ -174,6 +275,67 @@ class VoiceEngine:
                 self._pyttsx_engine.stop()
             except Exception:
                 pass
+
+    def shutdown(self) -> None:
+        """Release warm audio playback workers cleanly on exit."""
+        self.stop_speaking()
+
+    def _synthesize_edge_mp3(self, text: str) -> Optional[Path]:
+        """Synthesize one text chunk to a temporary MP3 file via edge-tts (male neural voice)."""
+        try:
+            import edge_tts  # type: ignore
+        except ImportError:
+            return None
+        tmp_mp3 = None
+        try:
+            with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as tf:
+                tmp_mp3 = Path(tf.name)
+
+            async def _synth() -> None:
+                from config import ensure_male_tts_voice
+                selected_voice = ensure_male_tts_voice(self.config.tts_voice)
+                if re.search(r"[\u0900-\u097F]", text) and not selected_voice.lower().startswith("hi-"):
+                    selected_voice = "hi-IN-MadhurNeural"
+                comm = edge_tts.Communicate(text, selected_voice, rate="+8%", pitch="-6Hz")
+                await comm.save(str(tmp_mp3))
+
+            try:
+                asyncio.get_running_loop()
+                loop_running = True
+            except RuntimeError:
+                loop_running = False
+            if loop_running:
+                err_holder: List[BaseException] = []
+                def _run_loop() -> None:
+                    try:
+                        asyncio.run(_synth())
+                    except BaseException as exc:
+                        err_holder.append(exc)
+                t = threading.Thread(target=_run_loop, daemon=True)
+                t.start()
+                t.join(timeout=30.0)
+                if err_holder:
+                    raise err_holder[0]
+            else:
+                asyncio.run(_synth())
+            if tmp_mp3.exists() and tmp_mp3.stat().st_size > 0:
+                return tmp_mp3
+        except Exception as exc:
+            logging.getLogger("jarvis.voice").warning("edge-tts failed (falling back): %s", exc)
+        if tmp_mp3 is not None:
+            tmp_mp3.unlink(missing_ok=True)
+        return None
+
+    def _play_mp3_file(self, mp3_path: Path) -> bool:
+        if self._stop_event.is_set():
+            return True
+        if os.name == "nt":
+            if self._win_player.play(mp3_path, self._stop_event):
+                return True
+        player_cmd = _find_audio_player_cmd(mp3_path)
+        if not player_cmd:
+            return False
+        return self._run_player_interruptible(player_cmd)
 
     def speak(self, text: str, blocking: bool = True) -> None:
         raw = (text or "").strip()
@@ -201,20 +363,54 @@ class VoiceEngine:
             threading.Thread(target=_worker, daemon=True).start()
 
     def speak_stream(self, text: str, max_chunk_chars: int = 180) -> int:
-        """Speak text sentence-by-sentence, halting immediately if interrupted.
-
-        Returns the number of chunks dispatched to speak().
-        """
+        """Speak text sentence-by-sentence with concurrent next-sentence MP3 prefetching."""
         chunks = split_sentences(clean_for_speech(text), max_chunk_chars=max_chunk_chars)
         spoken = 0
         if not chunks:
             return 0
         self._stop_event.clear()
-        for chunk in chunks:
-            if self._stop_event.is_set():
-                break
-            self.speak(chunk, blocking=True)
-            spoken += 1
+        speak_is_overridden = getattr(self.speak, "__func__", None) is not VoiceEngine.speak
+        if not self.config.voice_enabled or len(chunks) == 1 or speak_is_overridden:
+            for chunk in chunks:
+                if self._stop_event.is_set():
+                    break
+                self.speak(chunk, blocking=True)
+                spoken += 1
+            return spoken
+
+        # Pipeline synthesis of chunk N+1 while chunk N is playing for gapless movie-speed delivery
+        import concurrent.futures
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            futures = [pool.submit(self._synthesize_edge_mp3, c) for c in chunks]
+            for chunk, fut in zip(chunks, futures):
+                mp3_path: Optional[Path] = None
+                try:
+                    if self._stop_event.is_set():
+                        continue
+                    mp3_path = fut.result(timeout=20.0)
+                    if self._stop_event.is_set():
+                        continue
+                    if mp3_path is None:
+                        self.speak(chunk, blocking=True)
+                        spoken += 1
+                        continue
+                    with self._speak_lock:
+                        self.speaking = True
+                        try:
+                            played = self._play_mp3_file(mp3_path)
+                            if not played and not self._stop_event.is_set():
+                                if not self._try_native_tts(chunk):
+                                    _safe_print(f"[JARVIS] {chunk}")
+                            spoken += 1
+                        finally:
+                            self.speaking = False
+                except Exception:
+                    if not self._stop_event.is_set():
+                        self.speak(chunk, blocking=True)
+                        spoken += 1
+                finally:
+                    if mp3_path is not None:
+                        mp3_path.unlink(missing_ok=True)
         return spoken
 
     def _run_player_interruptible(self, cmd: List[str], timeout: float = 60.0) -> bool:
@@ -254,54 +450,13 @@ class VoiceEngine:
                     self._active_proc = None
 
     def _try_edge_tts(self, text: str) -> bool:
-        try:
-            import edge_tts  # type: ignore
-        except ImportError:
+        tmp_mp3 = self._synthesize_edge_mp3(text)
+        if tmp_mp3 is None:
             return False
-        tmp_mp3 = None
         try:
-            with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as tf:
-                tmp_mp3 = Path(tf.name)
-            player_cmd = _find_audio_player_cmd(tmp_mp3)
-            if not player_cmd:
-                return False
-
-            async def _synth() -> None:
-                from config import ensure_male_tts_voice
-                selected_voice = ensure_male_tts_voice(self.config.tts_voice)
-                if re.search(r"[\u0900-\u097F]", text) and not selected_voice.lower().startswith("hi-"):
-                    selected_voice = "hi-IN-MadhurNeural"
-                comm = edge_tts.Communicate(text, selected_voice, rate="+6%", pitch="-6Hz")
-                await comm.save(str(tmp_mp3))
-
-            try:
-                asyncio.get_running_loop()
-                loop_running = True
-            except RuntimeError:
-                loop_running = False
-            if loop_running:
-                err_holder: List[BaseException] = []
-                def _run_loop() -> None:
-                    try:
-                        asyncio.run(_synth())
-                    except BaseException as exc:
-                        err_holder.append(exc)
-                t = threading.Thread(target=_run_loop, daemon=True)
-                t.start()
-                t.join(timeout=30.0)
-                if err_holder:
-                    raise err_holder[0]
-            else:
-                asyncio.run(_synth())
-            if self._stop_event.is_set():
-                return True
-            return self._run_player_interruptible(player_cmd)
-        except Exception as exc:
-            logging.getLogger("jarvis.voice").warning("edge-tts failed (falling back): %s", exc)
-            return False
+            return self._play_mp3_file(tmp_mp3)
         finally:
-            if tmp_mp3 is not None:
-                tmp_mp3.unlink(missing_ok=True)
+            tmp_mp3.unlink(missing_ok=True)
 
     def _try_native_tts(self, text: str) -> bool:
         """Zero-dependency OS-native offline TTS fallback (macOS say, Linux espeak-ng/spd-say, Windows SAPI)."""

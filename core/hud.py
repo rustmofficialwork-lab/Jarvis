@@ -1069,9 +1069,82 @@ class FloatingHUD:
             self.available = True
             self._ready.set()
             phase = {"t": 0.0}
+            card_state: dict[str, object] = {"win": None, "lbl": None, "hide_at": 0.0}
+
+            def _hide_holo_card(_evt=None) -> None:
+                win = card_state.get("win")
+                if win is not None:
+                    try:
+                        win.withdraw()
+                    except Exception:
+                        pass
+                card_state["hide_at"] = 0.0
+
+            def _show_holo_card(message: str) -> None:
+                import time as _time
+                msg = (message or "").strip()
+                if not msg:
+                    return
+                if len(msg) > 280:
+                    msg = msg[:277].rstrip() + "..."
+                try:
+                    win = card_state.get("win")
+                    lbl = card_state.get("lbl")
+                    if win is None:
+                        win = tk.Toplevel(root)
+                        win.overrideredirect(True)
+                        win.attributes("-topmost", True)
+                        try:
+                            win.attributes("-alpha", 0.92)
+                        except Exception:
+                            pass
+                        win.configure(bg="#00d9ff")
+                        inner = tk.Frame(win, bg="#071324", padx=12, pady=9)
+                        inner.pack(padx=1, pady=1, fill="both", expand=True)
+                        hdr = tk.Label(
+                            inner,
+                            text="J.A.R.V.I.S  //  HOLO FEED",
+                            fg="#00d9ff",
+                            bg="#071324",
+                            font=("Segoe UI", 8, "bold"),
+                            anchor="w",
+                        )
+                        hdr.pack(fill="x", pady=(0, 3))
+                        lbl = tk.Label(
+                            inner,
+                            text=msg,
+                            fg="#e6f4ff",
+                            bg="#071324",
+                            font=("Segoe UI", 9),
+                            justify="left",
+                            wraplength=280,
+                            anchor="w",
+                        )
+                        lbl.pack(fill="x")
+                        for widget in (win, inner, hdr, lbl):
+                            widget.bind("<Button-1>", _hide_holo_card)
+                        card_state["win"] = win
+                        card_state["lbl"] = lbl
+                    else:
+                        lbl.config(text=msg)
+                    win.update_idletasks()
+                    cw = max(210, min(310, win.winfo_reqwidth()))
+                    ch = max(56, min(180, win.winfo_reqheight()))
+                    ox, oy = root.winfo_x(), root.winfo_y()
+                    cur_sz_now = 64 if self._compact else size
+                    cx_card = (ox - cw - 12) if (ox > sw // 2) else (ox + cur_sz_now + 12)
+                    cx_card = max(12, min(sw - cw - 12, cx_card))
+                    cy_card = max(12, min(sh - ch - 48, oy + (cur_sz_now - ch) // 2))
+                    win.geometry(f"{cw}x{ch}+{cx_card}+{cy_card}")
+                    win.deiconify()
+                    win.lift()
+                    card_state["hide_at"] = _time.monotonic() + 6.5
+                except Exception:
+                    pass
 
             def animate():
                 if not self._running:
+                    _hide_holo_card()
                     _img_holder["photo"] = None
                     _img_item["id"] = None
                     root.destroy()
@@ -1082,6 +1155,7 @@ class FloatingHUD:
                     except queue.Empty:
                         break
                     if item == "__QUIT__":
+                        _hide_holo_card()
                         _img_holder["photo"] = None
                         _img_item["id"] = None
                         root.destroy()
@@ -1092,11 +1166,18 @@ class FloatingHUD:
                         self.state = str(item)
                         self.status_label = ""
 
+                latest_toast = ""
                 while True:
                     try:
-                        self._toast_queue.get_nowait()
+                        latest_toast = self._toast_queue.get_nowait()
                     except queue.Empty:
                         break
+                if latest_toast:
+                    _show_holo_card(latest_toast)
+                elif card_state.get("hide_at"):
+                    import time as _time
+                    if _time.monotonic() >= float(card_state["hide_at"]):
+                        _hide_holo_card()
 
                 if drag["moved"]:
                     root.after(24, animate)

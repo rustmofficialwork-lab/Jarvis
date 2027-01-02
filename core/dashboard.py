@@ -93,6 +93,7 @@ class StatusDashboard:
             "voice_allow_online_stt": False,
             "voice_auto_start": False,
             "hud_enabled": True,
+            "sound_cues_enabled": True,
             "proactive_enabled": True,
             "browser_auto_install": False,
             "auto_backup": True,
@@ -171,8 +172,33 @@ class StatusDashboard:
 
         cur_lang = str(settings.get("voice_language_mode", "hinglish"))
         auto_mic_checked = "checked" if bool(settings.get("voice_auto_start", False)) else ""
+        sound_cues_checked = "checked" if bool(settings.get("sound_cues_enabled", True)) else ""
         orb_checked = "checked" if hud_on else ""
         mic_checked = "checked" if v_on else ""
+
+        missions_list = data.get("missions", []) if isinstance(data.get("missions"), list) else []
+        bg_jobs_list = data.get("background_jobs", []) if isinstance(data.get("background_jobs"), list) else []
+        mission_rows = []
+        for m in missions_list[:5]:
+            if isinstance(m, dict):
+                lbl = html.escape(str(m.get("label") or m.get("title") or "Scheduled Alarm"))
+                st = html.escape(str(m.get("status") or "pending").upper())
+                mission_rows.append(
+                    f"<div class='mission-item'><span>⏰ {lbl}</span><span class='badge ok'>{st}</span></div>"
+                )
+        for j in bg_jobs_list[:5]:
+            if isinstance(j, dict):
+                title = html.escape(str(j.get("title") or "Background Mission"))
+                st = str(j.get("status") or "running").upper()
+                bcls = "badge ok" if st == "COMPLETED" else ("badge err" if st == "FAILED" else "badge")
+                mission_rows.append(
+                    f"<div class='mission-item'><span>⚡ {title}</span><span class='{bcls}'>{html.escape(st)}</span></div>"
+                )
+        initial_missions_html = (
+            "".join(mission_rows)
+            if mission_rows
+            else "<div class='muted small'>Abhi koi active alarm ya background mission nahi hai. Voice se bolo: &ldquo;Subah 5 baje alarm lagao&rdquo; ya &ldquo;Background me AI trends par research karke report banao&rdquo;.</div>"
+        )
 
         settings_disabled_note = "" if has_settings_api else "<div class='notice'>Settings save API is not attached in this standalone instance.</div>"
 
@@ -272,6 +298,8 @@ class StatusDashboard:
   .switch input:checked + .slider {{ background: rgba(0,217,255,.28); border-color: var(--cyan); box-shadow: 0 0 12px rgba(0,217,255,.35); }}
   .switch input:checked + .slider:before {{ transform: translateX(22px); background: var(--cyan); }}
   .notice {{ background: rgba(251,191,36,.12); border: 1px solid rgba(251,191,36,.35); color: #fde68a; padding: 12px 16px; border-radius: 12px; font-size: .86rem; margin-bottom: 18px; }}
+  .mission-list {{ display: flex; flex-direction: column; gap: 10px; }}
+  .mission-item {{ display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 11px 14px; font-size: .88rem; }}
   .toast {{ position: fixed; bottom: 22px; right: 24px; background: #0d233a; border: 1px solid var(--cyan); color: #fff; padding: 11px 17px; border-radius: 12px; font-size: .86rem; box-shadow: 0 10px 30px rgba(0,0,0,.48); display: none; z-index: 99; }}
   @media (max-width: 720px) {{
     body {{ padding: 16px; }}
@@ -337,6 +365,16 @@ class StatusDashboard:
             <span class="slider"></span>
           </label>
         </div>
+        <div class="switch-row">
+          <div>
+            <div class="switch-title">Sci-Fi Sound Cues</div>
+            <div class="muted small">Wake aur mission complete par Iron-Man chime</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="opt-sound_cues_enabled" {sound_cues_checked} onchange="saveSoundCues(this)" />
+            <span class="slider"></span>
+          </label>
+        </div>
       </div>
     </div>
 
@@ -363,6 +401,11 @@ class StatusDashboard:
       <div style="display:flex; justify-content:flex-end; margin-top:6px;">
         <button type="button" onclick="savePreferences()">Save Settings</button>
       </div>
+    </div>
+
+    <div class="card">
+      <h2>Active Alarms &amp; Background Missions</h2>
+      <div id="live-missions-list" class="mission-list">{initial_missions_html}</div>
     </div>
   </section>
 
@@ -556,6 +599,12 @@ async function saveAutoMic(el) {{
   toast(out.ok ? (val ? 'Auto-Start Mic ON' : 'Auto-Start Mic OFF') : 'Save failed', !!out.ok);
 }}
 
+async function saveSoundCues(el) {{
+  const val = el ? !!el.checked : false;
+  const {{ out }} = await apiPost('/api/save-settings', {{ prefs: {{ sound_cues_enabled: val }} }});
+  toast(out.ok ? (val ? 'Sci-Fi Sound Cues ON' : 'Sci-Fi Sound Cues OFF') : 'Save failed', !!out.ok);
+}}
+
 async function savePreferences() {{
   const prefs = {{}};
   ['tts_voice', 'voice_wake_word', 'voice_language_mode'].forEach(id => {{
@@ -570,6 +619,40 @@ async function quitJarvis() {{
   if (!window.confirm('Close JARVIS now?')) return;
   await apiPost('/api/quit', {{}});
   toast('Closing JARVIS…');
+}}
+
+function renderMissionsList(missions, jobs) {{
+  const box = document.getElementById('live-missions-list');
+  if (!box) return;
+  box.textContent = '';
+  const items = [];
+  (Array.isArray(missions) ? missions.slice(0, 5) : []).forEach(m => {{
+    items.push({{ icon: '⏰', title: (m && (m.label || m.title)) || 'Scheduled Alarm', status: String((m && m.status) || 'pending').toUpperCase(), cls: 'badge ok' }});
+  }});
+  (Array.isArray(jobs) ? jobs.slice(0, 5) : []).forEach(j => {{
+    const st = String((j && j.status) || 'running').toUpperCase();
+    const cls = st === 'COMPLETED' ? 'badge ok' : (st === 'FAILED' ? 'badge err' : 'badge');
+    items.push({{ icon: '⚡', title: (j && j.title) || 'Background Mission', status: st, cls }});
+  }});
+  if (!items.length) {{
+    const empty = document.createElement('div');
+    empty.className = 'muted small';
+    empty.textContent = 'Abhi koi active alarm ya background mission nahi hai. Voice se bolo: "Subah 5 baje alarm lagao" ya "Background me AI trends par research karke report banao".';
+    box.appendChild(empty);
+    return;
+  }}
+  items.forEach(it => {{
+    const row = document.createElement('div');
+    row.className = 'mission-item';
+    const left = document.createElement('span');
+    left.textContent = it.icon + ' ' + it.title;
+    const badge = document.createElement('span');
+    badge.className = it.cls;
+    badge.textContent = it.status;
+    row.appendChild(left);
+    row.appendChild(badge);
+    box.appendChild(row);
+  }});
 }}
 
 async function refreshLiveStatus() {{
@@ -592,6 +675,7 @@ async function refreshLiveStatus() {{
       if (orbChk && !orbChk.disabled) orbChk.checked = orbOn;
       if (orbLbl) orbLbl.textContent = orbOn ? 'ON' : 'OFF';
     }}
+    renderMissionsList(data.missions, data.background_jobs);
   }} catch (_e) {{}}
 }}
 
