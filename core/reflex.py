@@ -107,6 +107,61 @@ class ReflexEngine:
         if re.search(r"\b(?:self test|health check|diagnostics|system check)\b", low):
             return ReflexMatch("_core", "diagnostics", {})
 
+        # Natural spoken reminders (Hinglish + English, relative duration or clock time)
+        m_rem_rel = re.search(
+            r"\b(?:remind\s+me\s+(?:in\s+)?|yaad\s+dilana\s+(?:in\s+)?)(\d+)\s*(sec|second|seconds|min|minute|minutes|hr|hour|hours|ghante|ghanta)\b(?:\s*(?:baad|mein|me|to|for|that|ki))?\s*(.*)",
+            low,
+        )
+        if not m_rem_rel:
+            m_rem_rel = re.search(
+                r"\b(\d+)\s*(sec|second|seconds|min|minute|minutes|hr|hour|hours|ghante|ghanta)\s*(?:baad|mein|me)\s*(?:mujhe\s+)?(?:yaad\s+dilana|remind(?:\s+me)?)\s*(?:ki\s+|to\s+)?(.*)",
+                low,
+            )
+        if not m_rem_rel:
+            m_rem_rel = re.search(
+                r"\bremind\s+me\s+(?:to\s+)?(.+?)\s+in\s+(\d+)\s*(sec|second|seconds|min|minute|minutes|hr|hour|hours)\b",
+                low,
+            )
+            if m_rem_rel:
+                rem_msg = m_rem_rel.group(1).strip(" ?!.,।")
+                amount = int(m_rem_rel.group(2))
+                unit = m_rem_rel.group(3).lower()
+                mult = 1 if unit.startswith("sec") else 60 if unit.startswith("min") else 3600
+                return ReflexMatch("timer_skill", "set_reminder", {"seconds": amount * mult, "message": rem_msg or "Reminder"})
+        if m_rem_rel:
+            amount = int(m_rem_rel.group(1))
+            unit = m_rem_rel.group(2).lower()
+            mult = 1 if unit.startswith("sec") else 60 if unit.startswith("min") else 3600
+            rem_msg = (m_rem_rel.group(3) or "").strip(" ?!.,।") or text
+            return ReflexMatch("timer_skill", "set_reminder", {"seconds": amount * mult, "message": rem_msg})
+
+        m_rem_at = re.search(
+            r"\b(?:remind\s+me\s+at|at)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*(?:to\s+)?(.+)?$",
+            low,
+        )
+        if not m_rem_at:
+            m_rem_at = re.search(
+                r"\b(\d{1,2})(?::(\d{2}))?\s*baje\s+(.+?)\s*(?:yaad\s+dilana|remind)\b",
+                low,
+            )
+        if m_rem_at and ("remind" in low or "yaad dilana" in low):
+            import datetime as _dt
+            hr = int(m_rem_at.group(1))
+            mn = int(m_rem_at.group(2) or 0)
+            meridiem = (m_rem_at.group(3) or "").lower() if len(m_rem_at.groups()) >= 4 else ""
+            raw_msg = (m_rem_at.group(4) if len(m_rem_at.groups()) >= 4 else m_rem_at.group(3)) or "Reminder"
+            if meridiem == "pm" and hr < 12:
+                hr += 12
+            elif meridiem == "am" and hr == 12:
+                hr = 0
+            if 0 <= hr <= 23 and 0 <= mn <= 59:
+                now_dt = _dt.datetime.now()
+                target_dt = now_dt.replace(hour=hr, minute=mn, second=0, microsecond=0)
+                if target_dt <= now_dt:
+                    target_dt += _dt.timedelta(days=1)
+                secs = max(1, int((target_dt - now_dt).total_seconds()))
+                return ReflexMatch("timer_skill", "set_reminder", {"seconds": secs, "message": raw_msg.strip(" ?!.,।") or "Reminder"})
+
         # Timers (MUST run before generic "start <app>" and "time" checks)
         m_timer = re.search(
             r"\btimer\s+(?:for\s+)?(\d+)\s*(sec|second|seconds|min|minute|minutes|hr|hour|hours)?\b",
@@ -122,6 +177,18 @@ class ReflexEngine:
             unit = (m_timer.group(2) or "sec").lower()
             mult = 1 if unit.startswith("sec") else 60 if unit.startswith("min") else 3600
             return ReflexMatch("timer_skill", "set_timer", {"seconds": amount * mult, "label": text})
+
+        # Live Weather (supports both "weather in Delhi" / "Delhi ka mausam" and saved user city)
+        if re.search(r"\b(?:weather|mausam|temperature|temp)\b|मौसम", low) and not re.search(r"\b(?:cpu|gpu)\b", low):
+            city = ""
+            m_city = re.search(r"\b(?:weather|mausam|temperature)\s+(?:in|of|at|for|me)\s+([a-zA-Z\s]{2,32})$", low)
+            if not m_city:
+                m_city = re.search(r"^([a-zA-Z\s]{2,28})\s+(?:ka|ki|ke)\s+(?:weather|mausam|temperature)\b", low)
+            if m_city:
+                cand = m_city.group(1).strip()
+                if cand not in {"aaj", "today", "abhi", "current", "local", "yahan", "here"}:
+                    city = cand.title()
+            return ReflexMatch("web_skill", "get_weather", {"city": city})
 
         # Time & Date (tightened to avoid false hits on "commute time", "today I went...", etc.)
         if "timer" not in low:

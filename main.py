@@ -172,7 +172,7 @@ class JarvisApp:
                 follow_up_window_sec=self.config.voice_follow_up_sec,
                 tinyasr_cache_dir=str(self.config.data_dir / "models" / "tinyasr"),
             ),
-            cue_fn=lambda kind: self.brain.persona.pick_cue(kind, self.config.voice_language_mode),
+            cue_fn=lambda kind, cmd="": self.brain.persona.pick_cue(kind, self.config.voice_language_mode, command=cmd),
         )
         self.brain = Brain(self.config, self.memory, self.reflex)
         self.brain.attach_runtime(BrainRuntime(
@@ -556,6 +556,22 @@ class JarvisApp:
                     title="JARVIS AI Assistant",
                     data_dir=self.config.data_dir,
                 )
+            if self.config.voice_enabled:
+                def _greet_on_launch() -> None:
+                    time.sleep(0.7)
+                    if not self._running:
+                        return
+                    try:
+                        greeting = self.brain.build_startup_greeting()
+                        if greeting:
+                            self.hud.set_state("SPEAKING")
+                            self.voice.speak(greeting, blocking=True)
+                    except Exception:
+                        pass
+                    finally:
+                        if self._running and not self.voice_ctrl.get_status().get("enabled"):
+                            self.hud.set_state("IDLE")
+                threading.Thread(target=_greet_on_launch, name="jarvis-startup-greeting", daemon=True).start()
         if self.config.proactive_enabled and not self.headless:
             self.proactive.start()
         if self.config.device_bridge_enabled:

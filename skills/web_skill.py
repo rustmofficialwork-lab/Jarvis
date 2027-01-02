@@ -9,8 +9,8 @@ from typing import Dict, List
 
 from core.desktop_automation import browser_extract_text
 
-SKILL_DESCRIPTION = "Open URLs, extract webpage text, and run live web searches safely."
-SKILL_ACTIONS = ["open_url", "fetch_page", "search_web"]
+SKILL_DESCRIPTION = "Open URLs, extract webpage text, check live weather, and run live web searches safely."
+SKILL_ACTIONS = ["open_url", "fetch_page", "search_web", "get_weather"]
 
 
 def open_url(url: str) -> Dict[str, object]:
@@ -89,3 +89,51 @@ def search_web(query: str, max_results: int = 5) -> Dict[str, object]:
         }
     except Exception as exc:
         return {"ok": False, "query": clean, "error": f"Web search failed: {exc}"}
+
+
+def get_weather(city: str = "", context: Dict[str, object] | None = None) -> Dict[str, object]:
+    """Fetch live weather without an API key (uses remembered user city when omitted)."""
+    target = (city or "").strip(" ?!.,।")
+    if not target and context:
+        mem = context.get("memory")
+        if mem is not None and hasattr(mem, "get_preference"):
+            try:
+                saved_city = mem.get_preference("city")
+                if saved_city:
+                    target = str(saved_city).strip()
+            except Exception:
+                pass
+    query_part = urllib.parse.quote(target) if target else ""
+    url = f"https://wttr.in/{query_part}?format=j1"
+    try:
+        from core.http_client import request_json
+        data = request_json(url, timeout=8.0)
+        current = (data.get("current_condition") or [{}])[0]
+        area = (data.get("nearest_area") or [{}])[0]
+        area_name = target or str(((area.get("areaName") or [{}])[0]).get("value") or "aapki location").strip()
+        temp_c = current.get("temp_C", "?")
+        feels_c = current.get("FeelsLikeC", temp_c)
+        humidity = current.get("humidity", "?")
+        wind = current.get("windspeedKmph", "?")
+        desc = str(((current.get("weatherDesc") or [{}])[0]).get("value") or "Clear").strip()
+        summary = (
+            f"{area_name} me abhi {temp_c}°C hai (feels like {feels_c}°C), "
+            f"mausam {desc}, humidity {humidity}% aur wind {wind} km/h hai."
+        )
+        return {
+            "ok": True,
+            "city": area_name,
+            "temp_c": temp_c,
+            "condition": desc,
+            "output": summary,
+        }
+    except Exception as exc:
+        fallback = search_web(f"weather {target or 'today'}", max_results=2)
+        if fallback.get("ok") and fallback.get("results"):
+            top = fallback["results"][0]
+            return {
+                "ok": True,
+                "city": target or "current location",
+                "output": f"Live weather check ({target or 'today'}): {top.get('snippet') or top.get('title')}",
+            }
+        return {"ok": False, "error": f"Live weather fetch nahi ho paaya: {exc}"}

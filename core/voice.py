@@ -176,21 +176,22 @@ class VoiceEngine:
                 pass
 
     def speak(self, text: str, blocking: bool = True) -> None:
-        clean = (text or "").strip()
-        if not clean:
+        raw = (text or "").strip()
+        if not raw:
             return
+        spoken_text = clean_for_speech(raw)
         self._stop_event.clear()
 
         def _worker() -> None:
             with self._speak_lock:
                 self.speaking = True
                 try:
-                    if self.config.voice_enabled and not self._stop_event.is_set():
-                        if self._try_edge_tts(clean):
+                    if self.config.voice_enabled and spoken_text and not self._stop_event.is_set():
+                        if self._try_edge_tts(spoken_text):
                             return
-                        if self._try_native_tts(clean):
+                        if self._try_native_tts(spoken_text):
                             return
-                    _safe_print(f"[JARVIS] {clean}")
+                    _safe_print(f"[JARVIS] {raw}")
                 finally:
                     self.speaking = False
 
@@ -204,7 +205,7 @@ class VoiceEngine:
 
         Returns the number of chunks dispatched to speak().
         """
-        chunks = split_sentences(text, max_chunk_chars=max_chunk_chars)
+        chunks = split_sentences(clean_for_speech(text), max_chunk_chars=max_chunk_chars)
         spoken = 0
         if not chunks:
             return 0
@@ -398,6 +399,30 @@ class VoiceEngine:
 # real-time microphone control. Audio capture stays isolated to avoid coupling
 # the existing VoiceEngine implementation to optional microphone dependencies.
 from core.realtime_voice import RealtimeVoiceController, VoiceConfig  # noqa: E402
+
+
+def clean_for_speech(text: str) -> str:
+    """Strip markdown, code blocks, raw URLs, and robotic symbols so TTS sounds natural."""
+    s = str(text or "").strip()
+    if not s:
+        return ""
+    # Replace fenced code blocks with a brief natural spoken cue
+    s = re.sub(r"```[\s\S]*?```", " code screen par ready hai. ", s)
+    # Convert markdown links [label](url) -> label
+    s = re.sub(r"\[([^\]]+)\]\((?:https?://[^)]+)\)", r"\1", s)
+    # Drop raw http/https URLs
+    s = re.sub(r"https?://\S+", "", s)
+    # Remove markdown headings, bold/italic markers, inline backticks, and leading bullet dashes
+    s = re.sub(r"(?m)^\s*#{1,6}\s*", "", s)
+    s = re.sub(r"(?m)^\s*[-*•]\s+", "", s)
+    s = re.sub(r"[*_`~]+", "", s)
+    # Turn pipe separators into natural pauses
+    s = s.replace(" | ", ", ").replace("|", ", ")
+    # Collapse repeated punctuation & whitespace
+    s = re.sub(r"\(\s*\)", "", s)
+    s = re.sub(r"\s+([,.!?।])", r"\1", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    return s
 
 
 def split_sentences(text: str, max_chunk_chars: int = 180) -> List[str]:

@@ -205,18 +205,21 @@ class RealtimeVoiceController:
     def _in_follow_up_window(self) -> bool:
         return self.cfg.follow_up_window_sec > 0 and time.monotonic() < self._follow_up_until
 
-    def _speak_cue_async(self, kind: str) -> None:
+    def _speak_cue_async(self, kind: str, command: str = "") -> None:
         if not self.tts_speak or not self._enabled.is_set() or self._stop.is_set():
             return
         phrase = ""
         if self.cue_fn:
             try:
-                phrase = str(self.cue_fn(kind) or "").strip()
+                try:
+                    phrase = str(self.cue_fn(kind, command) or "").strip()  # type: ignore[call-arg]
+                except TypeError:
+                    phrase = str(self.cue_fn(kind) or "").strip()
             except Exception as exc:
                 log.warning("Voice cue callback failed (%s): %s", kind, exc)
                 phrase = ""
         if not phrase:
-            phrase = "Sun raha hoon Boss." if kind == "listening" else "Ek second, check karta hoon."
+            phrase = "Sun raha hoon Boss." if kind == "listening" else "Ek second Boss, check karke batata hoon."
 
         def _worker() -> None:
             if not self._enabled.is_set() or self._stop.is_set():
@@ -530,7 +533,7 @@ class RealtimeVoiceController:
             self._status("processing", "Executing recognized command.")
             cue_timer: Optional[threading.Timer] = None
             if self.tts_speak and self._enabled.is_set():
-                cue_timer = threading.Timer(0.65, lambda: self._speak_cue_async("thinking"))
+                cue_timer = threading.Timer(0.38, lambda cmd=command: self._speak_cue_async("thinking", cmd))
                 cue_timer.daemon = True
                 cue_timer.start()
             try:

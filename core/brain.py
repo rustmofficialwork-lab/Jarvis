@@ -539,6 +539,34 @@ class Brain:
 
         if low in {"voice doctor", "/voice doctor"}:
             return json.dumps(runtime.voice_ctrl.get_diagnostics(), ensure_ascii=False, indent=2)
+
+        # Quietly learn natural non-sensitive personal facts ("mera naam ...", "main Delhi me rehta hoon")
+        learned_note = self._auto_learn_personal_facts(text)
+
+        # Safe multi-intent single-sentence chaining (e.g. "Good morning, time batao aur battery check karo")
+        chained_parts = self._split_multi_commands(text)
+        if chained_parts:
+            replies: List[str] = []
+            for part in chained_parts:
+                sub = self.handle_command(part)
+                if sub and sub.strip():
+                    replies.append(sub.strip())
+            if replies:
+                return " ".join(replies)
+
+        # Instant warm human response for everyday social turns (greetings, mood, thanks, good night)
+        social_reply = self._try_social_turn(text, runtime)
+        if social_reply:
+            self.memory.add_turn("user", text)
+            self.memory.add_turn("assistant", social_reply)
+            return social_reply
+
+        # If the user purely introduced their name/city/preference, acknowledge warmly right away
+        if learned_note:
+            self.memory.add_turn("user", text)
+            self.memory.add_turn("assistant", learned_note)
+            return learned_note
+
         runtime.hud.set_state("THINKING")
         start = time.perf_counter()
         decision = self.route(text)
@@ -607,6 +635,25 @@ class Brain:
             else:
                 rag_hits = runtime.rag.search(text, top_k=2)
                 rag_context = "\n".join(f"[{hit['source']}] {hit['text'][:350]}" for hit in rag_hits)
+                live_web_context = ""
+                live_web_summary = ""
+                if self._needs_live_web_check(text):
+                    web_res = runtime.skills.execute(
+                        "web_skill",
+                        "search_web",
+                        {"query": text, "max_results": 4},
+                        context=runtime.skill_context(),
+                    )
+                    if web_res.get("ok") and web_res.get("results"):
+                        live_web_context = str(web_res.get("output") or "")[:1600]
+                        top_items = web_res["results"][:2]
+                        snippets = [
+                            f"{it.get('title', '')}: {it.get('snippet', '')}".strip(": ")
+                            for it in top_items
+                            if it.get("snippet") or it.get("title")
+                        ]
+                        if snippets:
+                            live_web_summary = "Live check ke hisaab se: " + " | ".join(snippets)
                 episodes = self.memory.find_relevant_episodes(text, limit=3)
                 episode_context = self.format_episodes(episodes)
                 turns = self.memory.recent_turns(limit=8)
@@ -623,11 +670,15 @@ class Brain:
                 tool_catalog = self._build_tool_catalog_prompt(runtime.skills)
                 if tool_catalog:
                     system_prompt = f"{system_prompt}\n{tool_catalog}"
-                llm_user_prompt = (
-                    f"Recent conversation:\n{conversation_context}\n\nUser: {text}"
-                    if conversation_context
-                    else text
-                )
+                llm_sections: List[str] = []
+                if conversation_context:
+                    llm_sections.append(f"Recent conversation:\n{conversation_context}")
+                if live_web_context:
+                    llm_sections.append(
+                        f"Verified live web search results (summarize naturally in plain language):\n{live_web_context}"
+                    )
+                llm_sections.append(f"User: {text}" if llm_sections else text)
+                llm_user_prompt = "\n\n".join(llm_sections)
                 reply, ok, err_note = self._run_llm_with_tools(
                     runtime=runtime,
                     user_prompt=llm_user_prompt,
@@ -635,6 +686,9 @@ class Brain:
                     tier=decision.tier,
                     task_type=decision.task_type,
                 )
+                if not ok and live_web_summary:
+                    reply = live_web_summary
+                    ok = True
 
         except Exception as exc:
             ok = False
@@ -654,6 +708,156 @@ class Brain:
         )
         runtime.hud.set_state("IDLE")
         return reply
+
+    def _get_pending_todo_count(self) -> int:
+        try:
+            todo_file = self.config.data_dir / "todos.json"
+            if not todo_file.exists():
+                return 0
+            data = json.loads(todo_file.read_text(encoding="utf-8"))
+            if isinstance(data, list):
+                return sum(1 for item in data if isinstance(item, dict) and not item.get("done"))
+        except Exception:
+            pass
+        return 0
+
+    def _saved_user_name(self) -> str:
+        try:
+            name = self.memory.get_preference("user_name")
+            if name and not is_sensitive_memory(f"user_name={name}"):
+                return str(name).strip()
+        except Exception:
+            pass
+        return ""
+
+    def build_startup_greeting(self, metrics: Optional[Dict[str, object]] = None) -> str:
+        """Build JARVIS's personalized, time-of-day aware startup greeting."""
+        live_metrics = metrics
+        if live_metrics is None:
+            try:
+                from core.proactive import collect_system_metrics
+                live_metrics = collect_system_metrics()
+            except Exception:
+                live_metrics = None
+        return self.persona.build_startup_greeting(
+            metrics=live_metrics,
+            pending_todos=self._get_pending_todo_count(),
+            user_name=self._saved_user_name(),
+        )
+
+    def _try_social_turn(self, text: str, runtime: BrainRuntime) -> Optional[str]:
+        low = (text or "").strip().lower()
+        if not low or has_negation(low):
+            return None
+        metrics = None
+        if any(tok in low for tok in ("morning", "gm", "suprabhat")):
+            try:
+                from core.proactive import collect_system_metrics
+                metrics = collect_system_metrics()
+            except Exception:
+                metrics = None
+        return self.persona.handle_social_turn(
+            text,
+            metrics=metrics,
+            pending_todos=self._get_pending_todo_count(),
+            user_name=self._saved_user_name(),
+        )
+
+    def _auto_learn_personal_facts(self, text: str) -> str:
+        """Quietly learn natural non-sensitive user facts (name, city, favorites) without needing 'remember:'."""
+        raw = (text or "").strip()
+        if not raw or len(raw) > 180 or is_sensitive_memory(raw) or has_negation(raw):
+            return ""
+        # Name introduction
+        m_name = re.fullmatch(
+            r"(?:mera\s+naam|my\s+name\s+is|call\s+me|mujhe\s+bulao)\s+([A-Za-z][A-Za-z\s]{1,28}?)(?:\s+hai)?[.!?।]*",
+            raw,
+            flags=re.IGNORECASE,
+        )
+        if m_name:
+            name = " ".join(m_name.group(1).strip().split()).title()
+            if name and not is_sensitive_memory(f"user_name={name}"):
+                self.memory.set_preference("user_name", name)
+                self.persona.user_title = name
+                return f"Nice to meet you {name}! Ab main aapko {name} bolke yaad rakhunga."
+
+        # City / location
+        m_city = re.fullmatch(
+            r"(?:main|mai|i)\s+(?:live\s+in|am\s+from|stay\s+in)\s+([A-Za-z][A-Za-z\s]{1,32}?)[.!?।]*",
+            raw,
+            flags=re.IGNORECASE,
+        )
+        if not m_city:
+            m_city = re.fullmatch(
+                r"(?:main|mai)\s+([A-Za-z][A-Za-z\s]{1,32}?)\s+(?:me|mein)\s+rehta\s+(?:hoon|hu)[.!?।]*",
+                raw,
+                flags=re.IGNORECASE,
+            )
+        if not m_city:
+            m_city = re.fullmatch(
+                r"(?:my\s+city\s+is|meri\s+city)\s+([A-Za-z][A-Za-z\s]{1,32}?)(?:\s+hai)?[.!?।]*",
+                raw,
+                flags=re.IGNORECASE,
+            )
+        if m_city:
+            city = " ".join(m_city.group(1).strip().split()).title()
+            if city and not is_sensitive_memory(f"city={city}"):
+                self.memory.set_preference("city", city)
+                title = self._saved_user_name() or self.persona.user_title
+                return f"Yaad rakh liya {title}! Ab {city} ka weather aur local updates automatically check kar lunga."
+
+        # Favorite / preference
+        m_fav = re.fullmatch(
+            r"(?:my\s+favorite|mera\s+favorite)\s+([A-Za-z0-9_]{2,24})\s+(?:is|hai)\s+([A-Za-z0-9_\s.+-]{2,40})[.!?।]*",
+            raw,
+            flags=re.IGNORECASE,
+        )
+        if m_fav:
+            key = f"favorite_{m_fav.group(1).strip().lower()}"
+            val = m_fav.group(2).strip()
+            if not is_sensitive_memory(f"{key}={val}"):
+                self.memory.set_preference(key, val)
+                title = self._saved_user_name() or self.persona.user_title
+                return f"Samajh gaya {title}, yaad rakh liya: aapka favorite {m_fav.group(1).strip()} {val} hai."
+        return ""
+
+    def _split_multi_commands(self, text: str) -> List[str]:
+        """Safely split a single sentence into chained commands when every part is an instant reflex/social turn."""
+        raw = (text or "").strip()
+        low = raw.lower()
+        if not raw or len(raw) > 220 or has_negation(low):
+            return []
+        if re.search(r"\b(?:and then|aur phir|step by step|research and|analyze and)\b", low):
+            return []
+        if not re.search(r"(?:,|\s+(?:and|aur)\s+)", low):
+            return []
+        parts = [p.strip(" ,.!?;") for p in re.split(r"\s*(?:,|\b(?:and|aur)\b)\s*", raw, flags=re.IGNORECASE) if p.strip(" ,.!?;")]
+        if len(parts) < 2 or len(parts) > 4:
+            return []
+        for part in parts:
+            is_social = self.persona.handle_social_turn(part) is not None
+            is_reflex = self.reflex.match(part) is not None
+            if not (is_social or is_reflex):
+                return []
+        return parts
+
+    @staticmethod
+    def _needs_live_web_check(text: str) -> bool:
+        """Detect questions needing real-time online facts (news, prices, scores, current events)."""
+        low = (text or "").strip().lower()
+        if not low:
+            return False
+        if re.search(r"\b(?:offline|local only|bina internet|without internet)\b", low):
+            return False
+        return bool(
+            re.search(
+                r"\b(?:latest\s+news|today(?:'s)?\s+news|aaj\s+ki\s+(?:news|khabar)|live\s+score|match\s+score|"
+                r"ipl\s+score|cricket\s+score|bitcoin\s+price|btc\s+price|gold\s+price|gold\s+rate|"
+                r"stock\s+price|share\s+price|who\s+is\s+the\s+current|current\s+price|latest\s+update|"
+                r"search\s+online|google\s+karo|web\s+search|khabar\s+batao)\b",
+                low,
+            )
+        )
 
     @staticmethod
     def _build_tool_catalog_prompt(skills_loader: Any) -> str:
