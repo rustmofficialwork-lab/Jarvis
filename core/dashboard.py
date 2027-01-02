@@ -135,6 +135,9 @@ class StatusDashboard:
                 if (is_cfg and masked)
                 else ("Saved — paste new key to replace" if is_cfg else "Paste API key...")
             )
+            init_val = masked if (is_cfg and masked) else ("••••••••saved" if is_cfg else "")
+            init_type = "text" if is_cfg else "password"
+            init_masked = "1" if is_cfg else "0"
             provider_cards.append(f"""
             <div class="card provider-card">
               <div class="row-between">
@@ -145,7 +148,7 @@ class StatusDashboard:
                 <span class="{badge_cls}" id="badge-{pid}">{badge_txt}</span>
               </div>
               <div class="key-row">
-                <input type="password" id="key-{pid}" placeholder="{html.escape(placeholder, quote=True)}" autocomplete="off" />
+                <input type="{init_type}" id="key-{pid}" value="{html.escape(init_val, quote=True)}" data-masked="{init_masked}" data-mask-val="{html.escape(init_val, quote=True)}" placeholder="{html.escape(placeholder, quote=True)}" autocomplete="off" onfocus="onKeyFocus(this)" oninput="onKeyInput(this)" onblur="onKeyBlur(this)" />
                 <button type="button" class="btn-ghost" onclick="toggleKey('{pid}', this)">Show</button>
               </div>
               <div class="row-between" style="margin-top:10px;">
@@ -394,9 +397,36 @@ function showTab(name, btn) {{
   if (btn) btn.classList.add('active');
 }}
 
+function onKeyFocus(el) {{
+  if (el && el.dataset.masked === '1') {{
+    el.select();
+  }}
+}}
+
+function onKeyInput(el) {{
+  if (!el) return;
+  if (el.dataset.masked === '1') {{
+    el.dataset.masked = '0';
+    el.type = 'password';
+  }}
+}}
+
+function onKeyBlur(el) {{
+  if (!el) return;
+  if (!el.value.trim() && el.dataset.maskVal) {{
+    el.value = el.dataset.maskVal;
+    el.dataset.masked = '1';
+    el.type = 'text';
+  }}
+}}
+
 function toggleKey(pid, btn) {{
   const inp = document.getElementById('key-' + pid);
   if (!inp) return;
+  if (inp.dataset.masked === '1') {{
+    toast('Saved key is securely masked. Paste a new key to replace it.');
+    return;
+  }}
   if (inp.type === 'password') {{ inp.type = 'text'; btn.textContent = 'Hide'; }}
   else {{ inp.type = 'password'; btn.textContent = 'Show'; }}
 }}
@@ -413,22 +443,25 @@ async function apiPost(url, payload) {{
 
 function applySavedKeyUI(pid, out) {{
   const inp = document.getElementById('key-' + pid);
-  const masked = (out && out.settings && out.settings.masked_keys && out.settings.masked_keys[pid]) || '';
+  const masked = (out && out.settings && out.settings.masked_keys && out.settings.masked_keys[pid]) || '••••••••saved';
   if (inp) {{
-    inp.value = '';
-    inp.placeholder = masked
-      ? ('Saved (' + masked + ') — paste new key to replace')
-      : 'Saved — paste new key to replace';
+    inp.value = masked;
+    inp.type = 'text';
+    inp.dataset.masked = '1';
+    inp.dataset.maskVal = masked;
+    inp.placeholder = 'Saved (' + masked + ') — paste new key to replace';
   }}
   const b = document.getElementById('badge-' + pid);
   if (b) {{ b.textContent = 'Configured'; b.className = 'badge ok'; }}
   const st = document.getElementById('status-' + pid);
-  if (st) {{ st.textContent = masked ? ('Saved (' + masked + ')') : 'Saved'; }}
+  if (st) {{ st.textContent = 'Saved (' + masked + ')'; }}
 }}
 
 async function saveSingleKey(pid) {{
   const inp = document.getElementById('key-' + pid);
+  const isMasked = inp && inp.dataset.masked === '1';
   const val = inp ? inp.value.trim() : '';
+  if (isMasked) {{ toast(pid.toUpperCase() + ' key is already saved.'); return; }}
   if (!val) {{ toast('Enter an API key for ' + pid + ' first.', false); return; }}
   const {{ out }} = await apiPost('/api/save-settings', {{ keys: {{ [pid]: val }} }});
   if (out.ok) {{
@@ -443,7 +476,8 @@ async function saveAllKeys() {{
   const keys = {{}};
   PROVIDER_IDS.forEach(pid => {{
     const el = document.getElementById('key-' + pid);
-    const v = el ? el.value.trim() : '';
+    if (!el || el.dataset.masked === '1') return;
+    const v = el.value.trim();
     if (v) keys[pid] = v;
   }});
   if (!Object.keys(keys).length) {{ toast('No new keys entered.', false); return; }}
@@ -461,8 +495,15 @@ async function testProvider(pid) {{
   const b = document.getElementById('badge-' + pid);
   if (st) st.textContent = 'Checking…';
   const inp = document.getElementById('key-' + pid);
-  const key = inp ? inp.value.trim() : '';
-  const {{ out }} = await apiPost('/api/test-provider', {{ provider: pid, api_key: key }});
+  const isMasked = inp && inp.dataset.masked === '1';
+  const rawVal = inp ? inp.value.trim() : '';
+  const keyToSend = isMasked ? '' : rawVal;
+  const {{ out }} = await apiPost('/api/test-provider', {{ provider: pid, api_key: keyToSend }});
+  if (out.ok && keyToSend) {{
+    // Auto-save a newly typed key once verified so the user never loses a working key
+    const saved = await apiPost('/api/save-settings', {{ keys: {{ [pid]: keyToSend }} }});
+    if (saved.out && saved.out.ok) applySavedKeyUI(pid, saved.out);
+  }}
   if (st) st.textContent = out.detail || (out.ok ? 'API key verified' : 'Failed');
   if (b) {{
     b.textContent = out.ok ? 'Active' : 'Inactive';

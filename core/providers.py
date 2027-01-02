@@ -129,6 +129,19 @@ def check_provider_connection(
         except (OSError, ValueError):
             pass
         detail = detail.replace(clean_key, "[redacted]")[:180]
+        # If the specific model ID returned 400/404 (deprecated/unavailable on account),
+        # still verify the API key directly against the provider's /models endpoint.
+        if exc.code in (400, 404):
+            try:
+                models_url = meta["endpoint"]
+                if meta["kind"] == "gemini":
+                    models_url = f"https://generativelanguage.googleapis.com/{version}/models"
+                m_req = urllib.request.Request(models_url, headers=headers, method="GET")
+                with urllib.request.urlopen(m_req, timeout=timeout) as m_resp:
+                    if getattr(m_resp, "status", 200) == 200:
+                        return True, f"API key verified ({provider})"
+            except Exception:
+                pass
         return False, f"HTTP {exc.code}" + (f": {detail}" if detail else "")
     except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
         return False, f"Connection failed: {str(exc).replace(clean_key, '[redacted]')[:160]}"

@@ -186,26 +186,26 @@ class JarvisConfig:
         default_factory=lambda: ["cerebras", "groq", "gemini", "openrouter", "nvidia", "offline"]
     )
     gemini_api_key: str = ""
-    gemini_fast_model: str = "gemini-4-hydrogen"
-    gemini_pro_model: str = "gemini-4-carbon"
-    gemini_api_version: str = "v1"
+    gemini_fast_model: str = "gemini-2.5-flash"
+    gemini_pro_model: str = "gemini-2.5-pro"
+    gemini_api_version: str = "v1beta"
 
     cerebras_api_key: str = ""
-    cerebras_model: str = "qwen-3.8-27b"
+    cerebras_model: str = "llama-3.3-70b"
 
     openrouter_api_key: str = ""
-    openrouter_model: str = "openai/gpt-oss-20b"
+    openrouter_model: str = "openrouter/auto"
 
     nvidia_api_key: str = ""
     nvidia_model: str = "meta/llama-3.3-70b-instruct"
 
     groq_api_key: str = ""
     groq_fast_model: str = "llama-3.1-8b-instant"
-    groq_pro_model: str = "openai/gpt-oss-120b"
+    groq_pro_model: str = "llama-3.3-70b-versatile"
 
     openai_api_key: str = ""
-    openai_fast_model: str = "gpt-6.1-terra"
-    openai_pro_model: str = "gpt-6.2-sol"
+    openai_fast_model: str = "gpt-4o-mini"
+    openai_pro_model: str = "gpt-4o"
 
 
     # Voice & HUD
@@ -265,9 +265,30 @@ class JarvisConfig:
 
         gemini_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or ""
         groq_fast_model = os.environ.get("GROQ_FAST_MODEL", "llama-3.1-8b-instant").strip()
-        # Migrate the old invalid default so existing .env files do not keep breaking Groq.
         if groq_fast_model == "openai/gpt-oss-20b":
             groq_fast_model = "llama-3.1-8b-instant"
+        groq_pro_model = os.environ.get("GROQ_PRO_MODEL", "llama-3.3-70b-versatile").strip()
+        if groq_pro_model == "openai/gpt-oss-120b":
+            groq_pro_model = "llama-3.3-70b-versatile"
+        gemini_fast = os.environ.get("GEMINI_FAST_MODEL", "gemini-2.5-flash").strip()
+        if gemini_fast in {"", "gemini-4-hydrogen"}:
+            gemini_fast = "gemini-2.5-flash"
+        gemini_pro = os.environ.get("GEMINI_PRO_MODEL", "gemini-2.5-pro").strip()
+        if gemini_pro in {"", "gemini-4-carbon"}:
+            gemini_pro = "gemini-2.5-pro"
+        cerebras_model = os.environ.get("CEREBRAS_MODEL", "llama-3.3-70b").strip()
+        if cerebras_model in {"", "qwen-3.8-27b"}:
+            cerebras_model = "llama-3.3-70b"
+        openrouter_model = os.environ.get("OPENROUTER_MODEL", "openrouter/auto").strip()
+        if openrouter_model in {"", "openai/gpt-oss-20b"}:
+            openrouter_model = "openrouter/auto"
+        openai_fast = os.environ.get("OPENAI_FAST_MODEL", "gpt-4o-mini").strip()
+        if openai_fast in {"", "gpt-6.1-terra"}:
+            openai_fast = "gpt-4o-mini"
+        openai_pro = os.environ.get("OPENAI_PRO_MODEL", "gpt-4o").strip()
+        if openai_pro in {"", "gpt-6.2-sol"}:
+            openai_pro = "gpt-4o"
+
         return cls(
             base_dir=root,
             data_dir=root / "data",
@@ -280,21 +301,21 @@ class JarvisConfig:
             drafts_dir=root / "skills" / "drafts",
             provider_order=order,
             gemini_api_key=gemini_key.strip(),
-            gemini_fast_model=os.environ.get("GEMINI_FAST_MODEL", "gemini-4-hydrogen").strip(),
-            gemini_pro_model=os.environ.get("GEMINI_PRO_MODEL", "gemini-4-carbon").strip(),
-            gemini_api_version=os.environ.get("GOOGLE_GENAI_API_VERSION", "v1").strip(),
+            gemini_fast_model=gemini_fast,
+            gemini_pro_model=gemini_pro,
+            gemini_api_version=os.environ.get("GOOGLE_GENAI_API_VERSION", "v1beta").strip(),
             cerebras_api_key=os.environ.get("CEREBRAS_API_KEY", "").strip(),
-            cerebras_model=os.environ.get("CEREBRAS_MODEL", "qwen-3.8-27b").strip(),
+            cerebras_model=cerebras_model,
             openrouter_api_key=os.environ.get("OPENROUTER_API_KEY", "").strip(),
-            openrouter_model=os.environ.get("OPENROUTER_MODEL", "openai/gpt-oss-20b").strip(),
+            openrouter_model=openrouter_model,
             nvidia_api_key=os.environ.get("NVIDIA_API_KEY", "").strip(),
             nvidia_model=os.environ.get("NVIDIA_MODEL", "meta/llama-3.3-70b-instruct").strip(),
             groq_api_key=os.environ.get("GROQ_API_KEY", "").strip(),
             groq_fast_model=groq_fast_model,
-            groq_pro_model=os.environ.get("GROQ_PRO_MODEL", "openai/gpt-oss-120b").strip(),
+            groq_pro_model=groq_pro_model,
             openai_api_key=os.environ.get("OPENAI_API_KEY", "").strip(),
-            openai_fast_model=os.environ.get("OPENAI_FAST_MODEL", "gpt-6.1-terra").strip(),
-            openai_pro_model=os.environ.get("OPENAI_PRO_MODEL", "gpt-6.2-sol").strip(),
+            openai_fast_model=openai_fast,
+            openai_pro_model=openai_pro,
             voice_enabled=_parse_bool(os.environ.get("JARVIS_VOICE_ENABLED"), False),
             hud_enabled=_parse_bool(os.environ.get("JARVIS_HUD_ENABLED"), True),
             wake_word=os.environ.get("JARVIS_WAKE_WORD", "jarvis").strip().lower(),
