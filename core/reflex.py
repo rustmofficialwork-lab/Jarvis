@@ -181,6 +181,87 @@ class ReflexEngine:
         if re.search(r"\b(?:git\s+summary|git\s+status|repo\s+status|repository\s+status)\b", low):
             return ReflexMatch("workspace_skill", "git_workspace_summary", {})
 
+        # WhatsApp messaging (always pauses for voice "Haan" confirmation gate)
+        m_wa = re.search(
+            r"^([a-zA-Z0-9+\s]{2,32}?)\s+ko\s+whatsapp\s+(?:par|pe|me)?\s*(?:message\s+)?bhej(?:o|na\s+hai|do)\s+(?:ki\s+)?(.+)$",
+            text,
+            flags=re.IGNORECASE,
+        )
+        if not m_wa:
+            m_wa = re.search(
+                r"\b(?:send\s+)?whatsapp\s+(?:message\s+)?to\s+([a-zA-Z0-9+\s]{2,32}?)\s+(?:saying|that|:)\s*(.+)$",
+                text,
+                flags=re.IGNORECASE,
+            )
+        if m_wa:
+            return ReflexMatch(
+                "comms_skill",
+                "send_whatsapp",
+                {"recipient": m_wa.group(1).strip(), "message": m_wa.group(2).strip(" .!?।"), "confirmed": False},
+            )
+
+        # Unread emails digest
+        if re.search(r"\b(?:unread\s+emails?|check\s+(?:my\s+)?emails?|emails?\s+(?:summarize|padho|batao|check\s+karo)|mere\s+emails?)\b", low):
+            return ReflexMatch("comms_skill", "read_unread_emails", {"limit": 5})
+
+        # Price comparison ("Amazon aur Flipkart par Sony XM5 ka price compare karo", "compare price of iPhone 16")
+        m_cmp = re.search(
+            r"\b(?:amazon|flipkart).{0,25}\b(?:par|pe|on)\s+(.+?)\s+(?:ka\s+)?price\s+compare\b",
+            low,
+        )
+        if not m_cmp:
+            m_cmp = re.search(
+                r"\bcompare\s+(?:the\s+)?prices?\s+(?:of|for)\s+(.+)$",
+                low,
+            )
+        if m_cmp:
+            prod = m_cmp.group(1).strip(" ?!.,।")
+            if prod:
+                return ReflexMatch("browser_skill", "compare_prices", {"product": prod})
+
+        # Dual split-screen layout ("VS Code left me aur Chrome right me lagao", "snap vscode left and chrome right")
+        m_split = re.search(
+            r"^([a-zA-Z0-9\s]{2,24}?)\s+left\s+(?:me|mein|side)?\s*(?:aur|and)\s+([a-zA-Z0-9\s]{2,24}?)\s+right\b",
+            low,
+        )
+        if not m_split:
+            m_split = re.search(
+                r"\bsnap\s+([a-zA-Z0-9\s]{2,24}?)\s+left\s+(?:and|aur)\s+([a-zA-Z0-9\s]{2,24}?)\s+right\b",
+                low,
+            )
+        if m_split:
+            return ReflexMatch(
+                "system_skill",
+                "arrange_split_screen",
+                {"left_app": m_split.group(1).strip(), "right_app": m_split.group(2).strip()},
+            )
+
+        # Focus specific open window ("Spotify ko focus karo", "switch to Chrome", "focus VS Code window")
+        m_foc = re.search(r"^([a-zA-Z0-9\s]{2,28}?)\s+ko\s+focus\s+kar(?:o|\s+do)\b", low)
+        if not m_foc:
+            m_foc = re.search(r"\b(?:focus|switch\s+to)\s+([a-zA-Z0-9\s]{2,28}?)(?:\s+window)?$", low)
+        if m_foc:
+            app_q = m_foc.group(1).strip(" ?!.,।")
+            if app_q and app_q not in {"mode", "window"}:
+                return ReflexMatch("system_skill", "focus_window", {"app": app_q})
+
+        # Smart folder organizer ("Downloads folder smart organize karo", "Downloads ko clean karke sort kar do")
+        m_org = re.search(
+            r"\b(downloads?|desktop|documents?|docs)\s*(?:folder\s*)?(?:ko\s+)?(?:smart\s+organize|clean\s+kar(?:ke)?\s+sort|category\s+me\s+sort|sort\s+kar(?:o|\s+do))\b",
+            low,
+        )
+        if m_org:
+            return ReflexMatch("files_skill", "smart_organize_folder", {"path": m_org.group(1).strip()})
+
+        # Document Q&A / summarization ("resume.pdf summarize karo", "summarize document report.docx", "is pdf ke key points batao")
+        m_doc = re.search(r"\bsummarize\s+(?:document|file|pdf|docx)\s+(.+)$", text, flags=re.IGNORECASE)
+        if not m_doc:
+            m_doc = re.search(r"^([A-Za-z0-9_.\-\/\\ ]+\.(?:pdf|docx|txt|md|csv))\s+(?:summarize|summary|key\s+points)\b", text, flags=re.IGNORECASE)
+        if m_doc:
+            return ReflexMatch("files_skill", "summarize_document", {"path": m_doc.group(1).strip(" ?!.,।")})
+        if re.search(r"\b(?:is\s+(?:pdf|file|document)\s+ke\s+(?:\d+\s+)?(?:main|key)\s+points|latest\s+(?:pdf|document)\s+summarize)\b", low):
+            return ReflexMatch("files_skill", "summarize_document", {"path": ""})
+
         # Smart Alarm & Conditional Fallback ("subah 5 baje utha dena, agar na uthu toh [task] kar dena", "set alarm for 5 am")
         if re.search(r"\b(?:alarm|utha\s+dena|jago|wake\s+me\s+up)\b", low) and re.search(r"\b\d{1,2}(?::\d{2})?\s*(?:am|pm|baje)\b", low):
             m_clk = re.search(r"\b(\d{1,2})(?::(\d{2}))?\s*(am|pm|baje)\b", low)

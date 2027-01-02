@@ -85,6 +85,7 @@ class RealtimeVoiceController:
         self._cue_thread: Optional[threading.Thread] = None
         self._enabled = threading.Event()
         self._stop = threading.Event()
+        self._barge_in_event = threading.Event()
         self._frames: queue.Queue[bytes] = queue.Queue(maxsize=80)
         self._commands: queue.Queue[str] = queue.Queue(maxsize=8)
         self._stream = None
@@ -357,7 +358,29 @@ class RealtimeVoiceController:
             except Exception as exc:
                 log.debug("Audio stream close failed: %s", exc)
 
+    def _transcribe_groq_whisper(self, pcm) -> str:
+        """Delegate opt-in online hybrid STT to core.cloud_stt with automatic TinyASR fallback."""
+        api_key = (self.cfg.groq_api_key or "").strip()
+        if not api_key or not self.cfg.allow_online_stt:
+            return ""
+        from core.cloud_stt import transcribe_pcm_groq
+        text = transcribe_pcm_groq(
+            pcm.tobytes(),
+            api_key=api_key,
+            sample_rate=int(self.cfg.sample_rate or 16000),
+            language_mode=str(self.cfg.language_mode or "hinglish"),
+            prompt=str(self.cfg.tinyasr_context or "JARVIS, Hey JARVIS, Boss"),
+        )
+        if text:
+            self._backend = "hybrid-cloud+tinyasr"
+        return text
+
     def _transcribe(self, pcm):
+        # Hybrid mode: sub-300ms Groq Whisper turbo when online key + opt-in enabled, else offline TinyASR
+        if self.cfg.allow_online_stt and (self.cfg.groq_api_key or "").strip():
+            cloud_text = self._transcribe_groq_whisper(pcm)
+            if cloud_text:
+                return cloud_text
         if not self._tinyasr_models:
             return ""
         mode = (self.cfg.language_mode or "hinglish").strip().lower()
@@ -406,6 +429,7 @@ class RealtimeVoiceController:
         frames, silence, active = [], 0, False
         pre_roll = collections.deque(maxlen=6)  # ~480ms pre-roll so first words are never clipped
         last_wake = 0.0
+        barge_hits = 0
         noise_floor = float(self.cfg.energy_threshold) * 0.5
         frame_limit = max(1, int(self.cfg.max_utterance_sec * 1000 / self.cfg.frame_ms))
         while self._enabled.is_set() and not self._stop.is_set():
@@ -432,18 +456,28 @@ class RealtimeVoiceController:
             if pcm.size == 0:
                 continue
             if self.tts_is_speaking():
-                if self.cfg.barge_in_enabled and float(np.sqrt(np.mean(pcm.astype(np.float32) ** 2))) > 1800:
-                    if self.tts_stop:
-                        self.tts_stop()
-                    # Immediately keep the triggering audio frame + pre-roll so user's opening words aren't clipped
-                    frames = list(pre_roll) + [pcm]
-                    silence = 0
-                    active = True
-                    self._follow_up_until = time.monotonic() + max(0.0, float(self.cfg.follow_up_window_sec))
-                    self._status("listening_command", "Listening — boliye.")
+                raw_rms = float(np.sqrt(np.mean(pcm.astype(np.float32) ** 2)))
+                barge_thresh = max(1250.0, min(2800.0, noise_floor * 32768.0 * 3.8))
+                if self.cfg.barge_in_enabled and raw_rms > barge_thresh:
+                    barge_hits += 1
+                    if barge_hits >= 2:
+                        barge_hits = 0
+                        self._barge_in_event.set()
+                        if self.tts_stop:
+                            self.tts_stop()
+                        # Immediately keep the triggering audio frame + pre-roll so user's opening words aren't clipped
+                        frames = list(pre_roll) + [pcm]
+                        silence = 0
+                        active = True
+                        self._follow_up_until = time.monotonic() + max(0.0, float(self.cfg.follow_up_window_sec))
+                        self._status("listening_command", "Listening — boliye.")
+                    else:
+                        pre_roll.append(pcm)
                 else:
+                    barge_hits = 0
                     pre_roll.append(pcm)
                 continue
+            barge_hits = 0
             if not active:
                 if self._wake_detected(pcm):
                     last_wake = time.monotonic()
@@ -529,6 +563,7 @@ class RealtimeVoiceController:
             self._status("listening_command", "Listening...")
             return
         if text in {"stop", "quiet", "silence", "chup", "bas", "ruko", "cancel"}:
+            self._barge_in_event.set()
             if self.tts_stop:
                 try:
                     self.tts_stop()
@@ -556,6 +591,7 @@ class RealtimeVoiceController:
             # Discard queued work if listening was disabled after dequeue.
             if not self._enabled.is_set() or self._stop.is_set():
                 continue
+            self._barge_in_event.clear()
             self._last_heard = command
             self._status("processing", "Executing recognized command.")
             cue_timer: Optional[threading.Timer] = None
@@ -577,7 +613,7 @@ class RealtimeVoiceController:
                     chunk = stream_q.get()
                     if chunk is None:
                         break
-                    if not self._enabled.is_set() or self._stop.is_set():
+                    if not self._enabled.is_set() or self._stop.is_set() or self._barge_in_event.is_set():
                         continue
                     self._status("speaking", "JARVIS is speaking.")
                     try:
@@ -589,7 +625,7 @@ class RealtimeVoiceController:
             def _on_stream_sentence(sentence: str) -> None:
                 nonlocal stream_thread
                 clean_s = (sentence or "").strip()
-                if not clean_s or not self.tts_speak or not self._enabled.is_set() or self._stop.is_set():
+                if not clean_s or not self.tts_speak or not self._enabled.is_set() or self._stop.is_set() or self._barge_in_event.is_set():
                     return
                 if cue_timer is not None:
                     cue_timer.cancel()
@@ -621,7 +657,7 @@ class RealtimeVoiceController:
             if stream_thread is not None and stream_thread.is_alive():
                 stream_thread.join(timeout=45.0)
             self._last_reply = str(reply or "")[:400]
-            if not stream_state["started"] and reply and self.tts_speak and self._enabled.is_set():
+            if not stream_state["started"] and not self._barge_in_event.is_set() and reply and self.tts_speak and self._enabled.is_set():
                 self._status("speaking", "JARVIS is speaking.")
                 try:
                     self.tts_speak(str(reply))

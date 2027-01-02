@@ -48,6 +48,7 @@ class StatusDashboard:
         voice_toggle_fn: Optional[Callable[[], Dict[str, object]]] = None,
         hud_toggle_fn: Optional[Callable[[], Dict[str, object]]] = None,
         chat_fn: Optional[Callable[[str], str]] = None,
+        routine_delete_fn: Optional[Callable[[object], Dict[str, object]]] = None,
     ):
         self.host = host
         self.port = port
@@ -61,6 +62,7 @@ class StatusDashboard:
         self.voice_toggle_fn = voice_toggle_fn
         self.hud_toggle_fn = hud_toggle_fn
         self.chat_fn = chat_fn
+        self.routine_delete_fn = routine_delete_fn
         self.csrf_token = secrets.token_urlsafe(24)
         self._server: Optional[ThreadingHTTPServer] = None
         self._thread: Optional[threading.Thread] = None
@@ -173,8 +175,31 @@ class StatusDashboard:
         cur_lang = str(settings.get("voice_language_mode", "hinglish"))
         auto_mic_checked = "checked" if bool(settings.get("voice_auto_start", False)) else ""
         sound_cues_checked = "checked" if bool(settings.get("sound_cues_enabled", True)) else ""
+        online_stt_checked = "checked" if bool(settings.get("voice_allow_online_stt", False)) else ""
         orb_checked = "checked" if hud_on else ""
         mic_checked = "checked" if v_on else ""
+
+        email_addr = html.escape(str(settings.get("email_address") or ""), quote=True)
+        email_configured = bool(settings.get("email_configured", False))
+        email_badge_cls = "badge ok" if email_configured else "badge"
+        email_badge_txt = "Configured" if email_configured else "Not configured"
+
+        routines_list = data.get("routines", []) if isinstance(data.get("routines"), list) else []
+        routine_rows = []
+        for r in routines_list[:10]:
+            if isinstance(r, dict):
+                rid = int(r.get("id", 0))
+                rname = html.escape(str(r.get("name") or r.get("trigger") or "Routine"))
+                rsteps = html.escape(" → ".join(str(s) for s in (r.get("steps") or [])[:5]))
+                routine_rows.append(
+                    f"<div class='mission-item'><div><strong>⚡ {rname}</strong><div class='muted small'>{rsteps}</div></div>"
+                    f"<button type='button' class='btn-ghost' onclick='deleteRoutine({rid})'>Delete</button></div>"
+                )
+        initial_routines_html = (
+            "".join(routine_rows)
+            if routine_rows
+            else "<div class='muted small'>Abhi koi custom voice routine nahi hai. Voice se bolo: &ldquo;Jab main Trading Mode bolu toh Chrome kholo aur volume 30% karo&rdquo;.</div>"
+        )
 
         missions_list = data.get("missions", []) if isinstance(data.get("missions"), list) else []
         bg_jobs_list = data.get("background_jobs", []) if isinstance(data.get("background_jobs"), list) else []
@@ -375,6 +400,16 @@ class StatusDashboard:
             <span class="slider"></span>
           </label>
         </div>
+        <div class="switch-row">
+          <div>
+            <div class="switch-title">Hybrid Fast STT (Groq)</div>
+            <div class="muted small">Online hone par ~250ms Whisper STT (offline: TinyASR)</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="opt-voice_allow_online_stt" {online_stt_checked} onchange="saveOnlineStt(this)" />
+            <span class="slider"></span>
+          </label>
+        </div>
       </div>
     </div>
 
@@ -407,12 +442,40 @@ class StatusDashboard:
       <h2>Active Alarms &amp; Background Missions</h2>
       <div id="live-missions-list" class="mission-list">{initial_missions_html}</div>
     </div>
+
+    <div class="card">
+      <h2>Custom Voice Routines</h2>
+      <div id="live-routines-list" class="mission-list">{initial_routines_html}</div>
+    </div>
   </section>
 
   <section id="panel-apis" class="panel">
     <div class="grid">{providers_html}</div>
-    <div style="margin-top:4px; display:flex; justify-content:flex-end;">
+    <div style="margin-top:12px; margin-bottom:20px; display:flex; justify-content:flex-end;">
       <button type="button" onclick="saveAllKeys()">Save All Entered Keys</button>
+    </div>
+
+    <div class="card">
+      <div class="row-between" style="margin-bottom:12px;">
+        <div>
+          <h2 style="margin:0;">Email Hub (IMAP / SMTP)</h2>
+          <div class="muted small">Unread emails summarize aur voice-approved email bhejne ke liye (DPAPI encrypted)</div>
+        </div>
+        <span class="{email_badge_cls}" id="badge-email">{email_badge_txt}</span>
+      </div>
+      <div class="grid">
+        <div class="field">
+          <label for="opt-email_address">Email Address</label>
+          <input type="text" id="opt-email_address" value="{email_addr}" placeholder="you@gmail.com" autocomplete="off" />
+        </div>
+        <div class="field">
+          <label for="key-email_app_password">App Password</label>
+          <input type="password" id="key-email_app_password" placeholder="{'Saved — paste new app password to replace' if email_configured else '16-character Gmail App Password'}" autocomplete="off" />
+        </div>
+      </div>
+      <div style="display:flex; justify-content:flex-end; margin-top:6px;">
+        <button type="button" onclick="saveEmailConfig()">Save Email Hub</button>
+      </div>
     </div>
   </section>
 </div>
@@ -605,6 +668,76 @@ async function saveSoundCues(el) {{
   toast(out.ok ? (val ? 'Sci-Fi Sound Cues ON' : 'Sci-Fi Sound Cues OFF') : 'Save failed', !!out.ok);
 }}
 
+async function saveOnlineStt(el) {{
+  const val = el ? !!el.checked : false;
+  const {{ out }} = await apiPost('/api/save-settings', {{ prefs: {{ voice_allow_online_stt: val }} }});
+  toast(out.ok ? (val ? 'Hybrid Groq Whisper STT ON' : 'Offline TinyASR Only') : 'Save failed', !!out.ok);
+}}
+
+async function saveEmailConfig() {{
+  const addrEl = document.getElementById('opt-email_address');
+  const pwdEl = document.getElementById('key-email_app_password');
+  const addr = addrEl ? addrEl.value.trim() : '';
+  const pwd = pwdEl ? pwdEl.value.trim() : '';
+  if (!addr && !pwd) {{ toast('Enter your email address or app password first.', false); return; }}
+  const payload = {{ prefs: {{}}, keys: {{}} }};
+  if (addr) payload.prefs.email_address = addr;
+  if (pwd) payload.keys.email_app_password = pwd;
+  const {{ out }} = await apiPost('/api/save-settings', payload);
+  if (out.ok) {{
+    if (pwdEl) {{ pwdEl.value = ''; pwdEl.placeholder = 'Saved — paste new app password to replace'; }}
+    const b = document.getElementById('badge-email');
+    if (b && out.settings && out.settings.email_configured) {{ b.textContent = 'Configured'; b.className = 'badge ok'; }}
+    toast('Email Hub settings saved securely.');
+  }} else {{
+    toast('Save failed: ' + (out.error || 'unknown'), false);
+  }}
+}}
+
+async function deleteRoutine(rid) {{
+  const {{ out }} = await apiPost('/api/routine-delete', {{ id: rid }});
+  if (out.ok) {{
+    renderRoutinesList(out.routines || []);
+    toast('Routine deleted.');
+  }} else {{
+    toast('Could not delete routine.', false);
+  }}
+}}
+
+function renderRoutinesList(routines) {{
+  const box = document.getElementById('live-routines-list');
+  if (!box) return;
+  box.textContent = '';
+  const list = Array.isArray(routines) ? routines.slice(0, 10) : [];
+  if (!list.length) {{
+    const empty = document.createElement('div');
+    empty.className = 'muted small';
+    empty.textContent = 'Abhi koi custom voice routine nahi hai. Voice se bolo: "Jab main Trading Mode bolu toh Chrome kholo aur volume 30% karo".';
+    box.appendChild(empty);
+    return;
+  }}
+  list.forEach(r => {{
+    const row = document.createElement('div');
+    row.className = 'mission-item';
+    const left = document.createElement('div');
+    const strong = document.createElement('strong');
+    strong.textContent = '⚡ ' + String((r && (r.name || r.trigger)) || 'Routine');
+    const steps = document.createElement('div');
+    steps.className = 'muted small';
+    steps.textContent = Array.isArray(r && r.steps) ? r.steps.slice(0, 5).join(' → ') : '';
+    left.appendChild(strong);
+    left.appendChild(steps);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn-ghost';
+    btn.textContent = 'Delete';
+    btn.onclick = () => deleteRoutine(r.id);
+    row.appendChild(left);
+    row.appendChild(btn);
+    box.appendChild(row);
+  }});
+}}
+
 async function savePreferences() {{
   const prefs = {{}};
   ['tts_voice', 'voice_wake_word', 'voice_language_mode'].forEach(id => {{
@@ -676,6 +809,7 @@ async function refreshLiveStatus() {{
       if (orbLbl) orbLbl.textContent = orbOn ? 'ON' : 'OFF';
     }}
     renderMissionsList(data.missions, data.background_jobs);
+    renderRoutinesList(data.routines);
   }} catch (_e) {{}}
 }}
 
@@ -754,7 +888,7 @@ setInterval(refreshLiveStatus, 3000);
 
             def do_POST(self) -> None:  # noqa: N802
                 route = urlsplit(self.path).path
-                if route not in {"/api/rollback", "/api/save-settings", "/api/test-provider", "/api/prune-memory", "/api/quit", "/api/voice-toggle", "/api/hud-toggle", "/api/chat"}:
+                if route not in {"/api/rollback", "/api/save-settings", "/api/test-provider", "/api/prune-memory", "/api/quit", "/api/voice-toggle", "/api/hud-toggle", "/api/chat", "/api/routine-delete"}:
                     self.send_response(404)
                     self.end_headers()
                     return
@@ -873,6 +1007,21 @@ setInterval(refreshLiveStatus, 3000);
                     try:
                         res = dash.memory_prune_fn()
                         self._send_json(200 if res.get("ok", True) else 400, res)
+                    except Exception as exc:
+                        self._send_json(500, {"ok": False, "error": str(exc)})
+                    return
+
+                if route == "/api/routine-delete":
+                    if not dash.routine_delete_fn:
+                        self._send_json(501, {"ok": False, "error": "Routine delete API not configured"})
+                        return
+                    rid = parsed.get("id", "")
+                    if rid in ("", None):
+                        self._send_json(400, {"ok": False, "error": "Missing routine id"})
+                        return
+                    try:
+                        res = dash.routine_delete_fn(rid)
+                        self._send_json(200 if res.get("ok") else 400, res)
                     except Exception as exc:
                         self._send_json(500, {"ok": False, "error": str(exc)})
                     return

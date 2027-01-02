@@ -28,6 +28,7 @@ SKILL_DESCRIPTION = (
 SKILL_ACTIONS = [
     "get_time", "get_date", "system_status", "open_app", "close_app",
     "set_volume", "media_control", "set_brightness", "window_control",
+    "list_windows", "focus_window", "snap_window", "arrange_split_screen",
     "dictate_text", "clipboard_copy", "clipboard_read", "active_window",
     "lock_pc", "screenshot", "ui_inspect", "ui_click", "ui_type",
 ]
@@ -222,3 +223,23 @@ def ui_click(target: str = "", control_type: str = "") -> Dict[str, object]:
 def ui_type(target: str = "", text: str = "", submit: bool = False) -> Dict[str, object]:
     from core.ui_automation import type_into_ui_element
     return type_into_ui_element(target, text, submit=bool(submit))
+
+
+def list_windows(limit: int = 30) -> Dict[str, object]:
+    from core.window_manager import list_open_windows
+    return list_open_windows(limit=limit)
+
+
+def focus_window(app: str = "") -> Dict[str, object]:
+    from core.window_manager import focus_window as _focus_window
+    return _focus_window(app)
+
+
+def snap_window(app: str = "", side: str = "left") -> Dict[str, object]:
+    from core.window_manager import snap_window as _snap_window
+    return _snap_window(app, side=side)
+
+
+def arrange_split_screen(left_app: str = "", right_app: str = "") -> Dict[str, object]:
+    from core.window_manager import arrange_split_screen as _arrange
+    return _arrange(left_app, right_app)

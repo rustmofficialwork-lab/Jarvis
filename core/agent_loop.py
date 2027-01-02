@@ -95,7 +95,21 @@ class AutonomousAgentLoop:
         if act == "ui_click":
             if on_status:
                 on_status("Clicking UI...")
-            return click_ui_element(str(params.get("target") or ""))
+            target = str(params.get("target") or "")
+            res = click_ui_element(target)
+            if not res.get("ok") and target and not getattr(runtime, "headless", False):
+                if on_status:
+                    on_status("Vision Click...")
+                from core.vision_click import vision_click_target
+                vis_res = vision_click_target(target, llm=getattr(runtime, "llm", None))
+                if vis_res.get("ok"):
+                    return vis_res
+            return res
+        if act == "vision_click":
+            if on_status:
+                on_status("Vision Click...")
+            from core.vision_click import vision_click_target
+            return vision_click_target(str(params.get("target") or ""), llm=getattr(runtime, "llm", None))
         if act == "ui_type":
             if on_status:
                 on_status("Typing...")
@@ -183,6 +197,7 @@ class AutonomousAgentLoop:
             "Allowed actions:\n"
             '- "skill": params={"skill": "<skill_name>", "action": "<action_name>", "args": {...}}\n'
             '- "ui_click": params={"target": "<button/tab/link name>"}\n'
+            '- "vision_click": params={"target": "<visible text or icon on screen (OCR/Vision)>"}\n'
             '- "ui_type": params={"target": "<input name>", "text": "<text>", "submit": true/false}\n'
             '- "type_text": params={"text": "<text>"}\n'
             '- "hotkey": params={"keys": "ctrl+s"}\n'

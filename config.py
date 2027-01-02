@@ -242,6 +242,13 @@ class JarvisConfig:
     device_bridge_port: int = 8766
     device_bridge_token: str = ""
 
+    # Email (IMAP/SMTP via encrypted SecureCredentialStore)
+    email_address: str = ""
+    email_app_password: str = ""
+    email_imap_host: str = "imap.gmail.com"
+    email_smtp_host: str = "smtp.gmail.com"
+    email_smtp_port: int = 587
+
     # Auto-update
     auto_update: bool = False
     github_repo: str = ""
@@ -268,6 +275,7 @@ class JarvisConfig:
                     "OPENROUTER_API_KEY",
                     "NVIDIA_API_KEY",
                     "OPENAI_API_KEY",
+                    "JARVIS_EMAIL_APP_PASSWORD",
                 ):
                     if not os.environ.get(env_name, "").strip():
                         stored = store.get_secret(env_name, "")
@@ -361,6 +369,11 @@ class JarvisConfig:
             device_bridge_host=os.environ.get("JARVIS_DEVICE_BRIDGE_HOST", "127.0.0.1").strip(),
             device_bridge_port=_parse_int(os.environ.get("JARVIS_DEVICE_BRIDGE_PORT"), 8766),
             device_bridge_token=os.environ.get("JARVIS_DEVICE_BRIDGE_TOKEN", "").strip(),
+            email_address=os.environ.get("JARVIS_EMAIL_ADDRESS", "").strip(),
+            email_app_password=os.environ.get("JARVIS_EMAIL_APP_PASSWORD", "").strip(),
+            email_imap_host=os.environ.get("JARVIS_EMAIL_IMAP_HOST", "imap.gmail.com").strip() or "imap.gmail.com",
+            email_smtp_host=os.environ.get("JARVIS_EMAIL_SMTP_HOST", "smtp.gmail.com").strip() or "smtp.gmail.com",
+            email_smtp_port=_parse_int(os.environ.get("JARVIS_EMAIL_SMTP_PORT"), 587),
             auto_update=_parse_bool(os.environ.get("JARVIS_AUTO_UPDATE"), False),
             github_repo=os.environ.get("JARVIS_GITHUB_REPO", "").strip(),
             browser_auto_install=_parse_bool(os.environ.get("JARVIS_BROWSER_AUTO_INSTALL"), False),

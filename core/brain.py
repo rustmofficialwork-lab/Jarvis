@@ -602,6 +602,55 @@ class Brain:
         # Quietly learn natural non-sensitive personal facts ("mera naam ...", "main Delhi me rehta hoon")
         learned_note = self._auto_learn_personal_facts(text)
 
+        # Voice-created Custom Routines: create, list, delete, or trigger multi-step personal protocols
+        routines_store = None
+        try:
+            routines_store = runtime.skill_context().get("routines")
+        except Exception:
+            routines_store = None
+        if routines_store is not None:
+            if low in {"/routines", "my routines", "list routines", "mere routines"}:
+                items = routines_store.list_routines()
+                if not items:
+                    return "Abhi koi custom routine saved nahi hai Boss. Boliye: 'Jab main Trading Mode bolu toh Chrome kholo aur volume 30% karo'."
+                return "Saved Custom Routines:\n" + "\n".join(
+                    f"- {r['name']}: {', '.join(r['steps'])}" for r in items[:10]
+                )
+            m_del_r = re.fullmatch(r"(?:/?delete|remove)\s+routine\s+(.+)", text, flags=re.IGNORECASE)
+            if m_del_r:
+                target_r = m_del_r.group(1).strip(" '\"")
+                deleted = routines_store.delete_routine(target_r)
+                return (
+                    f"Routine '{target_r}' delete kar diya, Boss."
+                    if deleted
+                    else f"'{target_r}' naam ka koi routine nahi mila."
+                )
+            from core.routines import parse_routine_creation_command
+            created = parse_routine_creation_command(text)
+            if created is not None:
+                trig, steps = created
+                save_res = routines_store.save_routine(trig, steps, display_name=trig)
+                reply_r = str(save_res.get("output") or save_res.get("error") or "Routine saved.")
+                self._show_holo_toast(runtime, reply_r)
+                return reply_r
+            if not getattr(self, "_in_routine_exec", False):
+                matched_r = routines_store.find_matching_routine(text)
+                if matched_r is not None:
+                    self._in_routine_exec = True
+                    try:
+                        step_outputs: List[str] = []
+                        for st_cmd in matched_r.get("steps") or []:
+                            sub = self.handle_command(str(st_cmd))
+                            if sub and sub.strip():
+                                step_outputs.append(sub.strip())
+                        routines_store.mark_executed(int(matched_r["id"]))
+                        final_r = f"Routine '{matched_r['name']}' complete Boss: " + " | ".join(step_outputs[:4])
+                        self._show_holo_toast(runtime, final_r)
+                        self._session_context["last_reply"] = final_r[:4000]
+                        return final_r
+                    finally:
+                        self._in_routine_exec = False
+
         # Safe multi-intent single-sentence chaining (e.g. "Good morning, time batao aur battery check karo")
         chained_parts = self._split_multi_commands(text)
         if chained_parts:
@@ -685,6 +734,8 @@ class Brain:
                         context=runtime.skill_context(),
                     )
                     ok = bool(result.get("ok"))
+                    if result.get("needs_confirmation") and isinstance(result.get("pending_step"), dict):
+                        self._pending_confirmation = result["pending_step"]
                     if ok and match.skill == "web_skill" and match.action in {"search_web", "get_news", "fetch_page"}:
                         reply = self._synthesize_web_result(text, result, runtime)
                     else:

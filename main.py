@@ -31,6 +31,7 @@ from core.agents import MultiAgentSwarm  # noqa: E402
 from core.background_workers import BackgroundWorkerPool  # noqa: E402
 from core.benchmark import SelfBenchmark  # noqa: E402
 from core.brain import Brain, BrainRuntime  # noqa: E402
+from core.browser_agent import BrowserCoPilot  # noqa: E402
 from core.builder import AutonomousBuilder  # noqa: E402
 from core.cache import PromptCache  # noqa: E402
 from core.dashboard import StatusDashboard  # noqa: E402
@@ -44,6 +45,7 @@ from core.llm_clients import LLMRouter  # noqa: E402
 from core.memory import MemoryEngine  # noqa: E402
 from core.memory_graph import PersonalMemoryGraph  # noqa: E402
 from core.proactive import ProactiveMonitor, collect_system_metrics  # noqa: E402
+from core.routines import CustomRoutineStore  # noqa: E402
 from core.scheduler import MissionScheduler  # noqa: E402
 from core.sound_cues import SoundCuePlayer  # noqa: E402
 from core.rag import LocalRAG  # noqa: E402
@@ -93,6 +95,11 @@ class JarvisApp:
             learned_reflexes_path=self.config.data_dir / "learned_reflexes.json",
         )
         self.memory_graph = PersonalMemoryGraph(self.config.data_dir / "jarvis.db")
+        self.routines = CustomRoutineStore(self.config.data_dir / "jarvis.db")
+        self.browser_agent = BrowserCoPilot(
+            self.config.data_dir / "browser_profile",
+            headless=self.headless,
+        )
         self.experiences = ExperienceManager(
             db_path=self.config.data_dir / "jarvis.db",
             experiences_dir=self.config.data_dir / "experiences",
@@ -149,6 +156,7 @@ class JarvisApp:
             voice_toggle_fn=self._dashboard_toggle_voice,
             hud_toggle_fn=self._dashboard_toggle_hud,
             chat_fn=self._hud_submit_command,
+            routine_delete_fn=self._dashboard_delete_routine,
         )
         self.tray = DesktopTrayIcon(
             enabled=not self.headless,
@@ -258,12 +266,18 @@ class JarvisApp:
             "builder": self.builder,
             "memory": self.memory,
             "memory_graph": self.memory_graph,
+            "routines": self.routines,
+            "browser_agent": self.browser_agent,
             "skills": self.skills,
             "workflows": self.workflows,
             "scheduler": self.scheduler,
             "workers": self.workers,
             "sound_cues": self.sound_cues,
         }
+
+    def _dashboard_delete_routine(self, routine_id: str | int) -> Dict[str, object]:
+        ok = self.routines.delete_routine(routine_id)
+        return {"ok": ok, "routines": self.routines.list_routines()}
 
     def _open_settings(self) -> None:
         """Open JARVIS in a proper standalone native desktop app window."""
@@ -303,6 +317,10 @@ class JarvisApp:
                 "openrouter": mask_secret(self.config.openrouter_api_key),
                 "nvidia": mask_secret(self.config.nvidia_api_key),
             },
+            "email_address": self.config.email_address,
+            "email_configured": bool(self.config.email_address and self.config.email_app_password),
+            "email_imap_host": self.config.email_imap_host,
+            "email_smtp_host": self.config.email_smtp_host,
             "tts_voice": self.config.tts_voice,
             "voice_wake_word": self.config.voice_wake_word,
             "voice_follow_up_sec": self.config.voice_follow_up_sec,
@@ -331,6 +349,16 @@ class JarvisApp:
         if isinstance(keys, dict):
             for provider, raw_val in keys.items():
                 pid = str(provider).strip().lower()
+                if pid == "email_app_password":
+                    pwd = str(raw_val or "").strip()
+                    if pwd and "•" not in pwd:
+                        try:
+                            cred_store.set_secret("JARVIS_EMAIL_APP_PASSWORD", pwd, mirror_env=True)
+                            self.config.email_app_password = pwd
+                            saved_keys.append("email")
+                        except OSError as exc:
+                            return {"ok": False, "error": f"Could not save email app password: {exc}"}
+                    continue
                 entry = prov_by_id.get(pid)
                 if not entry:
                     continue
@@ -353,6 +381,9 @@ class JarvisApp:
                 "tts_voice": "JARVIS_TTS_VOICE",
                 "voice_follow_up_sec": "VOICE_FOLLOW_UP_SEC",
                 "voice_stt_provider": "VOICE_STT_PROVIDER",
+                "email_address": "JARVIS_EMAIL_ADDRESS",
+                "email_imap_host": "JARVIS_EMAIL_IMAP_HOST",
+                "email_smtp_host": "JARVIS_EMAIL_SMTP_HOST",
             }
             for attr, env_key in str_map.items():
                 if attr in prefs:
@@ -518,6 +549,7 @@ class JarvisApp:
             "snapshots": self.time_machine.list_snapshots(10),
             "missions": missions,
             "background_jobs": bg_jobs,
+            "routines": self.routines.list_routines(limit=20) if hasattr(self, "routines") else [],
             "voice": self.voice_ctrl.get_status() if hasattr(self, "voice_ctrl") else {"enabled": False},
             "hud": {
                 "enabled": bool(self.config.hud_enabled),
@@ -717,6 +749,8 @@ class JarvisApp:
             self.voice_ctrl.shutdown()
         if hasattr(self, "workers"):
             self.workers.shutdown()
+        if hasattr(self, "browser_agent"):
+            self.browser_agent.close()
         if hasattr(self, "voice") and hasattr(self.voice, "shutdown"):
             self.voice.shutdown()
         self.proactive.stop()
