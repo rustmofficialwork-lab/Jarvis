@@ -241,15 +241,6 @@ class MemoryEngine:
             self._track_frequency(command, route, outcome)
         return ep_id
 
-    def record_correction(self, command: str, correction: str) -> None:
-        self.record_episode(
-            command=command,
-            route="user_correction",
-            outcome="Corrected by user",
-            success=True,
-            correction=correction,
-        )
-
     def find_relevant_episodes(self, query: str, limit: int = 4) -> List[Dict[str, object]]:
         q_tokens = _tokenize(query)
         if not q_tokens:

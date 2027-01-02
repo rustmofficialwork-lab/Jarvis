@@ -392,14 +392,6 @@ class LLMRouter:
             }
         return out
 
-    def last_call_summary(self) -> Dict[str, object]:
-        """Return provider, latency, and fallback reason for the most recent generation."""
-        return {
-            "provider": self.last_provider,
-            "latency_ms": self.last_latency_ms,
-            "fallback_reason": self.last_fallback_reason,
-        }
-
     def _estimate_cost(self, provider: str, prompt: str, output: str) -> float:
         """Estimate request cost from approximate input/output token counts."""
         in_tok = _approx_tokens(prompt) / 1_000_000.0

@@ -7,7 +7,6 @@ forwarding recognized text to the existing JarvisApp handler.
 from __future__ import annotations
 
 import collections
-import json
 import logging
 import os
 import queue
@@ -314,12 +313,6 @@ class RealtimeVoiceController:
         self._drain(self._frames)
         self._drain(self._commands)
         self._status("disabled", "Microphone released. Keyboard input remains active.")
-
-    def toggle_listening(self) -> bool:
-        if self._enabled.is_set():
-            self.disable_listening()
-            return False
-        return self.enable_listening()
 
     @staticmethod
     def _drain(q: queue.Queue) -> None:

@@ -2,7 +2,6 @@
 
 Specialists:
 - PlannerAgent: decomposes complex goals into bounded steps
-- CoderAgent: generates clean code blocks
 - ResearchAgent: performs bounded knowledge/web research synthesis
 - DiagnosticsAgent: gathers read-only provider and skill health reports
 - OperatorAgent: executes allowlisted skills
@@ -30,18 +29,6 @@ class AgentStep:
     skill: str = ""
     action: str = ""
     params: Dict[str, object] = field(default_factory=dict)
-
-
-@dataclass
-class AgentResult:
-    ok: bool
-    agent: str
-    step_id: int
-    output: str = ""
-    error: str = ""
-    verified: bool = False
-    duration_ms: float = 0.0
-    timed_out: bool = False
 
 
 class PlannerAgent:
@@ -107,25 +94,6 @@ class PlannerAgent:
                     pass
         parts = [p.strip() for p in re.split(r"\b(?:and then|aur phir|then)\b", goal, flags=re.IGNORECASE) if p.strip()]
         return [AgentStep(id=i + 1, description=p) for i, p in enumerate(parts or [goal])]
-
-
-class CoderAgent:
-    def __init__(self, llm: LLMRouter):
-        self.llm = llm
-
-    def generate_code(self, specification: str, language: str = "python") -> str:
-        resp = self.llm.generate(
-            f"Write clean, production-ready {language} code for:\n{specification}\nReturn code inside a ```{language}``` block.",
-            system="You are CoderAgent. Write minimal, complete, bug-free code with zero placeholders.",
-            tier="pro",
-            use_cache=False,
-            max_tokens=2400,
-            task_type="coding",
-        )
-        if resp.provider == "offline":
-            return ""
-        m = re.search(r"```(?:\w+)?\s*\n(.*?)```", resp.text, flags=re.DOTALL)
-        return (m.group(1) if m else resp.text).strip()
 
 
 class ResearchAgent:
@@ -238,7 +206,6 @@ class MultiAgentSwarm:
         logs_dir: Optional[Path] = None,
     ):
         self.planner = PlannerAgent(llm)
-        self.coder = CoderAgent(llm)
         self.researcher = ResearchAgent(llm, skills=skills)
         self.diagnostics = DiagnosticsAgent(llm, skills=skills)
         self.operator = OperatorAgent(skills, llm)

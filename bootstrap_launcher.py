@@ -5,7 +5,6 @@ launcher provisions a private Python runtime and installs the app dependencies.
 """
 from __future__ import annotations
 
-import base64
 from collections import deque
 import ctypes
 import hashlib
@@ -14,7 +13,6 @@ import os
 import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 import urllib.request

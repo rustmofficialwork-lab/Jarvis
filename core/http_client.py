@@ -2,13 +2,10 @@
 from __future__ import annotations
 
 import json
-import mimetypes
 import threading
 import urllib.error
 import urllib.request
-import uuid
-from pathlib import Path
-from typing import Dict, Optional, Tuple
+from typing import Dict, Optional
 
 USER_AGENT = "JARVIS-Desktop/5.9.1"
 
@@ -82,65 +79,3 @@ def request_text(
     req = urllib.request.Request(url, headers=hdrs, method="GET")
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return resp.read().decode("utf-8", errors="ignore")
-
-
-def upload_multipart_json(
-    url: str,
-    fields: Dict[str, str],
-    file_field: str,
-    file_path: Path,
-    headers: Optional[Dict[str, str]] = None,
-    timeout: float = 20.0,
-) -> dict:
-    """Upload a file as multipart/form-data and parse the JSON response."""
-    fp = Path(file_path)
-    mime = mimetypes.guess_type(str(fp))[0] or "application/octet-stream"
-    boundary = f"----JarvisBoundary{uuid.uuid4().hex}"
-    chunks: list[bytes] = []
-    for key, val in fields.items():
-        chunks.append(f"--{boundary}\r\n".encode("utf-8"))
-        chunks.append(f'Content-Disposition: form-data; name="{key}"\r\n\r\n'.encode("utf-8"))
-        chunks.append(str(val).encode("utf-8") + b"\r\n")
-    chunks.append(f"--{boundary}\r\n".encode("utf-8"))
-    chunks.append(
-        f'Content-Disposition: form-data; name="{file_field}"; filename="{fp.name}"\r\n'.encode("utf-8")
-    )
-    chunks.append(f"Content-Type: {mime}\r\n\r\n".encode("utf-8"))
-    chunks.append(fp.read_bytes() + b"\r\n")
-    chunks.append(f"--{boundary}--\r\n".encode("utf-8"))
-    body = b"".join(chunks)
-
-    hdrs = {
-        "User-Agent": USER_AGENT,
-        "Accept": "application/json",
-        "Content-Type": f"multipart/form-data; boundary={boundary}",
-        **(headers or {}),
-    }
-    req = urllib.request.Request(url, data=body, headers=hdrs, method="POST")
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        raw = resp.read().decode("utf-8", errors="replace")
-    return json.loads(raw) if raw.strip() else {}
-
-
-def post_json_raw(
-    url: str,
-    payload: dict,
-    headers: Optional[Dict[str, str]] = None,
-    timeout: float = 10.0,
-) -> Tuple[dict, int]:
-    """POST JSON using urllib (mock-friendly) and return (decoded_json, status_code)."""
-    hdrs = {
-        "Accept": "application/json",
-        "Content-Type": "application/json",
-        "User-Agent": USER_AGENT,
-        **(headers or {}),
-    }
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers=hdrs,
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
-        return data, int(getattr(resp, "status", 200))

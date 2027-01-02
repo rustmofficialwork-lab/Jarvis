@@ -4,7 +4,6 @@ from __future__ import annotations
 import hmac
 import html
 import json
-from pathlib import Path
 import secrets
 import threading
 import webbrowser

@@ -6,7 +6,6 @@ via sounddevice when audio output is available. Gracefully no-ops in headless/CI
 from __future__ import annotations
 
 import threading
-from typing import Optional
 
 try:
     import numpy as np

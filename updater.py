@@ -5,7 +5,6 @@ import json
 import re
 import urllib.error
 import urllib.request
-from pathlib import Path
 from typing import Dict, Optional, Tuple
 
 from config import BASE_DIR, load_version_info

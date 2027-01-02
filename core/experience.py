@@ -313,14 +313,6 @@ class ExperienceManager:
             )
         return out
 
-    def delete_experience(self, exp_id: str) -> bool:
-        with self._lock, closing(self._connect()) as conn, conn:
-            cur = conn.execute("DELETE FROM procedural_experiences WHERE id = ?", (str(exp_id),))
-            deleted = cur.rowcount > 0
-        if deleted:
-            self._remove_markdown(str(exp_id))
-        return deleted
-
     def stats(self) -> Dict[str, int]:
         with self._lock, closing(self._connect()) as conn, conn:
             total = conn.execute("SELECT COUNT(*) FROM procedural_experiences").fetchone()[0]

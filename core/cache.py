@@ -83,12 +83,6 @@ class PromptCache:
                 (key, provider, response, now, now + ttl),
             )
 
-    def clear_expired(self) -> int:
-        """Delete expired cache rows and return the number removed."""
-        with self._lock, closing(self._connect()) as conn, conn:
-            cur = conn.execute("DELETE FROM cache WHERE expires_at < ?", (time.time(),))
-            return cur.rowcount
-
     def stats(self) -> Dict[str, object]:
         """Return entry count and cache hit/miss statistics."""
         with self._lock, closing(self._connect()) as conn, conn:
