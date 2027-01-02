@@ -6,6 +6,9 @@ on:
     tags:
       - "v*"
 
+permissions:
+  contents: write
+
 jobs:
   build-windows:
     runs-on: windows-latest
@@ -17,8 +20,8 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install PyInstaller
-        run: python -m pip install --upgrade pip pyinstaller
+      - name: Install PyInstaller & Pillow
+        run: python -m pip install --upgrade pip pyinstaller pillow
 
       - name: Install Inno Setup
         shell: pwsh
@@ -49,3 +52,12 @@ jobs:
             dist/JARVIS-Setup.exe
             dist/JARVIS-Launcher.exe
           if-no-files-found: error
+
+      - name: Publish GitHub Release with direct EXE download
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          gh release create "$tag" dist/JARVIS-Setup.exe dist/JARVIS-Launcher.exe --title "JARVIS $tag (Windows Installer)" --notes "Official Windows installer (JARVIS-Setup.exe) with Iron Man HUD Floating Orb, Neural Male JARVIS voice, Native Dashboard App, and System Tray." --latest || gh release upload "$tag" dist/JARVIS-Setup.exe dist/JARVIS-Launcher.exe --clobber

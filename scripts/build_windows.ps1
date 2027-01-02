@@ -14,7 +14,7 @@ $iconArgs = @()
 if (Test-Path "assets\jarvis.ico") {
   $iconArgs = @("--icon", "assets\jarvis.ico")
 }
-python -m PyInstaller --noconfirm --clean --onefile --noconsole @iconArgs --hidden-import=tkinter --hidden-import=_tkinter --name JARVIS-Launcher --distpath dist --workpath build\pyinstaller-launcher --specpath build bootstrap_launcher.py
+python -m PyInstaller --noconfirm --clean --onefile --noconsole @iconArgs --hidden-import=tkinter --hidden-import=_tkinter --hidden-import=PIL --hidden-import=PIL.Image --hidden-import=PIL.ImageDraw --hidden-import=PIL.ImageFilter --hidden-import=PIL.ImageTk --name JARVIS-Launcher --distpath dist --workpath build\pyinstaller-launcher --specpath build bootstrap_launcher.py
 if ($LASTEXITCODE -ne 0) { throw "JARVIS launcher build failed with exit code $LASTEXITCODE" }
 if (!(Test-Path "dist\JARVIS-Launcher.exe")) { throw "Expected dist\JARVIS-Launcher.exe was not created" }
 

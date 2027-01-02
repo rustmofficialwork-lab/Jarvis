@@ -101,17 +101,10 @@ class StatusDashboard:
     def _render_html(self) -> str:
         data = self.snapshot_fn()
         settings = self._safe_settings(data)
-        esc_json = html.escape(json.dumps(data, indent=2, default=str))
-        skills = data.get("skills", [])
-        snaps = data.get("snapshots", [])
-        mem = data.get("memory", {})
-        usage = data.get("usage", {})
-        bench = data.get("benchmark", {})
         providers_status = data.get("providers", {}) if isinstance(data.get("providers"), dict) else {}
         voice_info = data.get("voice", {}) if isinstance(data.get("voice"), dict) else {}
         v_on = bool(voice_info.get("enabled", False))
         v_state = html.escape(str(voice_info.get("state", "disabled")).upper())
-        v_backend = html.escape(str(voice_info.get("stt_backend", "auto")))
         v_heard = html.escape(str(voice_info.get("last_heard", "") or "—"))
         v_reply = html.escape(str(voice_info.get("last_reply", "") or "—"))
         v_badge_cls = "badge ok" if v_on else "badge"
@@ -121,17 +114,6 @@ class StatusDashboard:
         hud_btn_lbl = "Close Orb" if hud_on else "Launch Orb"
         cfg_version = html.escape(str(settings.get("version") or (data.get("config", {}) or {}).get("version", "")))
         has_settings_api = self.settings_save_fn is not None
-
-        snap_rows = "".join(
-            f"<tr><td>{html.escape(str(s.get('id','')))}</td>"
-            f"<td>{html.escape(str(s.get('label','')))}</td>"
-            f"<td><button class='btn-sm' data-id=\"{html.escape(str(s.get('id','')), quote=True)}\" onclick=\"rollback(this.dataset.id)\">Rollback</button></td></tr>"
-            for s in snaps[:15]
-        ) or "<tr><td colspan='3' class='muted'>No snapshots yet</td></tr>"
-
-        skill_pills = "".join(
-            f"<span class='pill'>{html.escape(str(sk.get('name','')))}</span>" for sk in skills
-        ) or "<span class='muted'>None</span>"
 
         prov_configured = settings.get("providers", {}) if isinstance(settings.get("providers"), dict) else {}
         masked_keys = settings.get("masked_keys", {}) if isinstance(settings.get("masked_keys"), dict) else {}

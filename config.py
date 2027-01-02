@@ -91,26 +91,46 @@ def ensure_male_tts_voice(voice_name: str, default: str = "en-IN-PrabhatNeural")
     return raw
 
 
+_ENV_WRITE_LOCK = None
+
+
+def _get_env_lock():
+    global _ENV_WRITE_LOCK
+    if _ENV_WRITE_LOCK is None:
+        import threading
+        _ENV_WRITE_LOCK = threading.RLock()
+    return _ENV_WRITE_LOCK
+
+
 def save_env_key(key: str, value: str, env_path: Path | None = None) -> Path:
-    """Safely update or append a single KEY=VALUE entry inside .env."""
-    path = env_path or (BASE_DIR / ".env")
-    lines: List[str] = []
-    found = False
-    clean_val = value.replace("\n", "").replace("\r", "").strip()
-    if path.exists():
-        for raw in path.read_text(encoding="utf-8", errors="ignore").splitlines():
-            stripped = raw.strip()
-            if stripped and not stripped.startswith("#") and "=" in stripped:
-                k = stripped.split("=", 1)[0].strip()
-                if k == key:
-                    lines.append(f"{key}={clean_val}")
-                    found = True
-                    continue
-            lines.append(raw)
-    if not found:
-        lines.append(f"{key}={clean_val}")
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    os.environ[key] = clean_val
+    """Atomically and safely update or append a single KEY=VALUE entry inside .env without duplicates."""
+    path = Path(env_path or (BASE_DIR / ".env"))
+    clean_key = (key or "").strip()
+    if not clean_key:
+        return path
+    clean_val = str(value).replace("\n", "").replace("\r", "").strip()
+    with _get_env_lock():
+        lines: List[str] = []
+        found = False
+        if path.exists():
+            for raw in path.read_text(encoding="utf-8", errors="ignore").splitlines():
+                stripped = raw.strip()
+                if stripped and not stripped.startswith("#") and "=" in stripped:
+                    k = stripped.split("=", 1)[0].strip()
+                    if k == clean_key:
+                        if not found:
+                            lines.append(f"{clean_key}={clean_val}")
+                            found = True
+                        # Drop any duplicate occurrence of the same key
+                        continue
+                lines.append(raw)
+        if not found:
+            lines.append(f"{clean_key}={clean_val}")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path = path.with_name(f".{path.name}.tmp.{os.getpid()}")
+        tmp_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        os.replace(tmp_path, path)
+        os.environ[clean_key] = clean_val
     return path
 
 

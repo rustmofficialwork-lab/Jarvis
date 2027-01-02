@@ -76,6 +76,8 @@ class JarvisApp:
         ensure_default_files(root)
         self.config = JarvisConfig.from_env(root)
         self.headless = headless
+        if not self.headless and "JARVIS_VOICE_ENABLED" not in os.environ:
+            self.config.voice_enabled = True
         self.log_path = configure_structured_logging(self.config.logs_dir)
 
         self.time_machine = TimeMachine(self.config.snapshots_dir)
@@ -526,10 +528,17 @@ class JarvisApp:
             return 0
         self._running = True
         hud_started = False
+        dashboard_started = False
         if not self.headless:
             hud_started = self.hud.start()
             self.tray.start()
-            self._open_settings()
+            dashboard_started = self.dashboard.start(open_browser=False)
+            if dashboard_started:
+                open_native_app_window(
+                    self.dashboard.url,
+                    title="JARVIS AI Assistant",
+                    data_dir=self.config.data_dir,
+                )
         if self.config.proactive_enabled and not self.headless:
             self.proactive.start()
         if self.config.device_bridge_enabled:
@@ -543,10 +552,10 @@ class JarvisApp:
 
         _safe_print(f"JARVIS v{self.config.version} online! Cloud keys: {self.config.configured_cloud_providers() or ['offline-mode']}")
         try:
-            # Windowless launch (e.g. Windows pythonw.exe via Launch_JARVIS.bat)
+            # Windowless launch (e.g. Windows pythonw.exe via JARVIS.exe)
             if not _has_interactive_stdin():
                 voice_active = bool(self.voice_ctrl.get_status().get("enabled"))
-                if not hud_started and not self.config.device_bridge_enabled and not voice_active:
+                if not hud_started and not dashboard_started and not self.config.device_bridge_enabled and not voice_active:
                     return 0
                 while self._running:
                     time.sleep(0.25)

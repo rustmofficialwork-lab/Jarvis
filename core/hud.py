@@ -967,8 +967,6 @@ class FloatingHUD:
             canvas.pack()
 
             drag = {"x": 0, "y": 0, "origin_x": 0, "origin_y": 0, "moved": False}
-            panel_state: Dict[str, object] = {"win": None, "reply_var": None, "entry": None}
-            toast_state: Dict[str, object] = {"win": None, "job": None}
             layout_state = {"expanded": False, "expand_left": False, "anchor_x": init_x, "anchor_y": init_y}
             banner_w = int(round(size * 1.08))
 
@@ -980,7 +978,6 @@ class FloatingHUD:
                 from PIL import Image, ImageDraw, ImageFilter, ImageTk  # noqa: F401
             except Exception:
                 _pil_ok = False
-            _click_job = {"id": None}
 
             def _run_callback(cb: Optional[Callable[[], None]]) -> None:
                 if not cb:
@@ -991,137 +988,6 @@ class FloatingHUD:
                     except Exception:
                         logging.getLogger("jarvis.hud").exception("HUD callback failed")
                 threading.Thread(target=_bg, name="jarvis-hud-action", daemon=True).start()
-
-            def _position_beside_orb(win_w: int, win_h: int) -> tuple[int, int]:
-                ox, oy = root.winfo_x(), root.winfo_y()
-                cur_sz = 64 if self._compact else size
-                hud_w = (cur_sz + banner_w) if layout_state["expanded"] else cur_sz
-                if (ox + hud_w // 2) > sw // 2:
-                    px = max(12, ox - win_w - 10)
-                else:
-                    px = min(sw - win_w - 12, ox + hud_w + 10)
-                py = max(12, min(sh - win_h - 48, oy))
-                return (px, py)
-
-            def _close_command_bar() -> None:
-                win = panel_state.get("win")
-                if win is not None:
-                    try:
-                        win.destroy()
-                    except Exception:
-                        pass
-                panel_state["win"] = None
-                panel_state["reply_var"] = None
-                panel_state["entry"] = None
-
-            def _show_floating_toast(_message: str) -> None:
-                # Keep the Floating Orb completely clean — never pop up text boxes above or below the orb.
-                return
-
-            def _toggle_command_bar() -> None:
-                if panel_state.get("win") is not None:
-                    _close_command_bar()
-                    return
-                pw = tk.Toplevel(root)
-                pw.overrideredirect(True)
-                pw.attributes("-topmost", True)
-                pw.configure(bg="#070d18")
-                w, h = 370, 210
-                px, py = _position_beside_orb(w, h)
-                pw.geometry(f"{w}x{h}+{px}+{py}")
-
-                outer = tk.Frame(pw, bg="#070d18", highlightbackground="#00d9ff", highlightthickness=1)
-                outer.pack(fill="both", expand=True)
-
-                hdr = tk.Frame(outer, bg="#0b1526")
-                hdr.pack(fill="x")
-                tk.Label(
-                    hdr, text="JARVIS Quick Command", bg="#0b1526", fg="#67e8f9",
-                    font=("Segoe UI", 9, "bold"), padx=10, pady=5,
-                ).pack(side="left")
-                tk.Button(
-                    hdr, text="✕", command=_close_command_bar, bg="#0b1526", fg="#94a3b8",
-                    bd=0, activebackground="#1e293b", activeforeground="#ffffff", padx=8,
-                ).pack(side="right")
-
-                input_row = tk.Frame(outer, bg="#070d18", padx=8, pady=6)
-                input_row.pack(fill="x")
-                entry = tk.Entry(
-                    input_row, bg="#0f1b2e", fg="#f0f9ff", insertbackground="#00e5ff",
-                    relief="flat", font=("Segoe UI", 10),
-                )
-                entry.pack(side="left", fill="x", expand=True, ipady=5, padx=(0, 6))
-
-                reply_var = tk.StringVar(value="Type any command in English / Hindi / Hinglish...")
-
-                def _submit(_event=None) -> None:
-                    cmd = entry.get().strip()
-                    if not cmd:
-                        return
-                    entry.delete(0, "end")
-                    reply_var.set("Thinking...")
-                    if not self.on_submit_command:
-                        reply_var.set("Command handler is not attached.")
-                        return
-
-                    def _worker() -> None:
-                        try:
-                            out = str(self.on_submit_command(cmd) or "Done.")
-                        except Exception as exc:
-                            out = f"Error: {exc}"
-                        try:
-                            root.after(0, lambda: reply_var.set(out[:480]))
-                        except Exception:
-                            pass
-
-                    threading.Thread(target=_worker, name="jarvis-hud-cmd", daemon=True).start()
-
-                tk.Button(
-                    input_row, text="Send", command=_submit, bg="#0284c7", fg="#ffffff",
-                    relief="flat", font=("Segoe UI", 9, "bold"), padx=10, pady=3,
-                ).pack(side="right")
-
-                # Quick-action pill bar
-                pills = tk.Frame(outer, bg="#070d18", padx=8, pady=2)
-                pills.pack(fill="x")
-                for label, action in (
-                    ("Mic", lambda: _run_callback(self.on_toggle_listen)),
-                    ("Dashboard", lambda: _run_callback(self.on_open_dashboard)),
-                    ("Skills", lambda: (entry.delete(0, "end"), entry.insert(0, "/skills"), _submit())),
-                    ("Memory", lambda: (entry.delete(0, "end"), entry.insert(0, "/memory"), _submit())),
-                    ("Todos", lambda: (entry.delete(0, "end"), entry.insert(0, "/todos"), _submit())),
-                ):
-                    tk.Button(
-                        pills, text=label, command=action, bg="#102038", fg="#7dd3fc",
-                        relief="flat", font=("Segoe UI", 8), padx=7, pady=2,
-                        activebackground="#1d3557", activeforeground="#ffffff",
-                    ).pack(side="left", padx=(0, 4))
-
-                reply_lbl = tk.Label(
-                    outer, textvariable=reply_var, bg="#070d18", fg="#cbd5e1",
-                    font=("Segoe UI", 9), wraplength=346, justify="left", anchor="nw",
-                    padx=10, pady=6,
-                )
-                reply_lbl.pack(fill="both", expand=True)
-
-                entry.bind("<Return>", _submit)
-                pw.bind("<Escape>", lambda _e: _close_command_bar())
-                entry.focus_force()
-                panel_state["win"] = pw
-                panel_state["reply_var"] = reply_var
-                panel_state["entry"] = entry
-
-            def _toggle_compact() -> None:
-                cur_x, cur_y = root.winfo_x(), root.winfo_y()
-                if layout_state["expanded"] and layout_state["expand_left"]:
-                    cur_x += banner_w
-                layout_state["expanded"] = False
-                self._compact = not self._compact
-                new_sz = 64 if self._compact else size
-                canvas.config(width=new_sz, height=new_sz)
-                nx, ny = self.clamp_and_snap_position(cur_x, cur_y, new_sz, sw, sh)
-                root.geometry(f"{new_sz}x{new_sz}+{nx}+{ny}")
-                self._save_position(nx, ny)
 
             def on_press(event):
                 drag["x"], drag["y"] = event.x, event.y
@@ -1161,7 +1027,6 @@ class FloatingHUD:
 
             def animate():
                 if not self._running:
-                    _close_command_bar()
                     root.destroy()
                     return
                 while True:
@@ -1170,17 +1035,15 @@ class FloatingHUD:
                     except queue.Empty:
                         break
                     if item == "__QUIT__":
-                        _close_command_bar()
                         root.destroy()
                         return
                     self.state = item
 
                 while True:
                     try:
-                        toast_msg = self._toast_queue.get_nowait()
+                        self._toast_queue.get_nowait()
                     except queue.Empty:
                         break
-                    _show_floating_toast(toast_msg)
 
                 if drag["moved"]:
                     root.after(24, animate)

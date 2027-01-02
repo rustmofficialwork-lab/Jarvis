@@ -303,6 +303,28 @@ class TestVoiceAutomationAndParallelTools(unittest.TestCase):
         finally:
             app.shutdown()
 
+    def test_atomic_env_dedup_and_desktop_voice_default(self) -> None:
+        import os
+        from config import save_env_key
+
+        env_file = self.root / ".env"
+        env_file.write_text("GROQ_API_KEY=old1\nGROQ_API_KEY=old2\nOTHER=1\n", encoding="utf-8")
+        save_env_key("GROQ_API_KEY", "gsk_final_dedup_key", env_file)
+        lines = [ln for ln in env_file.read_text(encoding="utf-8").splitlines() if ln.startswith("GROQ_API_KEY=")]
+        self.assertEqual(lines, ["GROQ_API_KEY=gsk_final_dedup_key"])
+
+        # Desktop GUI mode enables Neural Male voice automatically unless explicitly turned off
+        saved_env = os.environ.pop("JARVIS_VOICE_ENABLED", None)
+        try:
+            app = JarvisApp(base_dir=self.root, headless=False)
+            try:
+                self.assertTrue(app.config.voice_enabled)
+            finally:
+                app.shutdown()
+        finally:
+            if saved_env is not None:
+                os.environ["JARVIS_VOICE_ENABLED"] = saved_env
+
 
 if __name__ == "__main__":
     unittest.main()
