@@ -125,6 +125,7 @@ class JarvisApp:
             memory_prune_fn=self._dashboard_prune_memory,
             quit_fn=self.shutdown,
             voice_toggle_fn=self._dashboard_toggle_voice,
+            hud_toggle_fn=self._dashboard_toggle_hud,
             chat_fn=self._hud_submit_command,
         )
         self.tray = DesktopTrayIcon(
@@ -194,11 +195,8 @@ class JarvisApp:
 
 
     def _voice_handle_command(self, raw_text: str) -> str:
-        """Handle a hands-free voice command and display the response beside the Floating Orb."""
-        reply = self.handle_command(raw_text)
-        if reply:
-            self.hud.show_toast(reply)
-        return reply
+        """Handle a hands-free voice command cleanly without showing text popups around the orb."""
+        return self.handle_command(raw_text)
 
     def _skill_context(self) -> Dict[str, object]:
         return {
@@ -331,7 +329,36 @@ class JarvisApp:
                     setattr(self.config, attr, val)
 
         self.reload_runtime_config()
+        if isinstance(prefs, dict) and "hud_enabled" in prefs and not self.headless:
+            want_hud = bool(prefs["hud_enabled"])
+            self.hud.enabled = want_hud
+            if want_hud:
+                self.hud.start()
+            else:
+                self.hud.stop()
         return {"ok": True, "settings": self._dashboard_get_settings()}
+
+    def _dashboard_toggle_hud(self) -> Dict[str, object]:
+        """Launch or close the Floating Orb live from the Dashboard."""
+        env_path = self.config.base_dir / ".env"
+        currently_on = bool(self.hud._running) if not self.headless else bool(self.config.hud_enabled)
+        want_on = not currently_on
+        self.config.hud_enabled = want_on
+        try:
+            save_env_key("JARVIS_HUD_ENABLED", "true" if want_on else "false", env_path)
+        except OSError:
+            pass
+        if not self.headless:
+            self.hud.enabled = want_on
+            if want_on:
+                self.hud.start()
+            else:
+                self.hud.stop()
+        return {
+            "ok": True,
+            "enabled": want_on,
+            "running": bool(self.hud._running),
+        }
 
     def _dashboard_test_provider(self, provider: str, api_key: str = "") -> Dict[str, object]:
         """Test either a newly typed API key or the currently saved key for a provider."""
@@ -401,6 +428,10 @@ class JarvisApp:
             "benchmark": self.benchmark.report(),
             "snapshots": self.time_machine.list_snapshots(10),
             "voice": self.voice_ctrl.get_status() if hasattr(self, "voice_ctrl") else {"enabled": False},
+            "hud": {
+                "enabled": bool(self.config.hud_enabled),
+                "running": bool(self.hud._running) if hasattr(self, "hud") else False,
+            },
         }
 
     def handle_command(self, raw_text: str) -> str:

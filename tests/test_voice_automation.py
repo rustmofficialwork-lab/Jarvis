@@ -268,6 +268,41 @@ class TestVoiceAutomationAndParallelTools(unittest.TestCase):
         finally:
             app.shutdown()
 
+    def test_orb_controls_hud_toggle_and_male_only_ready_voice(self) -> None:
+        import inspect
+        import urllib.request
+        import bootstrap_launcher
+        import core.hud as hud_mod
+
+        # 1. Orb has no right-click menu and no double-click popup
+        hud_src = inspect.getsource(hud_mod.FloatingHUD._run_tk)
+        self.assertNotIn("<Button-3>", hud_src)
+        self.assertNotIn("<Double-Button-1>", hud_src)
+
+        # 2. First-run announce_ready uses Neural Male en-IN-PrabhatNeural + strict male allowlist
+        ready_src = inspect.getsource(bootstrap_launcher.announce_ready)
+        self.assertIn("en-IN-PrabhatNeural", ready_src)
+        self.assertIn("David|Mark|George|Ravi", ready_src)
+
+        # 3. Live /api/hud-toggle endpoint toggles Floating Orb state cleanly and persists to .env
+        app = JarvisApp(base_dir=self.root, headless=True)
+        app.dashboard.port = 0
+        try:
+            self.assertTrue(app.dashboard.start(open_browser=False))
+            initial = bool(app.config.hud_enabled)
+            req = urllib.request.Request(
+                app.dashboard.url + "/api/hud-toggle",
+                data=b"{}",
+                headers={"Content-Type": "application/json", "X-CSRF-Token": app.dashboard.csrf_token},
+                method="POST",
+            )
+            out = json.loads(urllib.request.urlopen(req, timeout=5).read().decode("utf-8"))
+            self.assertTrue(out["ok"])
+            self.assertEqual(out["enabled"], not initial)
+            self.assertEqual(app.config.hud_enabled, not initial)
+        finally:
+            app.shutdown()
+
 
 if __name__ == "__main__":
     unittest.main()

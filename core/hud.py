@@ -890,6 +890,11 @@ class FloatingHUD:
         except ImportError:
             self.available = False
             return False
+        while True:
+            try:
+                self._queue.get_nowait()
+            except queue.Empty:
+                break
         self._ready.clear()
         self._running = True
         self._thread = threading.Thread(target=self._run_tk, name="jarvis-hud", daemon=True)
@@ -1009,52 +1014,9 @@ class FloatingHUD:
                 panel_state["reply_var"] = None
                 panel_state["entry"] = None
 
-            def _show_floating_toast(message: str) -> None:
-                old = toast_state.get("win")
-                if old is not None:
-                    try:
-                        old.destroy()
-                    except Exception:
-                        pass
-                if toast_state.get("job") is not None:
-                    try:
-                        root.after_cancel(toast_state["job"])
-                    except Exception:
-                        pass
-                tw = tk.Toplevel(root)
-                tw.overrideredirect(True)
-                tw.attributes("-topmost", True)
-                tw.configure(bg="#0a1220")
-                w, h = 320, 84
-                tx, ty = _position_beside_orb(w, h)
-                tw.geometry(f"{w}x{h}+{tx}+{ty}")
-                frame = tk.Frame(tw, bg="#0a1220", highlightbackground="#00d9ff", highlightthickness=1)
-                frame.pack(fill="both", expand=True)
-                lbl = tk.Label(
-                    frame,
-                    text=message[:260],
-                    bg="#0a1220",
-                    fg="#e2f7ff",
-                    font=("Segoe UI", 9),
-                    wraplength=298,
-                    justify="left",
-                    padx=10,
-                    pady=8,
-                )
-                lbl.pack(fill="both", expand=True)
-                toast_state["win"] = tw
-
-                def _dismiss() -> None:
-                    if toast_state.get("win") is tw:
-                        try:
-                            tw.destroy()
-                        except Exception:
-                            pass
-                        toast_state["win"] = None
-                        toast_state["job"] = None
-
-                lbl.bind("<Button-1>", lambda _e: _dismiss())
-                toast_state["job"] = root.after(5500, _dismiss)
+            def _show_floating_toast(_message: str) -> None:
+                # Keep the Floating Orb completely clean — never pop up text boxes above or below the orb.
+                return
 
             def _toggle_command_bar() -> None:
                 if panel_state.get("win") is not None:
@@ -1187,31 +1149,11 @@ class FloatingHUD:
                     save_x = (nx + banner_w) if (layout_state["expanded"] and layout_state["expand_left"]) else nx
                     self._save_position(save_x, ny)
                     return
-                if _click_job["id"] is not None:
-                    try:
-                        root.after_cancel(_click_job["id"])
-                    except Exception:
-                        pass
-                    _click_job["id"] = None
-                def _fire_single():
-                    _click_job["id"] = None
-                    _run_callback(self.on_toggle_listen)
-                _click_job["id"] = root.after(220, _fire_single)
-
-            def on_double_click(_event):
-                if _click_job["id"] is not None:
-                    try:
-                        root.after_cancel(_click_job["id"])
-                    except Exception:
-                        pass
-                    _click_job["id"] = None
-                _toggle_command_bar()
+                _run_callback(self.on_toggle_listen)
 
             canvas.bind("<ButtonPress-1>", on_press)
             canvas.bind("<B1-Motion>", on_motion)
             canvas.bind("<ButtonRelease-1>", on_release)
-            canvas.bind("<Double-Button-1>", on_double_click)
-            canvas.bind("<Button-2>", lambda _e: _toggle_command_bar())
 
             self.available = True
             self._ready.set()

@@ -70,14 +70,51 @@ def stop_setup_orb() -> None:
         SETUP_HUD = None
 
 
-def announce_ready() -> None:
-    """Use Windows' built-in speech engine with strict male-only voice selection."""
+def announce_ready(python_exe: Path | None = None) -> None:
+    """Announce readiness using Neural Male JARVIS voice (en-IN-PrabhatNeural), never female."""
     if os.name != "nt" or "--self-test" in sys.argv or "--headless" in sys.argv:
         return
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    # 1. Preferred: Neural Male JARVIS voice via installed edge-tts (PrabhatNeural)
+    if python_exe is not None and python_exe.is_file():
+        tts_code = (
+            "import asyncio, os, subprocess, tempfile, edge_tts; "
+            "f = tempfile.NamedTemporaryFile(suffix='.mp3', delete=False); "
+            "p = f.name; f.close(); "
+            "asyncio.run(edge_tts.Communicate('System ready. JARVIS is online.', 'en-IN-PrabhatNeural', rate='+6%', pitch='-6Hz').save(p)); "
+            "sp = p.replace(\"'\", \"''\"); "
+            "ps = \"Add-Type -AssemblyName presentationCore; $m=New-Object System.Windows.Media.MediaPlayer; "
+            "$m.Open((New-Object System.Uri('\" + sp + \"'))); $m.Volume=1.0; $m.Play(); "
+            "$w=0; while(-not $m.NaturalDuration.HasTimeSpan -and $w -lt 40){Start-Sleep -Milliseconds 100; $w++}; "
+            "if(-not $m.NaturalDuration.HasTimeSpan){$m.Close(); exit 1}; "
+            "$t=0; while($m.Position -lt $m.NaturalDuration.TimeSpan -and $t -lt 300){Start-Sleep -Milliseconds 100; $t++}; "
+            "$m.Close()\"; "
+            "rc = subprocess.run(['powershell', '-STA', '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', ps], "
+            "stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x08000000).returncode; "
+            "os.unlink(p) if os.path.exists(p) else None; "
+            "raise SystemExit(rc)"
+        )
+        try:
+            res = subprocess.run(
+                [str(python_exe), "-c", tts_code],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=20,
+                check=False,
+                creationflags=flags,
+            )
+            if res.returncode == 0:
+                return
+        except Exception:
+            pass
+
+    # 2. Offline fallback: strict male-name allowlist on Windows SAPI (never female)
     script = (
         "Add-Type -AssemblyName System.Speech; "
         "$s=New-Object System.Speech.Synthesis.SpeechSynthesizer; "
-        "$m=$s.GetInstalledVoices() | Where-Object { $_.Enabled -and $_.VoiceInfo.Gender -eq [System.Speech.Synthesis.VoiceGender]::Male -and $_.VoiceInfo.Name -notmatch 'Zira|Heera|Neerja|Swara|Aria|Jenny|Hazel|Susan' } | Select-Object -First 1; "
+        "$m=$s.GetInstalledVoices() | Where-Object { $_.Enabled -and $_.VoiceInfo.Gender -eq [System.Speech.Synthesis.VoiceGender]::Male "
+        "-and $_.VoiceInfo.Name -match 'David|Mark|George|Ravi|Richard|James|Sean|Daniel|Hemant|Prabhat|Madhur|Guy|Ryan' "
+        "-and $_.VoiceInfo.Name -notmatch 'Zira|Heera|Neerja|Swara|Aria|Jenny|Hazel|Susan|Kalpana' } | Select-Object -First 1; "
         "if (-not $m) { exit 0 }; "
         "$s.SelectVoice($m.VoiceInfo.Name); $s.Rate = 1; "
         "$s.Speak('System ready. JARVIS is online.')"
@@ -89,7 +126,7 @@ def announce_ready() -> None:
             stderr=subprocess.DEVNULL,
             timeout=15,
             check=False,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            creationflags=flags,
         )
     except Exception:
         pass
@@ -371,7 +408,7 @@ def main() -> int:
         start_setup_orb()
         python = provision_runtime()
         say("All declared Python dependencies are installed.")
-        announce_ready()
+        announce_ready(python)
         stop_setup_orb()
         child_env = os.environ.copy()
         child_env["JARVIS_HOME"] = str(APP_DIR)

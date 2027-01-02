@@ -46,6 +46,7 @@ class StatusDashboard:
         memory_prune_fn: Optional[Callable[[], Dict[str, object]]] = None,
         quit_fn: Optional[Callable[[], None]] = None,
         voice_toggle_fn: Optional[Callable[[], Dict[str, object]]] = None,
+        hud_toggle_fn: Optional[Callable[[], Dict[str, object]]] = None,
         chat_fn: Optional[Callable[[str], str]] = None,
     ):
         self.host = host
@@ -58,6 +59,7 @@ class StatusDashboard:
         self.memory_prune_fn = memory_prune_fn
         self.quit_fn = quit_fn
         self.voice_toggle_fn = voice_toggle_fn
+        self.hud_toggle_fn = hud_toggle_fn
         self.chat_fn = chat_fn
         self.csrf_token = secrets.token_urlsafe(24)
         self._server: Optional[ThreadingHTTPServer] = None
@@ -114,6 +116,9 @@ class StatusDashboard:
         v_reply = html.escape(str(voice_info.get("last_reply", "") or "—"))
         v_badge_cls = "badge ok" if v_on else "badge"
         v_btn_lbl = "Turn Mic OFF" if v_on else "Turn Mic ON"
+        hud_info = data.get("hud", {}) if isinstance(data.get("hud"), dict) else {}
+        hud_on = bool(hud_info.get("running", hud_info.get("enabled", settings.get("hud_enabled", True))))
+        hud_btn_lbl = "Close Orb" if hud_on else "Launch Orb"
         cfg_version = html.escape(str(settings.get("version") or (data.get("config", {}) or {}).get("version", "")))
         has_settings_api = self.settings_save_fn is not None
 
@@ -336,10 +341,11 @@ class StatusDashboard:
     <div class="card" style="border-color:var(--border-strong);">
       <div class="row-between" style="flex-wrap:wrap; gap:10px;">
         <div style="display:flex; align-items:center; gap:10px;">
-          <h2 style="margin:0;">Live Voice</h2>
+          <h2 style="margin:0;">Live Voice & Orb</h2>
           <span class="{v_badge_cls}" id="live-voice-badge">{v_state}</span>
         </div>
         <div class="btn-group" style="align-items:center;">
+          <button type="button" class="btn-ghost" id="btn-orb-toggle" onclick="toggleOrb()">{hud_btn_lbl}</button>
           <button type="button" class="btn-sm" id="btn-mic-toggle" onclick="toggleMic()">{v_btn_lbl}</button>
         </div>
       </div>
@@ -556,15 +562,34 @@ async function toggleMic() {{
   }}
 }}
 
+async function toggleOrb() {{
+  const btn = document.getElementById('btn-orb-toggle');
+  if (btn) btn.disabled = true;
+  const {{ out }} = await apiPost('/api/hud-toggle', {{}});
+  if (btn) btn.disabled = false;
+  if (out.ok) {{
+    const on = !!out.enabled;
+    if (btn) btn.textContent = on ? 'Close Orb' : 'Launch Orb';
+    const chk = document.getElementById('opt-hud_enabled');
+    if (chk) chk.checked = on;
+    toast(on ? 'Floating Orb launched!' : 'Floating Orb closed.');
+  }} else {{
+    toast('Orb toggle failed: ' + (out.error || 'unavailable'), false);
+  }}
+}}
+
 async function refreshLiveStatus() {{
   try {{
     const res = await fetch('/api/status');
     if (!res.ok) return;
     const data = await res.json();
     const v = data.voice || {{}};
+    const h = data.hud || {{}};
     const badge = document.getElementById('live-voice-badge');
     const backend = document.getElementById('live-voice-backend');
     const btn = document.getElementById('btn-mic-toggle');
+    const orbBtn = document.getElementById('btn-orb-toggle');
+    const orbChk = document.getElementById('opt-hud_enabled');
     const heard = document.getElementById('live-last-heard');
     const reply = document.getElementById('live-last-reply');
     if (badge) {{
@@ -575,6 +600,11 @@ async function refreshLiveStatus() {{
     if (hdrDot) hdrDot.className = v.enabled ? 'live-dot on' : 'live-dot';
     if (backend) backend.textContent = 'STT: ' + (v.stt_backend || 'auto');
     if (btn) btn.textContent = v.enabled ? 'Turn Mic OFF' : 'Turn Mic ON';
+    if (typeof h.enabled === 'boolean') {{
+      const orbOn = typeof h.running === 'boolean' ? (h.running || h.enabled) : h.enabled;
+      if (orbBtn) orbBtn.textContent = orbOn ? 'Close Orb' : 'Launch Orb';
+      if (orbChk) orbChk.checked = h.enabled;
+    }}
     if (heard) heard.textContent = v.last_heard || '—';
     if (reply) reply.textContent = v.last_reply || '—';
   }} catch (_e) {{}}
@@ -675,7 +705,7 @@ async function rollback(id) {{
 
             def do_POST(self) -> None:  # noqa: N802
                 route = urlsplit(self.path).path
-                if route not in {"/api/rollback", "/api/save-settings", "/api/test-provider", "/api/prune-memory", "/api/quit", "/api/voice-toggle", "/api/chat"}:
+                if route not in {"/api/rollback", "/api/save-settings", "/api/test-provider", "/api/prune-memory", "/api/quit", "/api/voice-toggle", "/api/hud-toggle", "/api/chat"}:
                     self.send_response(404)
                     self.end_headers()
                     return
@@ -736,6 +766,17 @@ async function rollback(id) {{
                         return
                     try:
                         res = dash.voice_toggle_fn()
+                        self._send_json(200 if res.get("ok", True) else 400, res)
+                    except Exception as exc:
+                        self._send_json(500, {"ok": False, "error": str(exc)})
+                    return
+
+                if route == "/api/hud-toggle":
+                    if not dash.hud_toggle_fn:
+                        self._send_json(501, {"ok": False, "error": "Orb toggle API not configured"})
+                        return
+                    try:
+                        res = dash.hud_toggle_fn()
                         self._send_json(200 if res.get("ok", True) else 400, res)
                     except Exception as exc:
                         self._send_json(500, {"ok": False, "error": str(exc)})
