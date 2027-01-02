@@ -135,6 +135,56 @@ class ReflexEngine:
             rem_msg = (m_rem_rel.group(3) or "").strip(" ?!.,।") or text
             return ReflexMatch("timer_skill", "set_reminder", {"seconds": amount * mult, "message": rem_msg})
 
+        # Alarm acknowledgment ("uth gaya", "stop alarm", "alarm band karo")
+        if re.search(r"\b(?:uth\s+gaya|main\s+uth\s+gaya|i(?:'m|\s+am)\s+awake|stop\s+alarm|alarm\s+band\s+karo|dismiss\s+alarm)\b", low):
+            return ReflexMatch("timer_skill", "acknowledge_alarm", {})
+
+        # Active alarms & autonomous missions list
+        if re.search(r"\b(?:my\s+alarms|list\s+alarms|show\s+alarms|alarms\s+dikhao|alarms\s+batao|my\s+missions|list\s+missions|scheduled\s+missions|missions\s+dikhao)\b", low):
+            return ReflexMatch("timer_skill", "list_missions", {})
+
+        # Smart Alarm & Conditional Fallback ("subah 5 baje utha dena, agar na uthu toh [task] kar dena", "set alarm for 5 am")
+        if re.search(r"\b(?:alarm|utha\s+dena|jago|wake\s+me\s+up)\b", low) and re.search(r"\b\d{1,2}(?::\d{2})?\s*(?:am|pm|baje)\b", low):
+            m_clk = re.search(r"\b(\d{1,2})(?::(\d{2}))?\s*(am|pm|baje)\b", low)
+            if m_clk:
+                import datetime as _dt
+                hr = int(m_clk.group(1))
+                mn = int(m_clk.group(2) or 0)
+                mer = m_clk.group(3)
+                if mer == "pm" and hr < 12:
+                    hr += 12
+                elif mer == "am" and hr == 12:
+                    hr = 0
+                elif mer == "baje":
+                    if re.search(r"\b(?:shaam|sham|raat|night|evening|dopahar)\b", low) and 1 <= hr < 12:
+                        hr += 12
+                    elif re.search(r"\b(?:subah|morning|savere)\b", low) and hr == 12:
+                        hr = 0
+                now_dt = _dt.datetime.now()
+                target_dt = now_dt.replace(hour=hr % 24, minute=mn % 60, second=0, microsecond=0)
+                if target_dt <= now_dt:
+                    target_dt += _dt.timedelta(days=1)
+                secs = max(10, int((target_dt - now_dt).total_seconds()))
+                repeat_daily = bool(re.search(r"\b(?:har\s+roz|daily|every\s+day|rozana)\b", low))
+                fallback_cmd = ""
+                m_fb = re.search(
+                    r"(?:agar\s+(?:main\s+)?(?:na|nahi)\s+(?:uthu|utha|respond\s+karu)|if\s+i\s+(?:don'?t|do\s+not)\s+(?:wake\s+up|respond))\s*(?:toh|to|then|,)?\s+(.+)$",
+                    text,
+                    flags=re.IGNORECASE,
+                )
+                if m_fb:
+                    fallback_cmd = m_fb.group(1).strip(" .!?।")
+                return ReflexMatch(
+                    "timer_skill",
+                    "set_alarm",
+                    {
+                        "seconds": secs,
+                        "label": text[:120],
+                        "fallback_command": fallback_cmd,
+                        "repeat_daily": repeat_daily,
+                    },
+                )
+
         m_rem_at = re.search(
             r"\b(?:remind\s+me\s+at|at)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*(?:to\s+)?(.+)?$",
             low,

@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -40,6 +41,7 @@ from core.platform_info import collect_platform_report  # noqa: E402
 from core.llm_clients import LLMRouter  # noqa: E402
 from core.memory import MemoryEngine  # noqa: E402
 from core.proactive import ProactiveMonitor, collect_system_metrics  # noqa: E402
+from core.scheduler import MissionScheduler  # noqa: E402
 from core.rag import LocalRAG  # noqa: E402
 from core.reflex import ReflexEngine  # noqa: E402
 from core.safety import classify_command  # noqa: E402
@@ -112,9 +114,19 @@ class JarvisApp:
         )
         self.builder = AutonomousBuilder(self.config.workspace_dir, self.llm)
         self.voice = VoiceEngine(self.config)
+        def _on_proactive_alert(msg: str) -> None:
+            # Never interrupt the user with unsolicited RAM/CPU/Disk/normal-battery chatter.
+            # Only speak out loud if battery is critically low (<= 12%).
+            low = (msg or "").lower()
+            if "battery" in low:
+                m_pct = re.search(r"(\d+(?:\.\d+)?)\s*%", low)
+                if m_pct and float(m_pct.group(1)) <= 12.0:
+                    self.voice.speak(msg, blocking=False)
+            self.logger.info("Proactive telemetry note (silent): %s", msg)
+
         self.proactive = ProactiveMonitor(
             interval_sec=self.config.proactive_interval_sec,
-            on_alert=lambda msg: self.voice.speak(msg, blocking=False),
+            on_alert=_on_proactive_alert,
         )
         self.dashboard = StatusDashboard(
             host=self.config.dashboard_host,
@@ -174,6 +186,11 @@ class JarvisApp:
             ),
             cue_fn=lambda kind, cmd="": self.brain.persona.pick_cue(kind, self.config.voice_language_mode, command=cmd),
         )
+        self.scheduler = MissionScheduler(
+            self.config.data_dir / "jarvis.db",
+            on_notify=lambda msg: self.voice.speak(msg, blocking=False),
+            on_execute_command=self.handle_command,
+        )
         self.brain = Brain(self.config, self.memory, self.reflex)
         self.brain.attach_runtime(BrainRuntime(
             llm=self.llm,
@@ -212,6 +229,7 @@ class JarvisApp:
             "memory": self.memory,
             "skills": self.skills,
             "workflows": self.workflows,
+            "scheduler": self.scheduler,
         }
 
     def _open_settings(self) -> None:
@@ -583,6 +601,8 @@ class JarvisApp:
                 threading.Thread(target=_greet_on_launch, name="jarvis-startup-greeting", daemon=True).start()
         if self.config.proactive_enabled and not self.headless:
             self.proactive.start()
+        if not self.headless:
+            self.scheduler.start()
         try:
             from skills.timer_skill import restore_pending_reminders
             restore_pending_reminders(self._skill_context())
@@ -641,6 +661,8 @@ class JarvisApp:
         if hasattr(self, "voice_ctrl"):
             self.voice_ctrl.shutdown()
         self.proactive.stop()
+        if hasattr(self, "scheduler"):
+            self.scheduler.stop()
         if hasattr(self, "tray"):
             self.tray.stop()
         self.hud.stop()

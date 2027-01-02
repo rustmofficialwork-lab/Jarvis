@@ -181,68 +181,99 @@ class StatusDashboard:
 <title>JARVIS Control Center</title>
 <style>
   :root {{
-    --bg: #050b14;
-    --surface: #0b1524;
-    --surface-2: #0f1d31;
+    --bg: #040913;
+    --surface: rgba(11, 21, 38, 0.92);
+    --surface-2: rgba(15, 29, 50, 0.88);
     --border: rgba(56, 189, 248, 0.22);
-    --border-strong: rgba(0, 217, 255, 0.5);
-    --text: #e6f4ff;
-    --muted: #8aa3bf;
+    --border-strong: rgba(0, 217, 255, 0.55);
+    --text: #eaf6ff;
+    --muted: #8ea9c7;
     --cyan: #00d9ff;
     --accent: #0ea5e9;
     --green: #34d399;
     --red: #fb7185;
   }}
   * {{ box-sizing: border-box; }}
-  body {{ margin:0; font-family:'Segoe UI',system-ui,-apple-system,sans-serif; background:radial-gradient(circle at top right, #0a2038 0%, var(--bg) 50%); color:var(--text); min-height:100vh; padding:22px 24px 36px; }}
-  .wrap {{ max-width:780px; margin:0 auto; }}
-  header {{ display:flex; align-items:center; justify-content:space-between; gap:14px; margin-bottom:18px; }}
-  .brand {{ display:flex; align-items:center; gap:12px; }}
-  .brand-avatar {{ width:44px; height:44px; border-radius:50%; border:1.5px solid var(--border-strong); box-shadow:0 0 16px rgba(0,217,255,.28); background:#010203; }}
-  .brand h1 {{ margin:0; font-size:1.3rem; letter-spacing:.02em; color:var(--cyan); display:flex; align-items:center; gap:8px; }}
-  .live-dot {{ width:9px; height:9px; border-radius:50%; background:#475569; display:inline-block; }}
-  .live-dot.on {{ background:#00ffb8; box-shadow:0 0 10px #00ffb8; }}
-  .sub {{ color:var(--muted); font-size:.82rem; margin-top:2px; }}
-  .tabs {{ display:flex; gap:8px; border-bottom:1px solid var(--border); padding-bottom:12px; margin-bottom:18px; }}
-  .tab {{ background:var(--surface); color:var(--muted); border:1px solid var(--border); border-radius:10px; padding:8px 16px; font-size:.88rem; font-weight:600; cursor:pointer; transition:all .15s; }}
-  .tab:hover {{ color:var(--text); border-color:var(--border-strong); }}
-  .tab.active {{ background:linear-gradient(135deg, rgba(0,217,255,.18), rgba(14,165,233,.28)); color:#fff; border-color:var(--cyan); }}
-  .panel {{ display:none; }}
-  .panel.active {{ display:block; }}
-  .grid {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:14px; }}
-  .card {{ background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:18px; margin-bottom:14px; }}
-  .card h2 {{ font-size:.95rem; color:#7dd3fc; margin:0 0 12px; }}
-  .card h3 {{ font-size:.94rem; color:var(--text); margin:0 0 2px; }}
-  .row-between {{ display:flex; align-items:center; justify-content:space-between; gap:10px; }}
-  .badge {{ font-size:.73rem; font-weight:600; padding:3px 9px; border-radius:999px; background:#162436; color:var(--muted); border:1px solid #263b54; white-space:nowrap; }}
-  .badge.ok {{ background:rgba(52,211,153,.14); color:var(--green); border-color:rgba(52,211,153,.4); }}
-  .badge.err {{ background:rgba(251,113,133,.14); color:var(--red); border-color:rgba(251,113,133,.4); }}
-  .muted {{ color:var(--muted); }}
-  .small {{ font-size:.8rem; }}
-  .key-row {{ display:flex; gap:8px; margin-top:10px; }}
-  input[type=password], input[type=text], select {{
-    width:100%; background:#060e1a; border:1px solid var(--border); color:var(--text);
-    border-radius:8px; padding:9px 11px; font-size:.88rem; outline:none;
+  body {{
+    margin: 0;
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    background:
+      radial-gradient(ellipse at 85% 0%, rgba(14, 165, 233, 0.16) 0%, transparent 55%),
+      radial-gradient(ellipse at 10% 100%, rgba(0, 217, 255, 0.10) 0%, transparent 50%),
+      var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    padding: 28px 36px 44px;
   }}
-  input:focus, select:focus {{ border-color:var(--cyan); }}
-  button {{ background:var(--accent); color:#fff; border:none; border-radius:8px; padding:8px 14px; font-size:.84rem; font-weight:600; cursor:pointer; }}
-  button:hover {{ filter:brightness(1.1); }}
-  .btn-sm {{ padding:6px 12px; font-size:.8rem; }}
-  .btn-ghost {{ background:#112238; color:#cfe9ff; border:1px solid var(--border); padding:6px 11px; font-size:.8rem; }}
-  .btn-group {{ display:flex; gap:6px; }}
-  .field {{ margin-bottom:12px; }}
-  .field label {{ display:block; font-size:.82rem; color:#9bd8ff; margin-bottom:5px; font-weight:600; }}
-  .switch-list {{ display:flex; flex-direction:column; gap:10px; }}
-  .switch-row {{ display:flex; align-items:center; justify-content:space-between; gap:12px; background:var(--surface-2); border:1px solid var(--border); border-radius:10px; padding:12px 14px; }}
-  .switch-title {{ font-size:.92rem; font-weight:600; color:var(--text); }}
-  .switch {{ position:relative; display:inline-block; width:48px; height:26px; flex-shrink:0; }}
-  .switch input {{ opacity:0; width:0; height:0; }}
-  .slider {{ position:absolute; cursor:pointer; inset:0; background:#1e324a; border:1px solid #335070; border-radius:999px; transition:.2s; }}
-  .slider:before {{ position:absolute; content:""; height:18px; width:18px; left:3px; bottom:3px; background:#cbd5e1; border-radius:50%; transition:.2s; }}
-  .switch input:checked + .slider {{ background:rgba(0,217,255,.28); border-color:var(--cyan); box-shadow:0 0 10px rgba(0,217,255,.35); }}
-  .switch input:checked + .slider:before {{ transform:translateX(22px); background:var(--cyan); }}
-  .notice {{ background:rgba(251,191,36,.12); border:1px solid rgba(251,191,36,.35); color:#fde68a; padding:10px 14px; border-radius:10px; font-size:.84rem; margin-bottom:14px; }}
-  .toast {{ position:fixed; bottom:18px; right:18px; background:#0d233a; border:1px solid var(--cyan); color:#fff; padding:10px 15px; border-radius:10px; font-size:.84rem; box-shadow:0 8px 28px rgba(0,0,0,.45); display:none; z-index:99; }}
+  .wrap {{ width: 100%; max-width: 1120px; margin: 0 auto; }}
+  header {{
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 18px; margin-bottom: 24px; padding: 16px 22px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 16px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  }}
+  .brand {{ display: flex; align-items: center; gap: 14px; }}
+  .brand-avatar {{ width: 46px; height: 46px; border-radius: 50%; border: 1.5px solid var(--border-strong); box-shadow: 0 0 18px rgba(0,217,255,.32); background: #010203; }}
+  .brand h1 {{ margin: 0; font-size: 1.35rem; letter-spacing: .02em; color: var(--cyan); display: flex; align-items: center; gap: 10px; }}
+  .live-dot {{ width: 10px; height: 10px; border-radius: 50%; background: #475569; display: inline-block; }}
+  .live-dot.on {{ background: #00ffb8; box-shadow: 0 0 12px #00ffb8; }}
+  .sub {{ color: var(--muted); font-size: .84rem; margin-top: 3px; }}
+  .tabs {{ display: flex; gap: 10px; margin-bottom: 22px; flex-wrap: wrap; }}
+  .tab {{
+    background: var(--surface); color: var(--muted); border: 1px solid var(--border);
+    border-radius: 12px; padding: 10px 20px; font-size: .9rem; font-weight: 600;
+    cursor: pointer; transition: all .18s ease;
+  }}
+  .tab:hover {{ color: var(--text); border-color: var(--border-strong); transform: translateY(-1px); }}
+  .tab.active {{
+    background: linear-gradient(135deg, rgba(0,217,255,.20), rgba(14,165,233,.32));
+    color: #fff; border-color: var(--cyan); box-shadow: 0 0 16px rgba(0, 217, 255, 0.22);
+  }}
+  .panel {{ display: none; }}
+  .panel.active {{ display: block; }}
+  .grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 18px; }}
+  .card {{
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 16px; padding: 22px 24px; margin-bottom: 18px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  }}
+  .grid .card {{ margin-bottom: 0; }}
+  .card h2 {{ font-size: 1rem; color: #7dd3fc; margin: 0 0 16px; letter-spacing: .01em; }}
+  .card h3 {{ font-size: .96rem; color: var(--text); margin: 0 0 4px; }}
+  .row-between {{ display: flex; align-items: center; justify-content: space-between; gap: 14px; }}
+  .badge {{ font-size: .75rem; font-weight: 600; padding: 4px 11px; border-radius: 999px; background: #162436; color: var(--muted); border: 1px solid #263b54; white-space: nowrap; }}
+  .badge.ok {{ background: rgba(52,211,153,.14); color: var(--green); border-color: rgba(52,211,153,.42); }}
+  .badge.err {{ background: rgba(251,113,133,.14); color: var(--red); border-color: rgba(251,113,133,.42); }}
+  .muted {{ color: var(--muted); }}
+  .small {{ font-size: .82rem; line-height: 1.45; }}
+  .key-row {{ display: flex; gap: 10px; margin-top: 12px; }}
+  input[type=password], input[type=text], select {{
+    width: 100%; background: #060e1a; border: 1px solid var(--border); color: var(--text);
+    border-radius: 10px; padding: 10px 13px; font-size: .9rem; outline: none; transition: border-color .15s;
+  }}
+  input:focus, select:focus {{ border-color: var(--cyan); box-shadow: 0 0 0 2px rgba(0, 217, 255, 0.14); }}
+  button {{ background: var(--accent); color: #fff; border: none; border-radius: 10px; padding: 9px 16px; font-size: .86rem; font-weight: 600; cursor: pointer; transition: filter .15s; }}
+  button:hover {{ filter: brightness(1.12); }}
+  .btn-sm {{ padding: 7px 14px; font-size: .82rem; }}
+  .btn-ghost {{ background: #112238; color: #cfe9ff; border: 1px solid var(--border); padding: 7px 13px; font-size: .82rem; }}
+  .btn-group {{ display: flex; gap: 8px; }}
+  .field {{ margin-bottom: 16px; }}
+  .field label {{ display: block; font-size: .84rem; color: #9bd8ff; margin-bottom: 7px; font-weight: 600; }}
+  .switch-list {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }}
+  .switch-row {{ display: flex; align-items: center; justify-content: space-between; gap: 16px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; }}
+  .switch-title {{ font-size: .94rem; font-weight: 600; color: var(--text); margin-bottom: 3px; }}
+  .switch {{ position: relative; display: inline-block; width: 50px; height: 28px; flex-shrink: 0; }}
+  .switch input {{ opacity: 0; width: 0; height: 0; }}
+  .slider {{ position: absolute; cursor: pointer; inset: 0; background: #1e324a; border: 1px solid #335070; border-radius: 999px; transition: .2s; }}
+  .slider:before {{ position: absolute; content: ""; height: 20px; width: 20px; left: 3px; bottom: 3px; background: #cbd5e1; border-radius: 50%; transition: .2s; }}
+  .switch input:checked + .slider {{ background: rgba(0,217,255,.28); border-color: var(--cyan); box-shadow: 0 0 12px rgba(0,217,255,.35); }}
+  .switch input:checked + .slider:before {{ transform: translateX(22px); background: var(--cyan); }}
+  .notice {{ background: rgba(251,191,36,.12); border: 1px solid rgba(251,191,36,.35); color: #fde68a; padding: 12px 16px; border-radius: 12px; font-size: .86rem; margin-bottom: 18px; }}
+  .toast {{ position: fixed; bottom: 22px; right: 24px; background: #0d233a; border: 1px solid var(--cyan); color: #fff; padding: 11px 17px; border-radius: 12px; font-size: .86rem; box-shadow: 0 10px 30px rgba(0,0,0,.48); display: none; z-index: 99; }}
+  @media (max-width: 720px) {{
+    body {{ padding: 16px; }}
+    .grid, .switch-list {{ grid-template-columns: 1fr; }}
+  }}
 </style>
 </head>
 <body>

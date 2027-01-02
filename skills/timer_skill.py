@@ -7,8 +7,11 @@ import time
 from pathlib import Path
 from typing import Dict, List, Optional
 
-SKILL_DESCRIPTION = "Set non-blocking timers and persistent spoken reminders that survive restarts."
-SKILL_ACTIONS = ["set_timer", "set_reminder", "list_timers", "list_reminders"]
+SKILL_DESCRIPTION = "Set timers, persistent spoken reminders, alarms, daily routines, and conditional autonomous fallback missions."
+SKILL_ACTIONS = [
+    "set_timer", "set_reminder", "list_timers", "list_reminders",
+    "set_alarm", "schedule_mission", "acknowledge_alarm", "list_missions", "cancel_mission",
+]
 
 _TIMERS_LOCK = threading.Lock()
 _ACTIVE_TIMERS: List[Dict[str, object]] = []
@@ -250,3 +253,107 @@ def list_timers() -> Dict[str, object]:
     with _TIMERS_LOCK:
         pending = [dict(t) for t in _ACTIVE_TIMERS if not t["done"]]
     return {"ok": True, "timers": pending, "output": f"{len(pending)} active timer(s)."}
+
+
+def _get_scheduler(context: Optional[Dict[str, object]]):
+    if context and context.get("scheduler") is not None:
+        return context["scheduler"]
+    db_path = _reminder_db_path(context)
+    if db_path is not None:
+        from core.scheduler import MissionScheduler
+        return MissionScheduler(db_path)
+    return None
+
+
+def set_alarm(
+    seconds: int = 0,
+    label: str = "Uthne ka time ho gaya",
+    fallback_command: str = "",
+    fallback_delay_sec: int = 300,
+    repeat_daily: bool = False,
+    context: Optional[Dict[str, object]] = None,
+) -> Dict[str, object]:
+    """Schedule a persistent alarm with optional autonomous fallback task if user doesn't respond."""
+    sched = _get_scheduler(context)
+    if sched is None:
+        return {"ok": False, "error": "Scheduler unavailable."}
+    secs = max(5, int(seconds))
+    trigger_ts = time.time() + secs
+    info = sched.schedule_mission(
+        label=label or "JARVIS Alarm",
+        trigger_ts=trigger_ts,
+        kind="alarm",
+        fallback_command=fallback_command,
+        fallback_delay_sec=fallback_delay_sec,
+        repeat_daily=repeat_daily,
+    )
+    out = f"Alarm set kar diya Boss ({info['trigger_time']}) — '{info['label']}'."
+    if fallback_command:
+        mins = max(1, round(int(fallback_delay_sec) / 60))
+        out += f" Agar aap {mins} minute tak respond nahi karenge toh main '{fallback_command}' khud execute kar dunga."
+    return {**info, "output": out}
+
+
+def schedule_mission(
+    seconds: int = 0,
+    command: str = "",
+    label: str = "",
+    repeat_daily: bool = False,
+    context: Optional[Dict[str, object]] = None,
+) -> Dict[str, object]:
+    """Schedule a future autonomous command/routine (e.g. daily morning briefing or timed action)."""
+    sched = _get_scheduler(context)
+    if sched is None:
+        return {"ok": False, "error": "Scheduler unavailable."}
+    cmd = (command or "").strip()
+    if not cmd:
+        return {"ok": False, "error": "Autonomous mission ke liye command batayein."}
+    secs = max(5, int(seconds))
+    trigger_ts = time.time() + secs
+    kind = "routine" if repeat_daily else "mission"
+    info = sched.schedule_mission(
+        label=(label or cmd)[:140],
+        trigger_ts=trigger_ts,
+        kind=kind,
+        fallback_command=cmd,
+        repeat_daily=repeat_daily,
+    )
+    prefix = "Daily autonomous routine" if repeat_daily else "Autonomous mission"
+    return {**info, "output": f"{prefix} schedule ho gaya Boss ({info['trigger_time']}): '{cmd}'."}
+
+
+def acknowledge_alarm(context: Optional[Dict[str, object]] = None) -> Dict[str, object]:
+    """Acknowledge any active ringing alarm (cancels its pending fallback action)."""
+    sched = _get_scheduler(context)
+    if sched is None:
+        return {"ok": True, "count": 0, "output": "Abhi koi alarm nahi baj raha Boss."}
+    count = sched.acknowledge_active_alarms()
+    if count > 0:
+        return {"ok": True, "count": count, "output": "Good Boss! Alarm band kar diya aur fallback task cancel kar diya."}
+    return {"ok": True, "count": 0, "output": "Abhi koi active ringing alarm nahi hai Boss."}
+
+
+def list_missions(context: Optional[Dict[str, object]] = None) -> Dict[str, object]:
+    """List active persistent alarms and autonomous scheduled missions."""
+    sched = _get_scheduler(context)
+    if sched is None:
+        return {"ok": True, "missions": [], "output": "Abhi koi scheduled alarm ya mission nahi hai."}
+    items = sched.list_missions(active_only=True)
+    if not items:
+        return {"ok": True, "missions": [], "output": "Abhi koi active alarm ya scheduled mission nahi hai Boss."}
+    lines = []
+    for m in items[:10]:
+        fb = f" [Fallback: {m['fallback_command']}]" if m.get("fallback_command") and m.get("kind") == "alarm" else ""
+        lines.append(f"#{m['id']} ({m['kind']}) {m['trigger_time']}: {m['label']}{fb}")
+    return {"ok": True, "missions": items, "output": "Active alarms & missions: " + "; ".join(lines)}
+
+
+def cancel_mission(mission_id: int = 0, context: Optional[Dict[str, object]] = None) -> Dict[str, object]:
+    sched = _get_scheduler(context)
+    if sched is None:
+        return {"ok": False, "error": "Scheduler unavailable."}
+    ok = sched.cancel_mission(int(mission_id))
+    return {
+        "ok": ok,
+        "output": f"Mission #{mission_id} cancel kar diya Boss." if ok else f"Mission #{mission_id} nahi mila.",
+    }

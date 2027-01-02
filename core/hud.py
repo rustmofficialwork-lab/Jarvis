@@ -176,10 +176,10 @@ def _draw_iron_hud_reticle(
 
 
 def _render_orb_pil(size: int, t: float, pulse: float, outer_c: str, inner_c: str, accent_c: str, bg_key: str, state: str):
-    """Render a crisp 4x-supersampled Iron Man / JARVIS holographic HUD reticle orb via Pillow."""
+    """Render a crisp 2x-supersampled Iron Man / JARVIS holographic HUD reticle orb via Pillow."""
     from PIL import Image
 
-    ss = 4
+    ss = 2
     S = max(96, int(round(size * ss)))
     bg_rgb = _hex_to_rgb(bg_key) if bg_key.startswith("#") else (1, 2, 3)
     base = Image.new("RGBA", (S, S), (*bg_rgb, 255))
@@ -203,7 +203,7 @@ def _render_hud_banner_pil(
     """Render expanded active JARVIS HUD: razor-sharp Iron Man orb + chamfered status & waveform wing (zero overlap)."""
     from PIL import Image, ImageDraw, ImageFilter
 
-    ss = 3
+    ss = 2
     total_w = orb_size + banner_w
     W, H = int(total_w * ss), int(orb_size * ss)
     bg_rgb = _hex_to_rgb(bg_key) if bg_key.startswith("#") else (1, 2, 3)
@@ -1105,30 +1105,30 @@ class FloatingHUD:
                 cur_sz = 64 if self._compact else size
                 render_sz = 56 if self._compact else bot_sz
                 want_expanded = (not self._compact) and _pil_ok and (self.state in {"LISTENING", "THINKING", "SPEAKING"})
+                layout_changed = want_expanded != layout_state["expanded"]
 
-                if want_expanded != layout_state["expanded"]:
+                next_geom = None
+                next_canvas_w = (cur_sz + banner_w) if want_expanded else cur_sz
+                if layout_changed:
                     cur_x, cur_y = root.winfo_x(), root.winfo_y()
                     if want_expanded:
                         layout_state["anchor_x"] = cur_x
                         layout_state["anchor_y"] = cur_y
                         exp_left = (cur_x + cur_sz // 2) > (sw // 2)
                         layout_state["expand_left"] = exp_left
-                        new_w = cur_sz + banner_w
-                        new_x = max(8, cur_x - banner_w) if exp_left else min(sw - new_w - 8, cur_x)
-                        canvas.config(width=new_w, height=cur_sz)
-                        root.geometry(f"{new_w}x{cur_sz}+{new_x}+{cur_y}")
+                        new_x = max(8, cur_x - banner_w) if exp_left else min(sw - next_canvas_w - 8, cur_x)
+                        next_geom = f"{next_canvas_w}x{cur_sz}+{new_x}+{cur_y}"
                     else:
                         ax = cur_x + banner_w if layout_state["expand_left"] else cur_x
                         ax, ay = self.clamp_and_snap_position(ax, cur_y, cur_sz, sw, sh, snap_margin=0)
-                        canvas.config(width=cur_sz, height=cur_sz)
-                        root.geometry(f"{cur_sz}x{cur_sz}+{ax}+{ay}")
+                        next_geom = f"{cur_sz}x{cur_sz}+{ax}+{ay}"
                     layout_state["expanded"] = want_expanded
 
-                win_w = (cur_sz + banner_w) if layout_state["expanded"] else cur_sz
+                win_w = next_canvas_w
                 cx = win_w / 2.0
                 cy = cur_sz / 2.0
 
-                speed = 0.05 if self.state == "IDLE" else (0.13 if self.state in {"LISTENING", "SPEAKING"} else 0.16)
+                speed = 0.035 if self.state == "IDLE" else (0.095 if self.state in {"LISTENING", "SPEAKING"} else 0.115)
                 phase["t"] += speed
                 t = phase["t"]
                 pulse = (math.sin(t * 2.2) + 1.0) * 0.5
@@ -1137,6 +1137,7 @@ class FloatingHUD:
                 if _pil_ok:
                     try:
                         from PIL import ImageTk
+                        # Render frame BEFORE applying window geometry resize so Windows never flashes a stale double orb
                         if layout_state["expanded"]:
                             frame = _render_hud_banner_pil(
                                 cur_sz,
@@ -1164,19 +1165,30 @@ class FloatingHUD:
                             )
                         live_photo = ImageTk.PhotoImage(frame)
                         _img_holder["photo"] = live_photo
+                        if layout_changed and next_geom:
+                            canvas.config(width=win_w, height=cur_sz)
                         existing_item = _img_item["id"]
                         if existing_item is None:
                             _img_item["id"] = canvas.create_image(cx, cy, image=live_photo, anchor="center")
                         else:
                             canvas.itemconfig(existing_item, image=live_photo)
                             canvas.coords(existing_item, cx, cy)
+                        if layout_changed and next_geom:
+                            root.geometry(next_geom)
+                            root.update_idletasks()
                     except Exception as exc:
                         logging.getLogger("jarvis.hud").debug("Orb PIL render failed: %s", exc)
+                        if layout_changed and next_geom:
+                            canvas.config(width=win_w, height=cur_sz)
+                            root.geometry(next_geom)
                         canvas.delete("all")
                         _img_item["id"] = None
                         r = (cur_sz * 0.34) + pulse * 2.0
                         canvas.create_oval(cx - r, cy - r, cx + r, cy + r, fill="#050b18", outline=outer_c, width=2.5)
                 else:
+                    if layout_changed and next_geom:
+                        canvas.config(width=win_w, height=cur_sz)
+                        root.geometry(next_geom)
                     canvas.delete("all")
                     _img_item["id"] = None
                     # Matching pure-Tk Marvel JARVIS holographic orb (consistent before & after Pillow install)
@@ -1202,7 +1214,7 @@ class FloatingHUD:
                         dot = (2.1 if i % 2 == 0 else 1.4) * scale
                         canvas.create_oval(px - dot, py - dot, px + dot, py + dot, fill=accent_c if i % 2 == 0 else outer_c, outline="")
 
-                root.after(55, animate)
+                root.after(33, animate)
 
             animate()
             root.mainloop()

@@ -656,7 +656,10 @@ class Brain:
                         context=runtime.skill_context(),
                     )
                     ok = bool(result.get("ok"))
-                    reply = str(result.get("output") or result.get("error"))
+                    if ok and match.skill == "web_skill" and match.action in {"search_web", "get_news", "fetch_url"}:
+                        reply = self._synthesize_web_result(text, result, runtime)
+                    else:
+                        reply = str(result.get("output") or result.get("error"))
                     if ok:
                         self._record_session_context(match.skill, match.action, match.params, result)
 
@@ -676,6 +679,17 @@ class Brain:
                 result = runtime.swarm.run(text, context=runtime.skill_context())
                 ok = bool(result.get("ok"))
                 reply = str(result.get("output", ""))
+
+            elif re.search(r"\b(?:autonomously|khud\s+se|auto\s+control|apne\s+aap\s+karo)\b", low) and self._has_online_llm(runtime):
+                from core.agent_loop import AutonomousAgentLoop
+                loop = AutonomousAgentLoop(max_steps=6)
+                res = loop.run(
+                    text,
+                    runtime=runtime,
+                    on_status=lambda lbl: self._set_hud(runtime, "THINKING", lbl),
+                )
+                ok = bool(res.get("ok"))
+                reply = str(res.get("output") or res.get("error") or "Autonomous task complete.")
 
             else:
                 self._set_hud(runtime, "THINKING", "Thinking...")
@@ -902,6 +916,63 @@ class Brain:
         except Exception:
             pass
         return fallback
+
+    def _synthesize_web_result(
+        self,
+        user_query: str,
+        result: Dict[str, object],
+        runtime: BrainRuntime,
+    ) -> str:
+        """Synthesize raw web_skill search/news results into a clear, accurate human answer (zero raw URL dumps)."""
+        raw_output = str(result.get("output") or "").strip()
+        results_list = result.get("results") if isinstance(result.get("results"), list) else []
+
+        # Build clean factual context without ugly URLs
+        facts: List[str] = []
+        for item in results_list[:5]:
+            if isinstance(item, dict):
+                title = str(item.get("title") or "").strip()
+                snippet = str(item.get("snippet") or item.get("body") or "").strip()
+                snippet = re.sub(r"https?://\S+", "", snippet).strip()
+                if title and snippet:
+                    facts.append(f"- {title}: {snippet}")
+                elif snippet:
+                    facts.append(f"- {snippet}")
+                elif title:
+                    facts.append(f"- {title}")
+        clean_raw = re.sub(r"https?://\S+", "", raw_output).strip()
+        evidence = "\n".join(facts) if facts else clean_raw[:1800]
+
+        if self._has_online_llm(runtime) and evidence:
+            try:
+                self._set_hud(runtime, "THINKING", "Synthesizing...")
+                lang = self.persona.detect_language(user_query, self.config.voice_language_mode)
+                sys_prompt = (
+                    "You are JARVIS — an ultra-intelligent personal AI assistant. "
+                    "Read the live web facts below, understand the exact answer to the user's question, "
+                    "and explain it clearly and accurately in 2 to 4 crisp, natural spoken sentences "
+                    f"in {lang} (match the user's language). "
+                    "NEVER dump raw search snippets, numbered link lists, markdown bullets, or URLs. "
+                    "Give a direct, human-understood answer."
+                )
+                user_prompt = f"User question: {user_query}\n\nLive web data:\n{evidence}\n\nDirect clear answer:"
+                resp = runtime.llm.generate(
+                    user_prompt,
+                    system=sys_prompt,
+                    tier="fast",
+                    task_type="chat",
+                )
+                synthesized = (resp.text or "").strip()
+                if resp.provider != "offline" and len(synthesized) >= 12:
+                    return synthesized
+            except Exception:
+                pass
+
+        # Clean offline fallback (no raw URLs or ugly formatting)
+        if facts:
+            top = [f.lstrip("- ").strip() for f in facts[:2]]
+            return " ".join(top)
+        return clean_raw or raw_output
 
     def build_startup_greeting(
         self,

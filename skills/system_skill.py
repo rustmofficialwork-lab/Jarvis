@@ -29,7 +29,7 @@ SKILL_ACTIONS = [
     "get_time", "get_date", "system_status", "open_app", "close_app",
     "set_volume", "media_control", "set_brightness", "window_control",
     "dictate_text", "clipboard_copy", "clipboard_read", "active_window",
-    "lock_pc", "screenshot",
+    "lock_pc", "screenshot", "ui_inspect", "ui_click", "ui_type",
 ]
 
 
@@ -200,3 +200,24 @@ def screenshot() -> Dict[str, object]:
     if res.get("ok"):
         return {**res, "output": f"Screenshot saved to {res['path']}"}
     return res
+
+
+def ui_inspect(max_elements: int = 25) -> Dict[str, object]:
+    from core.ui_automation import format_ui_summary, inspect_active_window_ui
+    res = inspect_active_window_ui(max_elements=max_elements)
+    if res.get("ok"):
+        return {**res, "output": format_ui_summary(res)}
+    return res
+
+
+def ui_click(target: str = "", control_type: str = "") -> Dict[str, object]:
+    from core.ui_automation import click_ui_element
+    res = click_ui_element(target, control_type=control_type)
+    if res.get("ok"):
+        return {**res, "output": f"'{res.get('clicked', target)}' par click kar diya."}
+    return res
+
+
+def ui_type(target: str = "", text: str = "", submit: bool = False) -> Dict[str, object]:
+    from core.ui_automation import type_into_ui_element
+    return type_into_ui_element(target, text, submit=bool(submit))
