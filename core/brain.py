@@ -600,7 +600,6 @@ class Brain:
             self._session_context["last_reply"] = learned_note[:4000]
             return learned_note
 
-        runtime.hud.set_state("THINKING")
         start = time.perf_counter()
         decision = self.route(text)
         reply = ""
@@ -609,6 +608,12 @@ class Brain:
         try:
             if decision.route == "core" and decision.reflex_match:
                 action = decision.reflex_match.action
+                core_labels = {
+                    "open_dashboard": "Opening Panel...",
+                    "undo_last": "Undoing...",
+                    "diagnostics": "Diagnostics...",
+                }
+                self._set_hud(runtime, "THINKING", core_labels.get(action, "Working..."))
                 if action == "open_dashboard":
                     started = runtime.dashboard.start(open_browser=not runtime.headless)
                     reply = (
@@ -631,6 +636,7 @@ class Brain:
                     )
 
             elif decision.route == "builder" and decision.reflex_match:
+                self._set_hud(runtime, "THINKING", "Building App...")
                 request = str(decision.reflex_match.params.get("request", text))
                 result = runtime.builder.build_project(request, open_preview=not runtime.headless)
                 ok = bool(result.get("ok"))
@@ -641,6 +647,7 @@ class Brain:
                 if match.skill == "_learned":
                     reply = str(match.params.get("text", ""))
                 else:
+                    self._set_hud(runtime, "THINKING", self._skill_hud_label(match.skill, match.action))
                     result = runtime.skills.execute(
                         match.skill,
                         match.action,
@@ -653,6 +660,7 @@ class Brain:
                         self._record_session_context(match.skill, match.action, match.params, result)
 
             elif decision.route == "rag" and decision.reflex_match:
+                self._set_hud(runtime, "THINKING", "Reading Docs...")
                 result = runtime.skills.execute(
                     "rag_skill",
                     "search",
@@ -663,23 +671,27 @@ class Brain:
                 reply = str(result.get("output") or result.get("error"))
 
             elif decision.route == "swarm":
+                self._set_hud(runtime, "THINKING", "Planning...")
                 result = runtime.swarm.run(text, context=runtime.skill_context())
                 ok = bool(result.get("ok"))
                 reply = str(result.get("output", ""))
 
             else:
+                self._set_hud(runtime, "THINKING", "Thinking...")
                 rag_hits = runtime.rag.search(text, top_k=2)
                 rag_context = "\n".join(f"[{hit['source']}] {hit['text'][:350]}" for hit in rag_hits)
                 desktop_context = self._collect_live_desktop_context(text, runtime)
                 live_web_context = ""
                 live_web_summary = ""
                 if self._needs_live_web_check(text):
+                    self._set_hud(runtime, "THINKING", "Checking Web...")
                     web_res = runtime.skills.execute(
                         "web_skill",
                         "search_web",
                         {"query": text, "max_results": 4},
                         context=runtime.skill_context(),
                     )
+                    self._set_hud(runtime, "THINKING", "Thinking...")
                     if web_res.get("ok") and web_res.get("results"):
                         live_web_context = str(web_res.get("output") or "")[:1600]
                         top_items = web_res["results"][:2]
@@ -1099,6 +1111,7 @@ class Brain:
                     verdict = classify_command(param_text)
                     if not verdict.allowed:
                         return idx_i, f"[{sk}.{act}]: Blocked by safety policy ({'; '.join(verdict.reasons)})"
+                self._set_hud(runtime, "THINKING", self._skill_hud_label(sk, act))
                 res = runtime.skills.execute(sk, act, prm, context=runtime.skill_context())
                 if res.get("ok"):
                     obs = str(res.get("output") or res.get("analysis") or res)[:1200]
@@ -1114,9 +1127,51 @@ class Brain:
                 idx_i, obs_line = _exec_tool(to_run[0])
                 observations[idx_i] = obs_line
 
+            self._set_hud(runtime, "THINKING", "Thinking...")
             ordered_obs = "\n".join(observations[i] for i in sorted(observations))
             prompt = (
                 f"{prompt}\n\n[Tool observations]:\n{ordered_obs}\n\n"
                 "Now give a clear, direct final answer to the user (or call another tool if strictly necessary)."
             )
         return ("", False, last_err)
+
+    @staticmethod
+    def _set_hud(runtime: BrainRuntime, state: str, label: str = "") -> None:
+        """Safely update the floating HUD state and live status label."""
+        hud = getattr(runtime, "hud", None)
+        if hud is None:
+            return
+        try:
+            hud.set_state(state, label=label)
+        except TypeError:
+            # Backward-compatible with test stubs whose set_state accepts only (state)
+            hud.set_state(state)
+        except Exception:
+            pass
+
+    @staticmethod
+    def _skill_hud_label(skill: str, action: str = "") -> str:
+        """Map a skill/action pair to a concise real-time HUD wing label."""
+        sk = (skill or "").lower()
+        act = (action or "").lower()
+        if sk == "web_skill":
+            if "weather" in act:
+                return "Weather..."
+            return "Checking Web..."
+        if sk == "vision_skill":
+            return "Scanning Screen..."
+        if sk == "files_skill":
+            return "Searching Files..."
+        if sk == "system_skill":
+            if "open" in act:
+                return "Opening App..."
+            return "Controlling PC..."
+        if sk == "timer_skill":
+            return "Setting Timer..."
+        if sk == "rag_skill":
+            return "Reading Docs..."
+        if sk == "developer_skill":
+            return "Checking Code..."
+        if sk == "workflow_skill":
+            return "Running Flow..."
+        return "Working..."

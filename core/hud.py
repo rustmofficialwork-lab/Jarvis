@@ -198,6 +198,7 @@ def _render_hud_banner_pil(
     bg_key: str,
     state: str,
     expand_left: bool = False,
+    status_label: str = "",
 ):
     """Render expanded active JARVIS HUD: razor-sharp Iron Man orb + chamfered status & waveform wing (zero overlap)."""
     from PIL import Image, ImageDraw, ImageFilter
@@ -262,25 +263,42 @@ def _render_hud_banner_pil(
         wbd.line([(bx_a, orb_cy + dy), (bx_b, orb_cy + dy)], fill=(*o_rgb, 175), width=max(1, int(1.35 * sc)))
         wcd.line([(bx_a, orb_cy + dy), (bx_b, orb_cy + dy)], fill=(*white_cyan, 235), width=max(1, int(0.65 * sc)))
 
-    # Crisp glowing status text ("Listening...", "Thinking...", "Speaking...")
+    # Crisp glowing status text ("Listening...", "Thinking...", or live dynamic status like "Python 42%")
     label_map = {
         "LISTENING": "Listening...",
         "THINKING": "Thinking...",
         "SPEAKING": "Speaking...",
         "ERROR": "Standby...",
     }
-    label_txt = label_map.get(state, "Listening...")
+    label_txt = (status_label or "").strip() or label_map.get(state, "Listening...")
+    tx = x0 + int((8.5 if expand_left else 6.0) * sc)
+    wf_x1 = x1 - int((5.0 if expand_left else 7.0) * sc)
+    wf_reserve = int(16.0 * sc) + int(6.0 * sc)
+    max_txt_w = max(int(24 * sc), wf_x1 - wf_reserve - tx)
+
     font_px = max(9, int(9.4 * sc))
     font = _get_oled_font(font_px)
-    tx = x0 + int((8.5 if expand_left else 6.0) * sc)
+    min_font_px = max(7, int(7.2 * sc))
+    while font_px > min_font_px:
+        bbox = wcd.textbbox((0, 0), label_txt, font=font)
+        if (bbox[2] - bbox[0]) <= max_txt_w:
+            break
+        font_px -= 1
+        font = _get_oled_font(font_px)
+    # Trim gracefully if a very long dynamic label still exceeds the slim pill slot
+    if (wcd.textbbox((0, 0), label_txt, font=font)[2]) > max_txt_w and len(label_txt) > 5:
+        trimmed = label_txt.rstrip(".")
+        while len(trimmed) > 3 and (wcd.textbbox((0, 0), trimmed + "...", font=font)[2]) > max_txt_w:
+            trimmed = trimmed[:-1]
+        label_txt = trimmed.rstrip() + "..."
+
     ty = orb_cy - font_px * 0.58
     wbd.text((tx, ty), label_txt, fill=(*o_rgb, 190), font=font)
     wcd.text((tx, ty), label_txt, fill=(*white_cyan, 255), font=font)
 
-    # Micro 7-bar symmetric neon waveform spectrum with guaranteed >= 7px clearance from text
+    # Micro 7-bar symmetric neon waveform spectrum with guaranteed >= 6px clearance from text
     txt_right = wcd.textbbox((tx, ty), label_txt, font=font)[2]
-    wf_x1 = x1 - int((5.0 if expand_left else 7.0) * sc)
-    wf_x0 = max(txt_right + int(7.0 * sc), wf_x1 - int(16.0 * sc))
+    wf_x0 = max(txt_right + int(6.0 * sc), wf_x1 - int(16.0 * sc))
     n_bars = 7
     step_x = max(1.0, (wf_x1 - wf_x0) / max(1, n_bars - 1))
     max_half_h = (y1 - y0) * 0.34
@@ -791,9 +809,10 @@ class FloatingHUD:
         self.on_submit_command = on_submit_command
         self.state_path = Path(state_path) if state_path else None
         self.state = "IDLE"
+        self.status_label = ""
         self.voice_status: Dict[str, str] = {"state": "disabled", "detail": ""}
         self.available = False
-        self._queue: "queue.Queue[str]" = queue.Queue()
+        self._queue: "queue.Queue[object]" = queue.Queue()
         self._toast_queue: "queue.Queue[str]" = queue.Queue()
         self._thread: Optional[threading.Thread] = None
         self._ready = threading.Event()
@@ -863,29 +882,36 @@ class FloatingHUD:
             self._toast_queue.put(clean[:600])
 
     def update_voice_status(self, state: str, detail: str = "") -> None:
-        """Map detailed microphone states onto the orb animation states."""
+        """Map detailed microphone states onto the orb animation states and crisp live labels."""
         mapping = {
-            "listening_command": "LISTENING",
-            "idle_wake_wait": "IDLE",
-            "disabled": "IDLE",
-            "transcribing": "THINKING",
-            "processing": "THINKING",
-            "initializing": "THINKING",
-            "speaking": "SPEAKING",
-            "interrupted": "LISTENING",
-            "permission_denied": "ERROR",
-            "unavailable": "ERROR",
+            "listening_command": ("LISTENING", "Listening..."),
+            "idle_wake_wait": ("IDLE", ""),
+            "disabled": ("IDLE", ""),
+            "transcribing": ("THINKING", "Understanding..."),
+            "processing": ("THINKING", "Thinking..."),
+            "initializing": ("THINKING", "Loading Mic..."),
+            "speaking": ("SPEAKING", "Speaking..."),
+            "interrupted": ("LISTENING", "Listening..."),
+            "permission_denied": ("ERROR", "Mic Blocked"),
+            "unavailable": ("ERROR", "Mic Offline"),
         }
         self.voice_status = {"state": state, "detail": detail}
-        self.set_state(mapping.get(state, "IDLE"))
+        orb_state, orb_label = mapping.get(state, ("IDLE", ""))
+        self.set_state(orb_state, label=orb_label)
 
-    def set_state(self, state: str) -> None:
+    def set_state(self, state: str, label: Optional[str] = None) -> None:
         norm = (state or "IDLE").upper()
         if norm not in STATE_COLORS:
             norm = "IDLE"
+        clean_label = (label or "").strip()[:40]
         self.state = norm
+        self.status_label = clean_label
         if self.enabled and self._running:
-            self._queue.put(norm)
+            self._queue.put((norm, clean_label))
+
+    def set_status(self, label: str, state: str = "THINKING") -> None:
+        """Update the orb with a live human-readable status label (e.g. 'Python 42%', 'Checking Web...')."""
+        self.set_state(state, label=label)
 
     def start(self, wait_timeout: float = 1.5) -> bool:
         if not self.enabled:
@@ -1060,7 +1086,11 @@ class FloatingHUD:
                         _img_item["id"] = None
                         root.destroy()
                         return
-                    self.state = item
+                    if isinstance(item, tuple) and len(item) == 2:
+                        self.state, self.status_label = str(item[0]), str(item[1] or "")
+                    else:
+                        self.state = str(item)
+                        self.status_label = ""
 
                 while True:
                     try:
@@ -1119,6 +1149,7 @@ class FloatingHUD:
                                 bg_key if bg_key.startswith("#") else "#010203",
                                 self.state,
                                 expand_left=bool(layout_state["expand_left"]),
+                                status_label=self.status_label,
                             )
                         else:
                             frame = _render_orb_pil(
