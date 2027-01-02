@@ -511,6 +511,65 @@ def _on_pip_line(line: str) -> None:
         update_setup_status("Installing...")
 
 
+def _stop_running_jarvis_runtime(runtime_dir: Path | None = None) -> None:
+    """Safely terminate ONLY processes running from JARVIS's private runtime folder (never other Python apps)."""
+    if os.name != "nt":
+        return
+    target_dir = str((runtime_dir or RUNTIME_DIR).resolve()).rstrip("\\") + "\\"
+    escaped = target_dir.replace("'", "''")
+    ps = (
+        f"$p = '{escaped}'; "
+        "Get-CimInstance Win32_Process | Where-Object { "
+        "$_.ExecutablePath -and $_.ExecutablePath.StartsWith($p, [System.StringComparison]::OrdinalIgnoreCase) "
+        "} | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
+    )
+    try:
+        subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", ps],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=15,
+            check=False,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        time.sleep(0.6)
+    except Exception:
+        pass
+
+
+def _clear_or_retire_runtime_dir(runtime_dir: Path | None = None) -> None:
+    """Remove stale runtime directory, or rename it out of the way if Windows/AV still holds a lock."""
+    target = runtime_dir or RUNTIME_DIR
+    # Clean up any previously retired runtime folders best-effort
+    try:
+        if target.parent.exists():
+            for old in target.parent.glob(f"{target.name}.old.*"):
+                shutil.rmtree(old, ignore_errors=True)
+    except Exception:
+        pass
+
+    if not target.exists():
+        return
+
+    _stop_running_jarvis_runtime(target)
+    for attempt in range(3):
+        shutil.rmtree(target, ignore_errors=True)
+        if not target.exists():
+            return
+        time.sleep(0.5 * (attempt + 1))
+
+    # Fallback: atomically rename the locked directory aside so fresh venv creation always succeeds
+    retired = target.parent / f"{target.name}.old.{int(time.time())}"
+    try:
+        target.rename(retired)
+        say(f"Retired locked runtime folder to {retired.name} before creating fresh environment.")
+    except OSError as exc:
+        say(f"Could not rename locked runtime folder ({exc}); retrying cleanup...")
+        _stop_running_jarvis_runtime(target)
+        shutil.rmtree(target, ignore_errors=True)
+
+
 def provision_runtime() -> Path:
     fingerprint = requirements_fingerprint()
     ready = _runtime_is_ready()
@@ -523,11 +582,13 @@ def provision_runtime() -> Path:
     update_setup_status("Initializing...")
     speak_setup("Namaste Boss. Main apna system setup kar raha hoon, zaroori modules download ho rahe hain, bas thoda wait kijiye.")
 
+    # Stop any older running JARVIS private runtime before recreating venv or upgrading loaded DLLs via pip
+    _stop_running_jarvis_runtime(RUNTIME_DIR)
+
     # 1. Reuse existing working private runtime in-place (avoids venv path breakage & WinError 5 replace failures)
     target_python = _resolve_runtime_python()
     if not _python_supports_jarvis(target_python):
-        if RUNTIME_DIR.exists():
-            shutil.rmtree(RUNTIME_DIR, ignore_errors=True)
+        _clear_or_retire_runtime_dir(RUNTIME_DIR)
         existing_py = find_existing_python()
         if existing_py is not None:
             update_setup_status("Python Setup...")

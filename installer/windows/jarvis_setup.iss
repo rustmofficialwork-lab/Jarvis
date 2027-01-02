@@ -41,3 +41,34 @@ Filename: "{app}\JARVIS.exe"; Description: "Launch JARVIS and install its depend
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{localappdata}\JARVIS\runtime"
+Type: filesandordirs; Name: "{localappdata}\JARVIS\runtime.old.*"
+
+[Code]
+procedure StopRunningJarvisRuntime();
+var
+  RuntimePrefix: String;
+  PsCmd: String;
+  ResultCode: Integer;
+begin
+  RuntimePrefix := ExpandConstant('{localappdata}\JARVIS\runtime\');
+  StringChangeEx(RuntimePrefix, '''', '''''', True);
+  PsCmd := '-NoProfile -NonInteractive -WindowStyle Hidden -Command "' +
+    '$p = ''' + RuntimePrefix + '''; ' +
+    'Get-CimInstance Win32_Process | Where-Object { ' +
+    '$_.ExecutablePath -and $_.ExecutablePath.StartsWith($p, [System.StringComparison]::OrdinalIgnoreCase) ' +
+    '} | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"';
+  Exec('powershell.exe', PsCmd, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Sleep(500);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  StopRunningJarvisRuntime();
+  Result := '';
+end;
+
+function InitializeUninstall(): Boolean;
+begin
+  StopRunningJarvisRuntime();
+  Result := True;
+end;

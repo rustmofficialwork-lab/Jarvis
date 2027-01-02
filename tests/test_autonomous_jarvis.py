@@ -167,6 +167,31 @@ class TestAutonomousJarvisUpgrades(unittest.TestCase):
         blocked = loop.run("rm -rf / everything", runtime=runtime)
         self.assertFalse(blocked["ok"])
 
+    def test_runtime_unlock_and_retire_on_permission_error(self) -> None:
+        from unittest.mock import patch
+        import bootstrap_launcher
+
+        with tempfile.TemporaryDirectory() as td:
+            rt = Path(td) / "runtime"
+            (rt / "Scripts").mkdir(parents=True)
+            (rt / "Scripts" / "pythonw.exe").write_bytes(b"locked")
+
+            # Simulate Windows holding a lock so rmtree cannot remove runtime;
+            # _clear_or_retire_runtime_dir must retire (rename) it aside cleanly.
+            with patch.object(bootstrap_launcher.shutil, "rmtree", lambda *a, **k: None), \
+                 patch.object(bootstrap_launcher.time, "sleep", lambda *a, **k: None):
+                bootstrap_launcher._clear_or_retire_runtime_dir(rt)
+
+            self.assertFalse(rt.exists())
+            retired = list(Path(td).glob("runtime.old.*"))
+            self.assertEqual(len(retired), 1)
+            self.assertTrue((retired[0] / "Scripts" / "pythonw.exe").exists())
+
+        # Also verify Inno Setup script includes StopRunningJarvisRuntime hook
+        iss = (Path(__file__).resolve().parents[1] / "installer" / "windows" / "jarvis_setup.iss").read_text(encoding="utf-8")
+        self.assertIn("StopRunningJarvisRuntime", iss)
+        self.assertIn("PrepareToInstall", iss)
+
 
 if __name__ == "__main__":
     unittest.main()
