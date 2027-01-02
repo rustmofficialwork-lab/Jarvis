@@ -15,13 +15,15 @@ import webbrowser
 from typing import Any, Dict, List, Optional
 
 SKILL_DESCRIPTION = (
-    "Send WhatsApp messages (with voice approval), read & summarize unread emails (IMAP), "
-    "and send emails (SMTP with voice approval)."
+    "Send WhatsApp messages (with voice approval), save/list voice contacts, "
+    "read & summarize unread emails (IMAP), and send emails (SMTP with voice approval)."
 )
 SKILL_ACTIONS = [
     "send_whatsapp",
     "read_unread_emails",
     "send_email",
+    "save_contact",
+    "list_contacts",
 ]
 
 
@@ -37,6 +39,10 @@ def _decode_mime_header(value: str) -> str:
     return " ".join("".join(parts).split()).strip()
 
 
+def _contact_slug(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", (name or "").strip().lower()).strip("_")
+
+
 def _resolve_contact(recipient: str, context: Optional[Dict[str, Any]]) -> str:
     raw = (recipient or "").strip()
     if not raw:
@@ -44,11 +50,88 @@ def _resolve_contact(recipient: str, context: Optional[Dict[str, Any]]) -> str:
     ctx = context or {}
     mem = ctx.get("memory")
     if mem is not None and hasattr(mem, "get_preference"):
-        key = "contact_" + re.sub(r"[^a-z0-9]+", "_", raw.lower()).strip("_")
-        saved = str(mem.get_preference(key) or "").strip()
-        if saved:
-            return saved
+        slug = _contact_slug(raw)
+        if slug:
+            saved = str(mem.get_preference(f"contact_{slug}") or "").strip()
+            if saved:
+                return saved
     return raw
+
+
+def _resolve_email_contact(recipient: str, context: Optional[Dict[str, Any]]) -> str:
+    raw = (recipient or "").strip()
+    if not raw or "@" in raw:
+        return raw
+    ctx = context or {}
+    mem = ctx.get("memory")
+    if mem is not None and hasattr(mem, "get_preference"):
+        slug = _contact_slug(raw)
+        if slug:
+            saved = str(mem.get_preference(f"email_{slug}") or "").strip()
+            if saved and "@" in saved:
+                return saved
+    return raw
+
+
+def save_contact(
+    name: str = "",
+    phone: str = "",
+    email_addr: str = "",
+    context: Optional[Dict[str, Any]] = None,
+) -> Dict[str, object]:
+    """Save a contact's phone number and/or email address into persistent memory for WhatsApp & Email."""
+    clean_name = " ".join((name or "").strip().split()).title()
+    slug = _contact_slug(clean_name)
+    clean_phone = re.sub(r"[^\d+]", "", (phone or "").strip())
+    clean_email = (email_addr or "").strip()
+    if not slug:
+        return {"ok": False, "error": "Contact ka naam bataiye, Boss."}
+    if not clean_phone and not clean_email:
+        return {"ok": False, "error": f"{clean_name} ka phone number ya email address bataiye, Boss."}
+    ctx = context or {}
+    mem = ctx.get("memory")
+    if mem is None or not hasattr(mem, "set_preference"):
+        return {"ok": False, "error": "Memory engine unavailable."}
+    saved_parts: List[str] = []
+    if clean_phone:
+        mem.set_preference(f"contact_{slug}", clean_phone, category="contact")
+        saved_parts.append(f"number {clean_phone}")
+    if clean_email and "@" in clean_email:
+        mem.set_preference(f"email_{slug}", clean_email, category="contact")
+        saved_parts.append(f"email {clean_email}")
+    if not saved_parts:
+        return {"ok": False, "error": "Valid phone number ya email address nahi mila."}
+    return {
+        "ok": True,
+        "name": clean_name,
+        "phone": clean_phone,
+        "email": clean_email,
+        "output": f"Save kar liya Boss: {clean_name} ka {' aur '.join(saved_parts)} yaad rakh liya hai.",
+    }
+
+
+def list_contacts(context: Optional[Dict[str, Any]] = None) -> Dict[str, object]:
+    """List saved voice contacts for WhatsApp and Email."""
+    ctx = context or {}
+    mem = ctx.get("memory")
+    if mem is None or not hasattr(mem, "all_preferences"):
+        return {"ok": True, "contacts": {}, "output": "Abhi koi contact saved nahi hai, Boss."}
+    prefs = mem.all_preferences() or {}
+    book: Dict[str, Dict[str, str]] = {}
+    for k, v in prefs.items():
+        if k.startswith("contact_"):
+            nm = k[len("contact_"):].replace("_", " ").title()
+            book.setdefault(nm, {})["phone"] = str(v)
+        elif k.startswith("email_"):
+            nm = k[len("email_"):].replace("_", " ").title()
+            book.setdefault(nm, {})["email"] = str(v)
+    if not book:
+        return {"ok": True, "contacts": {}, "output": "Abhi koi contact saved nahi hai Boss. Boliye: 'Papa ka number 9876543210 save karo'."}
+    lines = []
+    for nm, info in sorted(book.items()):
+        details = ", ".join(f"{k}: {v}" for k, v in info.items())
+        lines.append(f"- {nm} ({details})")
+    return {"ok": True, "contacts": book, "output": "Saved contacts:\n" + "\n".join(lines[:15])}
 
 
 def send_whatsapp(
@@ -212,7 +295,7 @@ def send_email(
     context: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, object]:
     """Send an email via SMTP STARTTLS/SSL after explicit voice/text confirmation."""
-    to_addr = (to or "").strip()
+    to_addr = _resolve_email_contact(to, context)
     subj = (subject or "Message from JARVIS").strip()
     content = (body or "").strip()
     if not to_addr or "@" not in to_addr or not content:
@@ -289,4 +372,13 @@ def execute(action: str, params: Dict[str, Any], context: Optional[Dict[str, Any
             confirmed=bool(prm.get("confirmed", False)),
             context=context,
         )
+    if act == "save_contact":
+        return save_contact(
+            name=str(prm.get("name") or ""),
+            phone=str(prm.get("phone") or ""),
+            email_addr=str(prm.get("email_addr") or prm.get("email") or ""),
+            context=context,
+        )
+    if act == "list_contacts":
+        return list_contacts(context=context)
     return {"ok": False, "error": f"Unknown comms_skill action: {act}"}

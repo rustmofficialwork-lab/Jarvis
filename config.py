@@ -249,9 +249,13 @@ class JarvisConfig:
     email_smtp_host: str = "smtp.gmail.com"
     email_smtp_port: int = 587
 
+    # Hardware & OS convenience
+    voice_input_device: str = ""
+    start_with_windows: bool = False
+
     # Auto-update
     auto_update: bool = False
-    github_repo: str = ""
+    github_repo: str = "rustmofficialwork-lab/Jarvis"
 
     # Version
     browser_auto_install: bool = False
@@ -374,8 +378,10 @@ class JarvisConfig:
             email_imap_host=os.environ.get("JARVIS_EMAIL_IMAP_HOST", "imap.gmail.com").strip() or "imap.gmail.com",
             email_smtp_host=os.environ.get("JARVIS_EMAIL_SMTP_HOST", "smtp.gmail.com").strip() or "smtp.gmail.com",
             email_smtp_port=_parse_int(os.environ.get("JARVIS_EMAIL_SMTP_PORT"), 587),
+            voice_input_device=os.environ.get("VOICE_INPUT_DEVICE", "").strip(),
+            start_with_windows=_parse_bool(os.environ.get("JARVIS_START_WITH_WINDOWS"), False),
             auto_update=_parse_bool(os.environ.get("JARVIS_AUTO_UPDATE"), False),
-            github_repo=os.environ.get("JARVIS_GITHUB_REPO", "").strip(),
+            github_repo=os.environ.get("JARVIS_GITHUB_REPO", "rustmofficialwork-lab/Jarvis").strip() or "rustmofficialwork-lab/Jarvis",
             browser_auto_install=_parse_bool(os.environ.get("JARVIS_BROWSER_AUTO_INSTALL"), False),
             auto_backup=_parse_bool(os.environ.get("JARVIS_AUTO_BACKUP"), True),
             version=ver.get("version", "5.9.1"),

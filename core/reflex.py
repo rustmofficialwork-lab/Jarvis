@@ -204,6 +204,38 @@ class ReflexEngine:
         if re.search(r"\b(?:unread\s+emails?|check\s+(?:my\s+)?emails?|emails?\s+(?:summarize|padho|batao|check\s+karo)|mere\s+emails?)\b", low):
             return ReflexMatch("comms_skill", "read_unread_emails", {"limit": 5})
 
+        # Voice Contacts Book ("Papa ka number 9876543210 save karo", "Rahul ka email rahul@gmail.com save karo", "mere contacts batao")
+        m_cph = re.search(
+            r"^([a-zA-Z\s]{2,28}?)\s+ka\s+(?:phone\s+)?(?:number|no\.?)\s+(\+?\d[\d\s\-]{8,16})\s+save\s+kar(?:o|\s+do)\b",
+            text,
+            flags=re.IGNORECASE,
+        )
+        if not m_cph:
+            m_cph = re.search(
+                r"\bsave\s+(?:contact\s+)?([a-zA-Z\s]{2,28}?)(?:'s)?\s+(?:phone\s+|number\s+)?(\+?\d[\d\s\-]{8,16})\b",
+                text,
+                flags=re.IGNORECASE,
+            )
+        if m_cph:
+            return ReflexMatch("comms_skill", "save_contact", {"name": m_cph.group(1).strip(), "phone": m_cph.group(2).strip()})
+
+        m_cem = re.search(
+            r"^([a-zA-Z\s]{2,28}?)\s+ka\s+email\s+([^\s@]+@[^\s@]+\.[^\s@]+)\s+save\s+kar(?:o|\s+do)\b",
+            text,
+            flags=re.IGNORECASE,
+        )
+        if not m_cem:
+            m_cem = re.search(
+                r"\bsave\s+email\s+(?:for\s+)?([a-zA-Z\s]{2,28}?)\s+([^\s@]+@[^\s@]+\.[^\s@]+)\b",
+                text,
+                flags=re.IGNORECASE,
+            )
+        if m_cem:
+            return ReflexMatch("comms_skill", "save_contact", {"name": m_cem.group(1).strip(), "email_addr": m_cem.group(2).strip()})
+
+        if re.search(r"\b(?:my\s+contacts|saved\s+contacts|list\s+contacts|mere\s+(?:saved\s+)?contacts|contacts\s+batao|contacts\s+dikhao)\b", low):
+            return ReflexMatch("comms_skill", "list_contacts", {})
+
         # Price comparison ("Amazon aur Flipkart par Sony XM5 ka price compare karo", "compare price of iPhone 16")
         m_cmp = re.search(
             r"\b(?:amazon|flipkart).{0,25}\b(?:par|pe|on)\s+(.+?)\s+(?:ka\s+)?price\s+compare\b",

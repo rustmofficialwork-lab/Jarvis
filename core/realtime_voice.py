@@ -51,6 +51,7 @@ class VoiceConfig:
     max_utterance_sec: float = 12.0
     wake_threshold: float = 0.55
     follow_up_window_sec: float = 10.0
+    input_device: str = ""
     tinyasr_threads: int = 4
     tinyasr_cache_dir: str = ""
     tinyasr_context: str = (
@@ -328,6 +329,45 @@ class RealtimeVoiceController:
             except queue.Empty:
                 return
 
+    @staticmethod
+    def list_input_devices() -> list[dict]:
+        """List available system microphone input devices for the Dashboard picker."""
+        if sd is None:
+            return []
+        try:
+            devices = sd.query_devices()
+            default_in = None
+            try:
+                def_dev = getattr(sd.default, "device", None)
+                if isinstance(def_dev, (list, tuple)) and len(def_dev) >= 1:
+                    default_in = def_dev[0]
+            except Exception:
+                default_in = None
+            out: list[dict] = []
+            for idx, d in enumerate(devices):
+                if int(d.get("max_input_channels", 0) or 0) > 0:
+                    out.append({
+                        "index": idx,
+                        "name": str(d.get("name") or f"Mic {idx}").strip(),
+                        "is_default": (idx == default_in),
+                    })
+            return out
+        except Exception as exc:
+            log.debug("Could not enumerate input devices: %s", exc)
+            return []
+
+    def _resolve_input_device(self):
+        raw = (self.cfg.input_device or "").strip()
+        if not raw or raw.lower() in {"default", "auto", "system"}:
+            return None
+        if raw.isdigit():
+            return int(raw)
+        low = raw.lower()
+        for dev in self.list_input_devices():
+            if low in str(dev.get("name", "")).lower():
+                return int(dev["index"])
+        return None
+
     def _open_stream(self) -> None:
         def callback(indata, frames, time_info, status):
             if status:
@@ -341,9 +381,17 @@ class RealtimeVoiceController:
                         self._frames.put_nowait(bytes(indata))
                     except queue.Empty:
                         pass
-        self._stream = sd.RawInputStream(samplerate=self.cfg.sample_rate,
-            blocksize=int(self.cfg.sample_rate * self.cfg.frame_ms / 1000),
-            channels=1, dtype="int16", callback=callback)
+        stream_kwargs = {
+            "samplerate": self.cfg.sample_rate,
+            "blocksize": int(self.cfg.sample_rate * self.cfg.frame_ms / 1000),
+            "channels": 1,
+            "dtype": "int16",
+            "callback": callback,
+        }
+        chosen_dev = self._resolve_input_device()
+        if chosen_dev is not None:
+            stream_kwargs["device"] = chosen_dev
+        self._stream = sd.RawInputStream(**stream_kwargs)
         self._stream.start()
 
     def _close_stream(self) -> None:

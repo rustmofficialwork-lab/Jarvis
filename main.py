@@ -157,6 +157,8 @@ class JarvisApp:
             hud_toggle_fn=self._dashboard_toggle_hud,
             chat_fn=self._hud_submit_command,
             routine_delete_fn=self._dashboard_delete_routine,
+            test_voice_fn=self._dashboard_test_voice,
+            update_check_fn=self._dashboard_check_update,
         )
         self.tray = DesktopTrayIcon(
             enabled=not self.headless,
@@ -198,6 +200,7 @@ class JarvisApp:
                 barge_in_enabled=self.config.voice_barge_in_enabled,
                 dedup_window_sec=self.config.voice_dedup_window_sec,
                 follow_up_window_sec=self.config.voice_follow_up_sec,
+                input_device=self.config.voice_input_device,
                 tinyasr_cache_dir=str(self.config.data_dir / "models" / "tinyasr"),
             ),
             cue_fn=lambda kind, cmd="": self.brain.persona.pick_cue(kind, self.config.voice_language_mode, command=cmd),
@@ -279,6 +282,21 @@ class JarvisApp:
         ok = self.routines.delete_routine(routine_id)
         return {"ok": ok, "routines": self.routines.list_routines()}
 
+    def _dashboard_test_voice(self) -> Dict[str, object]:
+        """Play a quick sci-fi chime + male voice greeting to verify speakers & selected TTS voice."""
+        if not self.headless:
+            self.sound_cues.play("wake")
+            self.voice.speak("Hello Boss! Main JARVIS bol raha hoon, audio systems online hain.", blocking=False)
+        return {
+            "ok": True,
+            "voice": self.config.tts_voice,
+            "detail": f"Voice test played ({self.config.tts_voice}).",
+        }
+
+    def _dashboard_check_update(self) -> Dict[str, object]:
+        """Check GitHub Releases for a newer JARVIS Windows release."""
+        return check_for_update(self.config.github_repo)
+
     def _open_settings(self) -> None:
         """Open JARVIS in a proper standalone native desktop app window."""
         if self.dashboard.start(open_browser=False):
@@ -301,6 +319,8 @@ class JarvisApp:
     def _dashboard_get_settings(self) -> Dict[str, object]:
         """Return non-secret settings, boolean provider state, and masked key previews for the Dashboard."""
         from core.secure_store import mask_secret
+        from core.win_startup import get_startup_enabled
+        startup_on = get_startup_enabled() if os.name == "nt" else bool(self.config.start_with_windows)
         return {
             "version": self.config.version,
             "providers": {
@@ -326,9 +346,12 @@ class JarvisApp:
             "voice_follow_up_sec": self.config.voice_follow_up_sec,
             "voice_language_mode": self.config.voice_language_mode,
             "voice_stt_provider": self.config.voice_stt_provider,
+            "voice_input_device": self.config.voice_input_device,
+            "input_devices": RealtimeVoiceController.list_input_devices(),
             "voice_barge_in_enabled": self.config.voice_barge_in_enabled,
             "voice_allow_online_stt": self.config.voice_allow_online_stt,
             "voice_auto_start": self.config.voice_auto_start,
+            "start_with_windows": startup_on,
             "hud_enabled": self.config.hud_enabled,
             "sound_cues_enabled": self.config.sound_cues_enabled,
             "proactive_enabled": self.config.proactive_enabled,
@@ -399,10 +422,15 @@ class JarvisApp:
                         else:
                             save_env_key(env_key, val, env_path)
                             setattr(self.config, attr, val)
+            if "voice_input_device" in prefs:
+                dev_val = str(prefs.get("voice_input_device") or "").strip()
+                save_env_key("VOICE_INPUT_DEVICE", dev_val, env_path)
+                self.config.voice_input_device = dev_val
             bool_map = {
                 "voice_auto_start": "VOICE_AUTO_START",
                 "voice_barge_in_enabled": "VOICE_BARGE_IN_ENABLED",
                 "voice_allow_online_stt": "VOICE_ALLOW_ONLINE_STT",
+                "start_with_windows": "JARVIS_START_WITH_WINDOWS",
                 "hud_enabled": "JARVIS_HUD_ENABLED",
                 "sound_cues_enabled": "JARVIS_SOUND_CUES_ENABLED",
                 "proactive_enabled": "JARVIS_PROACTIVE_ENABLED",
@@ -414,6 +442,11 @@ class JarvisApp:
                     val = bool(prefs[attr])
                     save_env_key(env_key, "true" if val else "false", env_path)
                     setattr(self.config, attr, val)
+                    if attr == "start_with_windows":
+                        from core.win_startup import set_startup_enabled
+                        st_res = set_startup_enabled(val, base_dir=self.config.base_dir)
+                        if not st_res.get("ok"):
+                            return {"ok": False, "error": str(st_res.get("error") or "Startup toggle failed")}
 
         self.reload_runtime_config()
         if isinstance(prefs, dict) and "hud_enabled" in prefs and not self.headless:
@@ -510,6 +543,7 @@ class JarvisApp:
             self.voice_ctrl.cfg.groq_api_key = self.config.groq_api_key
             self.voice_ctrl.cfg.barge_in_enabled = self.config.voice_barge_in_enabled
             self.voice_ctrl.cfg.follow_up_window_sec = self.config.voice_follow_up_sec
+            self.voice_ctrl.cfg.input_device = self.config.voice_input_device
             self.voice_ctrl._models_loaded = False
 
     def get_diagnostics_report(self) -> Dict[str, object]:

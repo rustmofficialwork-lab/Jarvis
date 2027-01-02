@@ -49,6 +49,8 @@ class StatusDashboard:
         hud_toggle_fn: Optional[Callable[[], Dict[str, object]]] = None,
         chat_fn: Optional[Callable[[str], str]] = None,
         routine_delete_fn: Optional[Callable[[object], Dict[str, object]]] = None,
+        test_voice_fn: Optional[Callable[[], Dict[str, object]]] = None,
+        update_check_fn: Optional[Callable[[], Dict[str, object]]] = None,
     ):
         self.host = host
         self.port = port
@@ -63,6 +65,8 @@ class StatusDashboard:
         self.hud_toggle_fn = hud_toggle_fn
         self.chat_fn = chat_fn
         self.routine_delete_fn = routine_delete_fn
+        self.test_voice_fn = test_voice_fn
+        self.update_check_fn = update_check_fn
         self.csrf_token = secrets.token_urlsafe(24)
         self._server: Optional[ThreadingHTTPServer] = None
         self._thread: Optional[threading.Thread] = None
@@ -176,8 +180,30 @@ class StatusDashboard:
         auto_mic_checked = "checked" if bool(settings.get("voice_auto_start", False)) else ""
         sound_cues_checked = "checked" if bool(settings.get("sound_cues_enabled", True)) else ""
         online_stt_checked = "checked" if bool(settings.get("voice_allow_online_stt", False)) else ""
+        start_win_checked = "checked" if bool(settings.get("start_with_windows", False)) else ""
         orb_checked = "checked" if hud_on else ""
         mic_checked = "checked" if v_on else ""
+
+        cur_mic = str(settings.get("voice_input_device", "") or "").strip()
+        raw_mics = settings.get("input_devices", []) if isinstance(settings.get("input_devices"), list) else []
+        mic_opts_list = [f"<option value='' {'selected' if not cur_mic else ''}>System Default Microphone</option>"]
+        seen_mic_vals = {""}
+        for dev in raw_mics[:20]:
+            if isinstance(dev, dict):
+                idx_str = str(dev.get("index", ""))
+                dname = str(dev.get("name") or f"Mic {idx_str}").strip()
+                suffix = " (Default)" if dev.get("is_default") else ""
+                if idx_str and idx_str not in seen_mic_vals:
+                    seen_mic_vals.add(idx_str)
+                    sel = "selected" if (cur_mic == idx_str or (cur_mic and cur_mic.lower() in dname.lower())) else ""
+                    mic_opts_list.append(
+                        f"<option value='{html.escape(idx_str, quote=True)}' {sel}>{html.escape(dname + suffix)}</option>"
+                    )
+        if cur_mic and cur_mic not in seen_mic_vals:
+            mic_opts_list.append(
+                f"<option value='{html.escape(cur_mic, quote=True)}' selected>{html.escape(cur_mic)} (Saved)</option>"
+            )
+        mic_device_opts = "".join(mic_opts_list)
 
         email_addr = html.escape(str(settings.get("email_address") or ""), quote=True)
         email_configured = bool(settings.get("email_configured", False))
@@ -325,6 +351,12 @@ class StatusDashboard:
   .notice {{ background: rgba(251,191,36,.12); border: 1px solid rgba(251,191,36,.35); color: #fde68a; padding: 12px 16px; border-radius: 12px; font-size: .86rem; margin-bottom: 18px; }}
   .mission-list {{ display: flex; flex-direction: column; gap: 10px; }}
   .mission-item {{ display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 11px 14px; font-size: .88rem; }}
+  .chat-log {{ display: flex; flex-direction: column; gap: 10px; min-height: 240px; max-height: 420px; overflow-y: auto; padding: 12px; background: #050c17; border: 1px solid var(--border); border-radius: 12px; margin-bottom: 12px; }}
+  .chat-msg {{ padding: 10px 14px; border-radius: 12px; font-size: .9rem; line-height: 1.48; white-space: pre-wrap; max-width: 88%; }}
+  .chat-msg.user {{ align-self: flex-end; background: rgba(14,165,233,.22); border: 1px solid rgba(56,189,248,.4); }}
+  .chat-msg.bot {{ align-self: flex-start; background: var(--surface-2); border: 1px solid var(--border); }}
+  .update-banner {{ display: none; align-items: center; justify-content: space-between; gap: 12px; background: rgba(0,217,255,.10); border: 1px solid var(--border-strong); color: #e0f9ff; padding: 12px 16px; border-radius: 12px; margin-bottom: 16px; font-size: .88rem; }}
+  .update-banner a {{ color: #00e5ff; font-weight: 700; text-decoration: none; }}
   .toast {{ position: fixed; bottom: 22px; right: 24px; background: #0d233a; border: 1px solid var(--cyan); color: #fff; padding: 11px 17px; border-radius: 12px; font-size: .86rem; box-shadow: 0 10px 30px rgba(0,0,0,.48); display: none; z-index: 99; }}
   @media (max-width: 720px) {{
     body {{ padding: 16px; }}
@@ -347,11 +379,17 @@ class StatusDashboard:
         <div class="sub">v{cfg_version}</div>
       </div>
     </div>
-    <button type="button" class="btn-ghost" style="border-color:rgba(251,113,133,.45);color:#fecdd3;" onclick="quitJarvis()">Quit</button>
+    <div class="btn-group">
+      <button type="button" class="btn-ghost" onclick="checkUpdate(this)">Check Updates</button>
+      <button type="button" class="btn-ghost" style="border-color:rgba(251,113,133,.45);color:#fecdd3;" onclick="quitJarvis()">Quit</button>
+    </div>
   </header>
+
+  <div id="update-banner" class="update-banner"></div>
 
   <nav class="tabs">
     <button type="button" class="tab active" onclick="showTab('voice', this)">Voice & Controls</button>
+    <button type="button" class="tab" onclick="showTab('chat', this)">Command / Chat</button>
     <button type="button" class="tab" onclick="showTab('apis', this)">API Keys</button>
   </nav>
 
@@ -392,6 +430,16 @@ class StatusDashboard:
         </div>
         <div class="switch-row">
           <div>
+            <div class="switch-title">Start with Windows</div>
+            <div class="muted small">PC on hote hi JARVIS apne aap launch ho</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="opt-start_with_windows" {start_win_checked} onchange="saveStartWithWindows(this)" />
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="switch-row">
+          <div>
             <div class="switch-title">Sci-Fi Sound Cues</div>
             <div class="muted small">Wake aur mission complete par Iron-Man chime</div>
           </div>
@@ -421,6 +469,10 @@ class StatusDashboard:
           <select id="opt-tts_voice">{voice_opts}</select>
         </div>
         <div class="field">
+          <label for="opt-voice_input_device">Microphone Device</label>
+          <select id="opt-voice_input_device">{mic_device_opts}</select>
+        </div>
+        <div class="field">
           <label for="opt-voice_wake_word">Wake Word</label>
           <input type="text" id="opt-voice_wake_word" value="{html.escape(str(settings.get('voice_wake_word', 'hey jarvis')))}" />
         </div>
@@ -433,7 +485,8 @@ class StatusDashboard:
           </select>
         </div>
       </div>
-      <div style="display:flex; justify-content:flex-end; margin-top:6px;">
+      <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:6px;">
+        <button type="button" class="btn-ghost" onclick="testVoice()">Test Voice</button>
         <button type="button" onclick="savePreferences()">Save Settings</button>
       </div>
     </div>
@@ -446,6 +499,19 @@ class StatusDashboard:
     <div class="card">
       <h2>Custom Voice Routines</h2>
       <div id="live-routines-list" class="mission-list">{initial_routines_html}</div>
+    </div>
+  </section>
+
+  <section id="panel-chat" class="panel">
+    <div class="card">
+      <h2>Silent Command / Text Chat</h2>
+      <div id="chat-log" class="chat-log">
+        <div class="chat-msg bot">Hello Boss! Bina mic ke bhi koi bhi command yahan type kar sakte hain — jaise &ldquo;morning protocol&rdquo;, &ldquo;Papa ka number 9876543210 save karo&rdquo;, ya &ldquo;Downloads folder smart organize karo&rdquo;.</div>
+      </div>
+      <div class="key-row" style="margin-top:0;">
+        <input type="text" id="chat-input" placeholder="JARVIS ko command likho aur Enter dabao..." autocomplete="off" onkeydown="if(event.key==='Enter') sendChatCmd()" />
+        <button type="button" id="chat-send-btn" onclick="sendChatCmd()">Send</button>
+      </div>
     </div>
   </section>
 
@@ -674,6 +740,82 @@ async function saveOnlineStt(el) {{
   toast(out.ok ? (val ? 'Hybrid Groq Whisper STT ON' : 'Offline TinyASR Only') : 'Save failed', !!out.ok);
 }}
 
+async function saveStartWithWindows(el) {{
+  const val = el ? !!el.checked : false;
+  const {{ out }} = await apiPost('/api/save-settings', {{ prefs: {{ start_with_windows: val }} }});
+  if (out.ok) {{
+    toast(val ? 'Start with Windows ON' : 'Start with Windows OFF');
+  }} else {{
+    if (el) el.checked = !val;
+    toast('Startup toggle failed: ' + (out.error || 'unknown'), false);
+  }}
+}}
+
+async function testVoice() {{
+  const {{ out }} = await apiPost('/api/test-voice', {{}});
+  toast(out.ok ? (out.detail || 'Testing voice...') : ('Voice test failed: ' + (out.error || 'unavailable')), !!out.ok);
+}}
+
+async function checkUpdate(btn) {{
+  if (btn) {{ btn.disabled = true; btn.textContent = 'Checking…'; }}
+  const {{ out }} = await apiPost('/api/check-update', {{}});
+  if (btn) {{ btn.disabled = false; btn.textContent = 'Check Updates'; }}
+  const banner = document.getElementById('update-banner');
+  if (!out.ok) {{
+    toast('Update check failed: ' + (out.reason || out.error || 'offline'), false);
+    return;
+  }}
+  if (out.update_available) {{
+    const dlUrl = out.setup_exe_url || out.release_url || '';
+    if (banner) {{
+      banner.textContent = '';
+      const span = document.createElement('span');
+      span.textContent = 'New JARVIS update available: ' + (out.latest_tag || out.latest_version);
+      banner.appendChild(span);
+      if (dlUrl) {{
+        const a = document.createElement('a');
+        a.href = dlUrl;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.textContent = 'Download JARVIS-Setup.exe →';
+        banner.appendChild(a);
+      }}
+      banner.style.display = 'flex';
+    }}
+    toast('New update available: ' + (out.latest_tag || out.latest_version));
+  }} else {{
+    if (banner) banner.style.display = 'none';
+    toast('JARVIS is up to date (' + (out.latest_tag || out.current_version) + ').');
+  }}
+}}
+
+function appendChatMsg(text, who) {{
+  const log = document.getElementById('chat-log');
+  if (!log) return;
+  const div = document.createElement('div');
+  div.className = 'chat-msg ' + (who === 'user' ? 'user' : 'bot');
+  div.textContent = String(text || '');
+  log.appendChild(div);
+  log.scrollTop = log.scrollHeight;
+}}
+
+async function sendChatCmd() {{
+  const inp = document.getElementById('chat-input');
+  const btn = document.getElementById('chat-send-btn');
+  const msg = inp ? inp.value.trim() : '';
+  if (!msg) return;
+  if (inp) inp.value = '';
+  appendChatMsg(msg, 'user');
+  if (btn) {{ btn.disabled = true; btn.textContent = '...'; }}
+  const {{ out }} = await apiPost('/api/chat', {{ message: msg }});
+  if (btn) {{ btn.disabled = false; btn.textContent = 'Send'; }}
+  if (out.ok) {{
+    appendChatMsg(out.reply || 'Done.', 'bot');
+  }} else {{
+    appendChatMsg('Error: ' + (out.error || 'Could not process command'), 'bot');
+  }}
+}}
+
 async function saveEmailConfig() {{
   const addrEl = document.getElementById('opt-email_address');
   const pwdEl = document.getElementById('key-email_app_password');
@@ -740,7 +882,7 @@ function renderRoutinesList(routines) {{
 
 async function savePreferences() {{
   const prefs = {{}};
-  ['tts_voice', 'voice_wake_word', 'voice_language_mode'].forEach(id => {{
+  ['tts_voice', 'voice_input_device', 'voice_wake_word', 'voice_language_mode'].forEach(id => {{
     const el = document.getElementById('opt-' + id);
     if (el) prefs[id] = typeof el.value === 'string' ? el.value.trim() : el.value;
   }});
@@ -888,7 +1030,7 @@ setInterval(refreshLiveStatus, 3000);
 
             def do_POST(self) -> None:  # noqa: N802
                 route = urlsplit(self.path).path
-                if route not in {"/api/rollback", "/api/save-settings", "/api/test-provider", "/api/prune-memory", "/api/quit", "/api/voice-toggle", "/api/hud-toggle", "/api/chat", "/api/routine-delete"}:
+                if route not in {"/api/rollback", "/api/save-settings", "/api/test-provider", "/api/prune-memory", "/api/quit", "/api/voice-toggle", "/api/hud-toggle", "/api/chat", "/api/routine-delete", "/api/test-voice", "/api/check-update"}:
                     self.send_response(404)
                     self.end_headers()
                     return
@@ -1022,6 +1164,28 @@ setInterval(refreshLiveStatus, 3000);
                     try:
                         res = dash.routine_delete_fn(rid)
                         self._send_json(200 if res.get("ok") else 400, res)
+                    except Exception as exc:
+                        self._send_json(500, {"ok": False, "error": str(exc)})
+                    return
+
+                if route == "/api/test-voice":
+                    if not dash.test_voice_fn:
+                        self._send_json(501, {"ok": False, "error": "Voice test API not configured"})
+                        return
+                    try:
+                        res = dash.test_voice_fn()
+                        self._send_json(200 if res.get("ok", True) else 400, res)
+                    except Exception as exc:
+                        self._send_json(500, {"ok": False, "error": str(exc)})
+                    return
+
+                if route == "/api/check-update":
+                    if not dash.update_check_fn:
+                        self._send_json(501, {"ok": False, "error": "Update check API not configured"})
+                        return
+                    try:
+                        res = dash.update_check_fn()
+                        self._send_json(200, res)
                     except Exception as exc:
                         self._send_json(500, {"ok": False, "error": str(exc)})
                     return
