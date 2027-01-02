@@ -17,7 +17,7 @@ STATE_COLORS: Dict[str, tuple[str, str, str]] = {
     "LISTENING": ("#00e5ff", "#064e78", "#7dd3fc"),
     "THINKING": ("#00e5ff", "#083344", "#a5f3fc"),
     "SPEAKING": ("#38bdf8", "#0c4a6e", "#bae6fd"),
-    "ERROR": ("#38bdf8", "#0c4a6e", "#7dd3fc"),
+    "ERROR": ("#f43f5e", "#4c0519", "#fda4af"),
 }
 
 
@@ -53,13 +53,20 @@ def _draw_iron_hud_reticle(
 
     o_rgb = _hex_to_rgb(outer_c)      # Bright cyan (#00d9ff / #00e5ff)
     a_rgb = _hex_to_rgb(accent_c)     # Ice cyan (#67e8f9 / #a5f3fc)
-    cobalt = (29, 98, 255)            # Deep Stark electric blue
-    white_cyan = (232, 252, 255)      # Hot specular core
+    cobalt = (190, 18, 60) if state == "ERROR" else (29, 98, 255)
+    white_cyan = (255, 228, 234) if state == "ERROR" else (232, 252, 255)
     sc = radius / 48.0
 
     spin_mult = 2.2 if state == "THINKING" else (1.45 if state in {"LISTENING", "SPEAKING"} else 0.65)
     ang = (t * 42.0 * spin_mult) % 360.0
     rev = (-ang * 0.65) % 360.0
+
+    # 0. Crisp dark obsidian glass lens inside the main HUD body (guarantees 100% clickable hit-area on Windows -transparentcolor)
+    disc = Image.new("RGBA", base_rgba.size, (0, 0, 0, 0))
+    dd = ImageDraw.Draw(disc)
+    r_lens = radius * 0.74
+    dd.ellipse([cx - r_lens, cy - r_lens, cx + r_lens, cy + r_lens], fill=(5, 11, 24, 238))
+    base_rgba.alpha_composite(disc)
 
     # 1. Subtle deep-cobalt optical aura (keeps dark contrast crisp, never muddy)
     for r_m, col, alpha, w_m in (
@@ -962,17 +969,18 @@ class FloatingHUD:
 
             canvas = tk.Canvas(
                 root, width=size, height=size, bg=bg_key,
-                highlightthickness=0, bd=0,
+                highlightthickness=0, bd=0, cursor="hand2",
             )
             canvas.pack()
 
-            drag = {"x": 0, "y": 0, "origin_x": 0, "origin_y": 0, "moved": False}
+            drag = {"x": 0, "y": 0, "origin_x": 0, "origin_y": 0, "moved": False, "pressed": False, "last_click": 0.0}
             layout_state = {"expanded": False, "expand_left": False, "anchor_x": init_x, "anchor_y": init_y}
             banner_w = int(round(size * 1.08))
 
             bot_photo = None
             bot_sz = 112
             _img_holder: Dict[str, object] = {"photo": bot_photo}
+            _img_item: Dict[str, object] = {"id": None}
             _pil_ok = True
             try:
                 from PIL import Image, ImageDraw, ImageFilter, ImageTk  # noqa: F401
@@ -990,19 +998,25 @@ class FloatingHUD:
                 threading.Thread(target=_bg, name="jarvis-hud-action", daemon=True).start()
 
             def on_press(event):
-                drag["x"], drag["y"] = event.x, event.y
+                drag["x"], drag["y"] = event.x_root, event.y_root
                 drag["origin_x"], drag["origin_y"] = root.winfo_x(), root.winfo_y()
                 drag["moved"] = False
+                drag["pressed"] = True
 
             def on_motion(event):
-                dx = event.x - drag["x"]
-                dy = event.y - drag["y"]
-                if abs(dx) > 4 or abs(dy) > 4:
+                if not drag["pressed"]:
+                    return
+                dx = event.x_root - drag["x"]
+                dy = event.y_root - drag["y"]
+                if abs(dx) > 10 or abs(dy) > 10:
                     drag["moved"] = True
                 if drag["moved"]:
                     root.geometry(f"+{drag['origin_x'] + dx}+{drag['origin_y'] + dy}")
 
             def on_release(_event):
+                if not drag["pressed"]:
+                    return
+                drag["pressed"] = False
                 if drag["moved"]:
                     drag["moved"] = False
                     cur_sz = 64 if self._compact else size
@@ -1015,6 +1029,11 @@ class FloatingHUD:
                     save_x = (nx + banner_w) if (layout_state["expanded"] and layout_state["expand_left"]) else nx
                     self._save_position(save_x, ny)
                     return
+                import time as _time
+                now = _time.monotonic()
+                if now - float(drag["last_click"]) < 0.35:
+                    return
+                drag["last_click"] = now
                 _run_callback(self.on_toggle_listen)
 
             canvas.bind("<ButtonPress-1>", on_press)
@@ -1028,6 +1047,7 @@ class FloatingHUD:
             def animate():
                 if not self._running:
                     _img_holder["photo"] = None
+                    _img_item["id"] = None
                     root.destroy()
                     return
                 while True:
@@ -1037,6 +1057,7 @@ class FloatingHUD:
                         break
                     if item == "__QUIT__":
                         _img_holder["photo"] = None
+                        _img_item["id"] = None
                         root.destroy()
                         return
                     self.state = item
@@ -1083,8 +1104,6 @@ class FloatingHUD:
                 pulse = (math.sin(t * 2.2) + 1.0) * 0.5
                 outer_c, inner_c, accent_c = STATE_COLORS.get(self.state, STATE_COLORS["IDLE"])
 
-                canvas.delete("all")
-
                 if _pil_ok:
                     try:
                         from PIL import ImageTk
@@ -1114,15 +1133,25 @@ class FloatingHUD:
                             )
                         live_photo = ImageTk.PhotoImage(frame)
                         _img_holder["photo"] = live_photo
-                        canvas.create_image(cx, cy, image=live_photo, anchor="center")
+                        existing_item = _img_item["id"]
+                        if existing_item is None:
+                            _img_item["id"] = canvas.create_image(cx, cy, image=live_photo, anchor="center")
+                        else:
+                            canvas.itemconfig(existing_item, image=live_photo)
+                            canvas.coords(existing_item, cx, cy)
                     except Exception as exc:
                         logging.getLogger("jarvis.hud").debug("Orb PIL render failed: %s", exc)
+                        canvas.delete("all")
+                        _img_item["id"] = None
                         r = (cur_sz * 0.34) + pulse * 2.0
-                        canvas.create_oval(cx - r, cy - r, cx + r, cy + r, outline=outer_c, width=2.5)
+                        canvas.create_oval(cx - r, cy - r, cx + r, cy + r, fill="#050b18", outline=outer_c, width=2.5)
                 else:
+                    canvas.delete("all")
+                    _img_item["id"] = None
                     # Matching pure-Tk Marvel JARVIS holographic orb (consistent before & after Pillow install)
                     scale = render_sz / 96.0
                     halo_r = (30 + pulse * (2.6 if self.state in {"LISTENING", "SPEAKING"} else 1.4)) * scale
+                    canvas.create_oval(cx - halo_r, cy - halo_r, cx + halo_r, cy + halo_r, fill="#050b18", outline="")
                     canvas.create_oval(cx - halo_r - 5 * scale, cy - halo_r - 5 * scale, cx + halo_r + 5 * scale, cy + halo_r + 5 * scale, outline=outer_c, width=1.4)
                     canvas.create_oval(cx - halo_r - 1.5 * scale, cy - halo_r - 1.5 * scale, cx + halo_r + 1.5 * scale, cy + halo_r + 1.5 * scale, outline=outer_c, width=2.0)
                     angle = (t * (145 if self.state == "THINKING" else 68)) % 360

@@ -352,6 +352,68 @@ class TestVoiceAutomationAndParallelTools(unittest.TestCase):
         run_src = inspect.getsource(bootstrap_launcher.run_checked)
         self.assertIn("stdin=subprocess.DEVNULL", run_src)
 
+    def test_orb_clickable_hit_area_and_voice_toggle_recovery(self) -> None:
+        import inspect
+        import math
+        import time
+        from unittest import mock
+        import core.hud as hud_mod
+        import core.realtime_voice as rv_mod
+
+        # 1. ERROR state must be visually distinct from IDLE
+        self.assertNotEqual(hud_mod.STATE_COLORS["ERROR"][0], hud_mod.STATE_COLORS["IDLE"][0])
+
+        # 2. Click/drag uses screen-relative x_root/y_root and in-place itemconfig (never destroys canvas item mid-click)
+        hud_src = inspect.getsource(hud_mod.FloatingHUD._run_tk)
+        self.assertIn("event.x_root", hud_src)
+        self.assertIn("event.y_root", hud_src)
+        self.assertIn("canvas.itemconfig(", hud_src)
+
+        # 3. Rendered orb interior (r <= 0.70 * R) must have ZERO transparent key (#010203) pixels
+        img = hud_mod._render_orb_pil(112, 0.25, 0.5, "#00d9ff", "#074b72", "#67e8f9", "#010203", "IDLE")
+        cx = cy = img.size[0] / 2.0
+        radius = img.size[0] * 0.46
+        transparent_inside = 0
+        for y in range(img.size[1]):
+            for x in range(img.size[0]):
+                if math.hypot(x + 0.5 - cx, y + 0.5 - cy) <= radius * 0.70:
+                    if img.getpixel((x, y)) == (1, 2, 3):
+                        transparent_inside += 1
+        self.assertEqual(transparent_inside, 0)
+
+        # 4. RealtimeVoiceController recovers cleanly on immediate re-enable after _open_stream failure
+        alerts: list[str] = []
+        statuses: list[tuple[str, str]] = []
+        ctrl = RealtimeVoiceController(
+            command_handler=lambda text: f"ok:{text}",
+            tts_speak=lambda text: alerts.append(text),
+            status_callback=lambda st, detail: statuses.append((st, detail)),
+            config=VoiceConfig(allow_online_stt=True, groq_api_key="gsk_test_key"),
+        )
+        fake_sd = mock.MagicMock()
+        fake_np = mock.MagicMock()
+        try:
+            with mock.patch.object(rv_mod, "sd", fake_sd), mock.patch.object(rv_mod, "np", fake_np):
+                with mock.patch.object(ctrl, "_open_stream", side_effect=RuntimeError("no mic")):
+                    self.assertTrue(ctrl.enable_listening())
+                    # Give _audio_loop a moment to hit _open_stream failure and cleanly set _stop
+                    deadline = time.monotonic() + 2.0
+                    while time.monotonic() < deadline and ctrl._enabled.is_set():
+                        time.sleep(0.02)
+                    self.assertFalse(ctrl._enabled.is_set())
+                    self.assertTrue(ctrl._stop.is_set())
+                    # Immediately re-clicking orb must NOT fail with "Previous voice worker is still shutting down"
+                    self.assertTrue(ctrl.enable_listening())
+                    deadline = time.monotonic() + 2.0
+                    while time.monotonic() < deadline and ctrl._enabled.is_set():
+                        time.sleep(0.02)
+        finally:
+            ctrl.shutdown()
+        self.assertTrue(any(st == "unavailable" for st, _ in statuses))
+        self.assertFalse(any("still shutting down" in detail for _, detail in statuses))
+        self.assertTrue(any("Microphone" in msg for msg in alerts))
+
 
 if __name__ == "__main__":
     unittest.main()
+

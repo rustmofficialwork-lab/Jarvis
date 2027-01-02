@@ -164,21 +164,41 @@ class RealtimeVoiceController:
         self._cue_thread = t
         t.start()
 
+    def _speak_alert_async(self, phrase: str) -> None:
+        text = (phrase or "").strip()
+        if not text or not self.tts_speak:
+            return
+
+        def _worker() -> None:
+            try:
+                self.tts_speak(text)
+            except Exception:
+                log.exception("Spoken alert failed")
+
+        threading.Thread(target=_worker, name="jarvis-voice-alert", daemon=True).start()
+
     def enable_listening(self) -> bool:
         if sd is None or np is None:
             self._status("unavailable", "Install sounddevice and numpy to enable microphone input.")
+            self._speak_alert_async("Microphone driver ready nahi hai Boss.")
             return False
         if self._enabled.is_set():
             return True
+        self._stop.set()
         for old_thread in (self._audio_thread, self._command_thread):
+            if old_thread and old_thread.is_alive() and old_thread is not threading.current_thread():
+                old_thread.join(timeout=1.2)
             if old_thread and old_thread.is_alive():
                 self._status("unavailable", "Previous voice worker is still shutting down; try voice on again shortly.")
                 return False
+        self._audio_thread = None
+        self._command_thread = None
         self._status("initializing", "Checking offline speech and wake-word models. Missing models will download automatically after microphone opt-in.")
         try:
             self._load_models()
         except Exception as exc:
             self._status("unavailable", f"Speech model initialization failed: {exc}")
+            self._speak_alert_async("Speech engine start nahi ho paaya Boss.")
             return False
         if self._backend == "none":
             detail = "No permitted STT backend is available. Install an offline model or enable online STT in Dashboard."
@@ -186,11 +206,7 @@ class RealtimeVoiceController:
                 detail += " " + "; ".join(self._initialization_errors)
             log.warning(detail)
             self._status("unavailable", detail)
-            if self.tts_speak:
-                threading.Thread(
-                    target=lambda: self.tts_speak("Mic backend ready nahi hai Boss, Dashboard check kar lein."),
-                    daemon=True,
-                ).start()
+            self._speak_alert_async("Mic backend ready nahi hai Boss, Dashboard check kar lein.")
             return False
         with self._lock:
             if self._enabled.is_set():
@@ -337,6 +353,8 @@ class RealtimeVoiceController:
                 except Exception as exc:
                     self._status("unavailable", f"Microphone unavailable: {exc}")
                     self._enabled.clear()
+                    self._stop.set()
+                    self._speak_alert_async("Microphone available nahi hai Boss, mic check kar lein.")
                     return
             try:
                 raw = self._frames.get(timeout=0.25)
