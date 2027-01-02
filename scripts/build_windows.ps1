@@ -27,20 +27,16 @@ foreach ($file in @("requirements.txt", "requirements-optional.txt", "version.js
   $source = Join-Path $repoRoot $file
   if (Test-Path $source -PathType Leaf) { Copy-Item $source -Destination $appStage }
 }
-$resourceDirs = @("core", "skills", "knowledge", "assets", "ui", "models", "voice_cues")
+$resourceDirs = @("core", "skills", "knowledge", "assets")
 foreach ($dir in $resourceDirs) {
   $source = Join-Path $repoRoot $dir
   if (Test-Path $source -PathType Container) {
     Copy-Item $source -Destination $appStage -Recurse
   }
 }
-# Ship only the tracked MCP example config; never package test-generated runtime data.
+# Create an empty runtime data folder; never package test-generated runtime data.
 $dataStage = Join-Path $appStage "data"
 New-Item -ItemType Directory -Path $dataStage -Force | Out-Null
-$dataExample = Join-Path $repoRoot "data\mcp_servers.example.json"
-if (Test-Path $dataExample -PathType Leaf) {
-  Copy-Item $dataExample -Destination $dataStage
-}
 # Exclude Python bytecode caches created by CI/test runs.
 Get-ChildItem -Path $appStage -Directory -Recurse -Filter "__pycache__" |
   Remove-Item -Recurse -Force

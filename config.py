@@ -141,12 +141,8 @@ def ensure_directories(base_dir: Path = BASE_DIR) -> None:
         "skills",
         "skills/drafts",
         "data",
-        "data/inbox",
         "knowledge",
-        "models",
-        "voice_cues",
         "workspace",
-        "sandbox",
         "snapshots",
         "logs",
     ):
@@ -176,7 +172,6 @@ class JarvisConfig:
     logs_dir: Path = field(default_factory=lambda: BASE_DIR / "logs")
     knowledge_dir: Path = field(default_factory=lambda: BASE_DIR / "knowledge")
     workspace_dir: Path = field(default_factory=lambda: BASE_DIR / "workspace")
-    sandbox_dir: Path = field(default_factory=lambda: BASE_DIR / "sandbox")
     snapshots_dir: Path = field(default_factory=lambda: BASE_DIR / "snapshots")
     skills_dir: Path = field(default_factory=lambda: BASE_DIR / "skills")
     drafts_dir: Path = field(default_factory=lambda: BASE_DIR / "skills" / "drafts")
@@ -214,7 +209,6 @@ class JarvisConfig:
     sound_cues_enabled: bool = True
     wake_word: str = "jarvis"
     tts_voice: str = "en-IN-PrabhatNeural"
-    stt_engine: str = "tinyasr"
     voice_auto_start: bool = False
     voice_wake_word: str = "hey jarvis"
     voice_language_mode: str = "hinglish"
@@ -224,8 +218,6 @@ class JarvisConfig:
     voice_barge_in_enabled: bool = True
     voice_dedup_window_sec: float = 4.0
     voice_follow_up_sec: float = 10.0
-    biometrics_enabled: bool = False
-    sensitive_pin: str = ""
 
     # Personality
     tone_mode: str = "auto"
@@ -234,13 +226,9 @@ class JarvisConfig:
     proactive_enabled: bool = True
     proactive_interval_sec: int = 120
 
-    # Dashboard & Multi-Device Bridge
+    # Dashboard
     dashboard_host: str = "127.0.0.1"
     dashboard_port: int = 8765
-    device_bridge_enabled: bool = False
-    device_bridge_host: str = "127.0.0.1"
-    device_bridge_port: int = 8766
-    device_bridge_token: str = ""
 
     # Email (IMAP/SMTP via encrypted SecureCredentialStore)
     email_address: str = ""
@@ -325,7 +313,6 @@ class JarvisConfig:
             logs_dir=root / "logs",
             knowledge_dir=root / "knowledge",
             workspace_dir=root / "workspace",
-            sandbox_dir=root / "sandbox",
             snapshots_dir=root / "snapshots",
             skills_dir=root / "skills",
             drafts_dir=root / "skills" / "drafts",
@@ -351,7 +338,6 @@ class JarvisConfig:
             sound_cues_enabled=_parse_bool(os.environ.get("JARVIS_SOUND_CUES_ENABLED"), True),
             wake_word=os.environ.get("JARVIS_WAKE_WORD", "jarvis").strip().lower(),
             tts_voice=ensure_male_tts_voice(os.environ.get("JARVIS_TTS_VOICE", "en-IN-PrabhatNeural")),
-            stt_engine=os.environ.get("JARVIS_STT_ENGINE", "tinyasr").strip().lower(),
             voice_auto_start=_parse_bool(os.environ.get("VOICE_AUTO_START"), False),
             voice_wake_word=os.environ.get("VOICE_WAKE_WORD", "hey jarvis").strip(),
             voice_language_mode=os.environ.get("VOICE_LANGUAGE_MODE", "hinglish").strip().lower(),
@@ -361,18 +347,12 @@ class JarvisConfig:
             voice_barge_in_enabled=_parse_bool(os.environ.get("VOICE_BARGE_IN_ENABLED"), True),
             voice_dedup_window_sec=max(0.5, _parse_float(os.environ.get("VOICE_DEDUP_WINDOW_SEC"), 4.0)),
             voice_follow_up_sec=max(0.0, _parse_float(os.environ.get("VOICE_FOLLOW_UP_SEC"), 10.0)),
-            biometrics_enabled=_parse_bool(os.environ.get("JARVIS_BIOMETRICS_ENABLED"), False),
-            sensitive_pin=os.environ.get("JARVIS_SENSITIVE_PIN", "").strip(),
             tone_mode=os.environ.get("JARVIS_TONE_MODE", "auto").strip().lower(),
             user_title=os.environ.get("JARVIS_USER_TITLE", "Boss").strip() or "Boss",
             proactive_enabled=_parse_bool(os.environ.get("JARVIS_PROACTIVE_ENABLED"), True),
             proactive_interval_sec=max(15, _parse_int(os.environ.get("JARVIS_PROACTIVE_INTERVAL_SEC"), 120)),
             dashboard_host=os.environ.get("JARVIS_DASHBOARD_HOST", "127.0.0.1").strip(),
             dashboard_port=_parse_int(os.environ.get("JARVIS_DASHBOARD_PORT"), 8765),
-            device_bridge_enabled=_parse_bool(os.environ.get("JARVIS_DEVICE_BRIDGE_ENABLED"), False),
-            device_bridge_host=os.environ.get("JARVIS_DEVICE_BRIDGE_HOST", "127.0.0.1").strip(),
-            device_bridge_port=_parse_int(os.environ.get("JARVIS_DEVICE_BRIDGE_PORT"), 8766),
-            device_bridge_token=os.environ.get("JARVIS_DEVICE_BRIDGE_TOKEN", "").strip(),
             email_address=os.environ.get("JARVIS_EMAIL_ADDRESS", "").strip(),
             email_app_password=os.environ.get("JARVIS_EMAIL_APP_PASSWORD", "").strip(),
             email_imap_host=os.environ.get("JARVIS_EMAIL_IMAP_HOST", "imap.gmail.com").strip() or "imap.gmail.com",
@@ -421,7 +401,6 @@ class JarvisConfig:
             "voice_enabled": self.voice_enabled,
             "hud_enabled": self.hud_enabled,
             "dashboard_url": f"http://{self.dashboard_host}:{self.dashboard_port}",
-            "device_bridge_enabled": self.device_bridge_enabled,
             "auto_update": self.auto_update,
             "browser_auto_install": self.browser_auto_install,
             "auto_backup": self.auto_backup,

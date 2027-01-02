@@ -121,7 +121,7 @@ class TestV555Fixes(unittest.TestCase):
     def test_hud_pil_vars_defined_and_render(self) -> None:
         hud_src = (Path(__file__).resolve().parent.parent / "core" / "hud.py").read_text(encoding="utf-8")
         self.assertIn("_pil_ok = True", hud_src)
-        self.assertIn("_render_visor_frame", hud_src)
+        self.assertIn("_render_hud_banner_pil", hud_src)
         self.assertIn('_img_holder: Dict[str, object] = {"photo": bot_photo}', hud_src)
         from core.hud import _render_orb_pil
         try:

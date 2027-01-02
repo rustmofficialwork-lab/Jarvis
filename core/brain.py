@@ -1288,12 +1288,6 @@ class Brain:
         return "\n".join(lines)
 
     @staticmethod
-    def _parse_tool_call(text: str) -> Optional[Dict[str, object]]:
-        """Extract a single structured tool_call JSON payload if the model emitted one."""
-        calls = Brain._parse_tool_calls(text)
-        return calls[0] if calls else None
-
-    @staticmethod
     def _parse_tool_calls(text: str) -> List[Dict[str, object]]:
         """Extract one or more structured tool_call/tool_calls JSON payloads (max 4)."""
         raw = (text or "").strip()

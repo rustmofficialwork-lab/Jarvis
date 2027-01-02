@@ -36,7 +36,6 @@ from core.builder import AutonomousBuilder  # noqa: E402
 from core.cache import PromptCache  # noqa: E402
 from core.dashboard import StatusDashboard  # noqa: E402
 from core.desktop_window import DesktopTrayIcon, open_native_app_window  # noqa: E402
-from core.device_bridge import DeviceBridgeServer  # noqa: E402
 from core.experience import ExperienceManager  # noqa: E402
 from core.hud import FloatingHUD  # noqa: E402
 from core.logging_system import configure_structured_logging, write_crash_report  # noqa: E402
@@ -166,13 +165,6 @@ class JarvisApp:
             on_open_app=self._open_settings,
             on_toggle_voice=lambda: self.handle_command("/voice toggle"),
             on_quit=self.shutdown,
-        )
-        self.device_bridge = DeviceBridgeServer(
-            host=self.config.device_bridge_host,
-            port=self.config.device_bridge_port,
-            inbox_dir=self.config.data_dir / "inbox",
-            command_handler=self.handle_command,
-            token=self.config.device_bridge_token,
         )
         self.hud = FloatingHUD(
             enabled=(self.config.hud_enabled and not self.headless),
@@ -729,10 +721,6 @@ class JarvisApp:
             restore_pending_reminders(self._skill_context())
         except Exception:
             pass
-        if self.config.device_bridge_enabled:
-            if self.device_bridge.start():
-                hint = f" (token file: {self.device_bridge.token_path})" if self.device_bridge.token_path else ""
-                _safe_print(f"[BRIDGE] Device bridge listening on {self.device_bridge.url}{hint}")
         if self.config.auto_update and self.config.github_repo:
             upd = check_for_update(self.config.github_repo, self.config.version)
             if upd.get("update_available"):
@@ -743,7 +731,7 @@ class JarvisApp:
             # Windowless launch (e.g. Windows pythonw.exe via JARVIS.exe)
             if not _has_interactive_stdin():
                 voice_active = bool(self.voice_ctrl.get_status().get("enabled"))
-                if not hud_started and not dashboard_started and not self.config.device_bridge_enabled and not voice_active:
+                if not hud_started and not dashboard_started and not voice_active:
                     return 0
                 while self._running:
                     time.sleep(0.25)
@@ -794,7 +782,6 @@ class JarvisApp:
             self.tray.stop()
         self.hud.stop()
         self.dashboard.stop()
-        self.device_bridge.stop()
         self._release_instance_lock()
 
 

@@ -19,7 +19,6 @@ from core.brain import Brain
 from core.builder import AutonomousBuilder
 from core.cache import PromptCache
 from core.dashboard import StatusDashboard
-from core.device_bridge import DeviceBridgeServer
 from core.llm_clients import LLMRouter
 from core.providers import check_provider_connection
 from core.memory import MemoryEngine
@@ -27,7 +26,7 @@ from core.proactive import ProactiveMonitor
 from core.reflex import ReflexEngine
 from core.skills_loader import SkillsLoader
 from core.time_machine import TimeMachine
-from core.voice import VoiceBiometrics, VoiceEngine
+from core.voice import VoiceEngine
 
 
 class TestReflexBrainLLM(unittest.TestCase):
@@ -240,55 +239,39 @@ class TestSwarmBuilderServersAndVoice(unittest.TestCase):
         # Cooldown prevents immediate spam
         self.assertEqual(mon.evaluate({"battery_pct": 12, "battery_plugged": False}), [])
 
-    def test_dashboard_and_device_bridge_auth(self):
-        with tempfile.TemporaryDirectory() as td:
-            dash = StatusDashboard(
-                "127.0.0.1",
-                0,
-                snapshot_fn=lambda: {"skills": [], "memory": {}, "usage": {}, "benchmark": {}, "snapshots": []},
-                rollback_fn=lambda sid: {"ok": True, "id": sid},
+    def test_dashboard_auth(self):
+        dash = StatusDashboard(
+            "127.0.0.1",
+            0,
+            snapshot_fn=lambda: {"skills": [], "memory": {}, "usage": {}, "benchmark": {}, "snapshots": []},
+            rollback_fn=lambda sid: {"ok": True, "id": sid},
+        )
+        self.assertTrue(dash.start(open_browser=False))
+        try:
+            port = dash._server.server_address[1]
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/status", timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+            # Missing CSRF must fail with 403
+            req_bad = urllib.request.Request(
+                f"http://127.0.0.1:{port}/api/rollback",
+                data=b'{"id":"1"}',
+                headers={"Content-Type": "application/json"},
+                method="POST",
             )
-            self.assertTrue(dash.start(open_browser=False))
-            try:
-                port = dash._server.server_address[1]
-                with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/status", timeout=5) as resp:
-                    self.assertEqual(resp.status, 200)
-                # Missing CSRF must fail with 403
-                req_bad = urllib.request.Request(
-                    f"http://127.0.0.1:{port}/api/rollback",
-                    data=b'{"id":"1"}',
-                    headers={"Content-Type": "application/json"},
-                    method="POST",
-                )
-                with self.assertRaises(urllib.error.HTTPError) as ctx:
-                    urllib.request.urlopen(req_bad, timeout=5)
-                self.assertEqual(ctx.exception.code, 403)
-                # Valid CSRF succeeds
-                req_ok = urllib.request.Request(
-                    f"http://127.0.0.1:{port}/api/rollback",
-                    data=b'{"id":"abc"}',
-                    headers={"Content-Type": "application/json", "X-CSRF-Token": dash.csrf_token},
-                    method="POST",
-                )
-                with urllib.request.urlopen(req_ok, timeout=5) as resp:
-                    self.assertTrue(json.loads(resp.read().decode())["ok"])
-            finally:
-                dash.stop()
-
-            bridge = DeviceBridgeServer("127.0.0.1", 0, Path(td), lambda c: f"ack:{c}", token="secret-tok")
-            self.assertTrue(bridge.start())
-            try:
-                bport = bridge._server.server_address[1]
-                req = urllib.request.Request(
-                    f"http://127.0.0.1:{bport}/command",
-                    data=b'{"command":"ping"}',
-                    headers={"Content-Type": "application/json", "Authorization": "Bearer secret-tok"},
-                    method="POST",
-                )
-                with urllib.request.urlopen(req, timeout=5) as resp:
-                    self.assertEqual(json.loads(resp.read().decode())["reply"], "ack:ping")
-            finally:
-                bridge.stop()
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(req_bad, timeout=5)
+            self.assertEqual(ctx.exception.code, 403)
+            # Valid CSRF succeeds
+            req_ok = urllib.request.Request(
+                f"http://127.0.0.1:{port}/api/rollback",
+                data=b'{"id":"abc"}',
+                headers={"Content-Type": "application/json", "X-CSRF-Token": dash.csrf_token},
+                method="POST",
+            )
+            with urllib.request.urlopen(req_ok, timeout=5) as resp:
+                self.assertTrue(json.loads(resp.read().decode())["ok"])
+        finally:
+            dash.stop()
 
 if __name__ == "__main__":
     unittest.main()

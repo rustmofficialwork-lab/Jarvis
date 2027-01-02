@@ -2,27 +2,21 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
-import hmac
-import json
 import logging
-import math
 import os
-
-log = logging.getLogger(__name__)
 import re
 import shutil
-import struct
 import subprocess
 import sys
 import tempfile
 import threading
 import time
-import wave
 from pathlib import Path
 from typing import List, Optional
 
 from config import JarvisConfig
+
+log = logging.getLogger(__name__)
 
 
 def _safe_print(msg: str) -> None:
@@ -32,82 +26,6 @@ def _safe_print(msg: str) -> None:
         print(msg, flush=True)
     except (OSError, AttributeError, ValueError):
         pass
-
-
-def _compute_audio_signature(wav_path: Path, bins: int = 16) -> Optional[List[float]]:
-    """Lightweight spectral-energy voice profile using pure Python stdlib (WAV PCM16)."""
-    try:
-        with wave.open(str(wav_path), "rb") as wf:
-            n_channels = wf.getnchannels()
-            sampwidth = wf.getsampwidth()
-            frames = wf.readframes(wf.getnframes())
-        if sampwidth != 2 or not frames:
-            return None
-        even_len = (len(frames) // 2) * 2
-        samples = list(struct.unpack("<" + "h" * (even_len // 2), frames[:even_len]))
-        if n_channels > 1:
-            samples = samples[::n_channels]
-        if len(samples) < bins * 8:
-            return None
-        chunk_len = max(1, len(samples) // bins)
-        profile: List[float] = []
-        for i in range(bins):
-            seg = samples[i * chunk_len : (i + 1) * chunk_len]
-            if not seg:
-                profile.append(0.0)
-                continue
-            rms = math.sqrt(sum(s * s for s in seg) / len(seg))
-            zcr = sum(1 for a, b in zip(seg, seg[1:]) if (a >= 0) != (b >= 0)) / max(1, len(seg))
-            profile.append(rms)
-            profile.append(zcr * 10000.0)
-        norm = math.sqrt(sum(v * v for v in profile)) or 1.0
-        return [round(v / norm, 6) for v in profile]
-    except Exception:
-        return None
-
-
-def _cosine_similarity(a: List[float], b: List[float]) -> float:
-    if len(a) != len(b) or not a:
-        return 0.0
-    dot = sum(x * y for x, y in zip(a, b))
-    na = math.sqrt(sum(x * x for x in a)) or 1.0
-    nb = math.sqrt(sum(y * y for y in b)) or 1.0
-    return dot / (na * nb)
-
-
-class VoiceBiometrics:
-    def __init__(self, data_dir: Path, enabled: bool = False, pin: str = ""):
-        self.profile_path = Path(data_dir) / "voice_prints" / "owner.json"
-        self.enabled = enabled
-        self.pin_hash = hashlib.sha256(pin.encode("utf-8")).hexdigest() if pin else ""
-
-    def enroll_wav(self, wav_path: Path) -> bool:
-        sig = _compute_audio_signature(Path(wav_path))
-        if not sig:
-            return False
-        self.profile_path.parent.mkdir(parents=True, exist_ok=True)
-        self.profile_path.write_text(json.dumps({"signature": sig}), encoding="utf-8")
-        return True
-
-    def verify_wav(self, wav_path: Path, threshold: float = 0.82) -> bool:
-        if not self.enabled:
-            return True
-        if not self.profile_path.exists():
-            return False
-        try:
-            stored = json.loads(self.profile_path.read_text(encoding="utf-8")).get("signature", [])
-        except (OSError, json.JSONDecodeError):
-            return False
-        cand = _compute_audio_signature(Path(wav_path))
-        if not cand:
-            return False
-        return _cosine_similarity(stored, cand) >= threshold
-
-    def verify_pin(self, entered_pin: str) -> bool:
-        if not self.pin_hash or not isinstance(entered_pin, str) or not entered_pin:
-            return False
-        cand = hashlib.sha256(entered_pin.encode("utf-8")).hexdigest()
-        return hmac.compare_digest(self.pin_hash, cand)
 
 
 def _find_audio_player_cmd(mp3_path: Path) -> Optional[List[str]]:
@@ -245,11 +163,6 @@ class VoiceEngine:
         self._proc_lock = threading.Lock()
         self._active_proc: Optional[subprocess.Popen] = None
         self._win_player = _PersistentWinAudioPlayer()
-        self.biometrics = VoiceBiometrics(
-            data_dir=config.data_dir,
-            enabled=config.biometrics_enabled,
-            pin=config.sensitive_pin,
-        )
         self._pyttsx_engine = None
 
     def stop_speaking(self) -> None:

@@ -11,8 +11,6 @@ import urllib.request
 import webbrowser
 from typing import Dict, List
 
-from core.safety import classify_command
-
 SAFE_APP_ALIASES: Dict[str, List[str]] = {
     "chrome": ["chrome", "google-chrome", "chromium", "Google Chrome"],
     "google chrome": ["chrome", "google-chrome", "chromium", "Google Chrome"],
@@ -501,34 +499,6 @@ def press_hotkey(keys: str) -> Dict[str, object]:
     return gui_hotkey(*parts)
 
 
-def run_safe_cli(args: List[str], timeout: int = 20) -> Dict[str, object]:
-    joined = " ".join(args)
-    verdict = classify_command(joined)
-    if not verdict.allowed:
-        return {"ok": False, "blocked": True, "error": "; ".join(verdict.reasons)}
-    if verdict.risk == "confirm":
-        return {"ok": False, "needs_confirmation": True, "error": "; ".join(verdict.reasons)}
-    try:
-        kwargs: Dict[str, object] = {
-            "stdin": subprocess.DEVNULL,
-            "capture_output": True,
-            "text": True,
-            "timeout": timeout,
-            "check": False,
-        }
-        if os.name == "nt":
-            kwargs["creationflags"] = 0x08000000
-        res = subprocess.run(args, **kwargs)
-        return {
-            "ok": res.returncode == 0,
-            "returncode": res.returncode,
-            "stdout": res.stdout.strip()[:4000],
-            "stderr": res.stderr.strip()[:2000],
-        }
-    except Exception as exc:
-        return {"ok": False, "error": str(exc)}
-
-
 def gui_click(x: int, y: int) -> Dict[str, object]:
     try:
         import pyautogui  # type: ignore
@@ -547,8 +517,6 @@ def gui_type(text: str) -> Dict[str, object]:
         return {"ok": False, "error": f"GUI typing unavailable (install pyautogui): {exc}"}
 
 
-
-
 def gui_hotkey(*keys: str) -> Dict[str, object]:
     """Trigger a keyboard shortcut safely via pyautogui."""
     clean_keys = [str(k).strip().lower() for k in keys if str(k).strip()]
@@ -560,16 +528,6 @@ def gui_hotkey(*keys: str) -> Dict[str, object]:
         return {"ok": True, "output": f"Pressed hotkey: {'+'.join(clean_keys)}"}
     except Exception as exc:
         return {"ok": False, "error": f"GUI hotkey unavailable (install pyautogui): {exc}"}
-
-
-def gui_scroll(clicks: int) -> Dict[str, object]:
-    """Scroll the active window vertically via pyautogui."""
-    try:
-        import pyautogui  # type: ignore
-        pyautogui.scroll(int(clicks))
-        return {"ok": True, "output": f"Scrolled {int(clicks)}"}
-    except Exception as exc:
-        return {"ok": False, "error": f"GUI scroll unavailable (install pyautogui): {exc}"}
 
 
 def _ensure_playwright_chromium() -> tuple[bool, str]:

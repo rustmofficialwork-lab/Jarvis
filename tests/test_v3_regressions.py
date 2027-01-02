@@ -20,7 +20,6 @@ from config import JarvisConfig
 from core.agents import AgentStep, MultiAgentSwarm
 from core.dashboard import StatusDashboard
 from core.desktop_automation import open_application
-from core.device_bridge import DeviceBridgeServer
 from core.llm_clients import LLMRouter, _extract_openai_response_text
 from core.reflex import ReflexEngine
 from core.skills_loader import SkillsLoader
@@ -136,52 +135,6 @@ class TestV3Regressions(unittest.TestCase):
             self.assertFalse(res["ok"])
             self.assertTrue(res.get("exception"))
             self.assertIn("ZeroDivisionError", str(res.get("traceback", "")))
-
-    def test_device_bridge_traversal_content_length_and_token_persist(self) -> None:
-        with tempfile.TemporaryDirectory() as td:
-            inbox = Path(td) / "inbox"
-            bridge = DeviceBridgeServer("127.0.0.1", 0, inbox, lambda c: f"ok:{c}", token="")
-            self.assertTrue(bridge.token)
-            self.assertIsNotNone(bridge.token_path)
-            self.assertTrue(bridge.token_path.exists())
-            tok = bridge.token
-            self.assertTrue(bridge.start())
-            try:
-                # Traversal attempts must be rejected (400)
-                for bad_name in ("..", ".", "../evil.txt", "..\\evil.txt", "dir/", "C:evil.txt", ""):
-                    req = urllib.request.Request(
-                        f"{bridge.url}/transfer",
-                        data=json.dumps({"filename": bad_name, "content": "x"}).encode("utf-8"),
-                        headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"},
-                        method="POST",
-                    )
-                    with self.assertRaises(urllib.error.HTTPError) as ctx:
-                        urllib.request.urlopen(req, timeout=3)
-                    self.assertEqual(ctx.exception.code, 400, f"failed for {bad_name!r}")
-
-                # Invalid Content-Length returns 400 instead of crashing handler
-                req_cl = urllib.request.Request(
-                    f"{bridge.url}/transfer",
-                    data=b"{}",
-                    headers={"Authorization": f"Bearer {tok}", "Content-Length": "invalid-cl"},
-                    method="POST",
-                )
-                with self.assertRaises(urllib.error.HTTPError) as ctx_cl:
-                    urllib.request.urlopen(req_cl, timeout=3)
-                self.assertEqual(ctx_cl.exception.code, 400)
-
-                # Valid transfer with query string succeeds
-                req_ok = urllib.request.Request(
-                    f"{bridge.url}/transfer?v=1",
-                    data=json.dumps({"filename": "hello.txt", "content": "namaste"}).encode("utf-8"),
-                    headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"},
-                    method="POST",
-                )
-                with urllib.request.urlopen(req_ok, timeout=3) as resp:
-                    self.assertEqual(resp.status, 200)
-                self.assertEqual((inbox / "hello.txt").read_text(encoding="utf-8"), "namaste")
-            finally:
-                bridge.stop()
 
     def test_dashboard_query_string_and_invalid_content_length(self) -> None:
         dash = StatusDashboard("127.0.0.1", 0, lambda: {"ok": True}, lambda _sid: True)
